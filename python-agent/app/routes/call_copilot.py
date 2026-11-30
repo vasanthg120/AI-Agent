@@ -19,6 +19,7 @@ from app.agent.call_copilot_analysis import (
     summarize_call,
 )
 from app.agent.call_intelligence import evaluate_call, legacy_fields
+from app.agent.call_discussion import discuss_call
 from app.agent.coach_narration import translate_narration
 from app.config import settings
 from app.integrations.sarvam_client import (
@@ -335,6 +336,47 @@ def evaluate(body: EvaluateRequest, user: dict = Depends(get_current_user)) -> d
         user_id=user["sub"],
     )
     return {"evaluation": evaluation, **legacy_fields(evaluation)}
+
+class DiscussTurn(BaseModel):
+    role: Literal["user", "assistant"]
+    text: str = Field(max_length=8000)
+
+
+class DiscussRequest(BaseModel):
+    sessionId: str
+    question: str = Field(min_length=1, max_length=2000)
+    lines: list[EvaluateLine]
+    # The saved Call Intelligence report (the parts worth discussing) and the call's facts.
+    report: dict = {}
+    meta: dict = {}
+    # The same salesperson's earlier reviewed calls: date, score (/10), headline.
+    previous: list[dict] = []
+    history: list[DiscussTurn] = []
+    request_id: str = ""
+
+
+@router.post("/call-copilot/discuss")
+def discuss(body: DiscussRequest, user: dict = Depends(get_current_user)) -> dict:
+    """One answer in a conversation about one reviewed call, grounded in its transcript
+    and report, with every quote checked against the transcript (app.agent.call_discussion)."""
+    try:
+        return discuss_call(
+            body.question,
+            [line.model_dump() for line in body.lines],
+            body.report,
+            body.meta,
+            body.previous,
+            [t.model_dump() for t in body.history],
+            organization_id=user.get("organizationId"),
+            user_id=user["sub"],
+            request_id=body.request_id,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from None
+    except Exception as exc:  # noqa: BLE001 - worded for the person; the cause is logged
+        logger.warning("Call discussion for session %s failed: %s", body.sessionId, exc)
+        raise HTTPException(status_code=502, detail="Haive couldn't answer about this call right now. Please try again.") from None
+
 
 class NarrationSection(BaseModel):
     id: str = Field(..., min_length=1, max_length=40)

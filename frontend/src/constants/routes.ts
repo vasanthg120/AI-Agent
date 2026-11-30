@@ -8,6 +8,10 @@ export const ROUTES = {
   // SalesBoard's "Copy Guest View Link" — public, token-only, no session.
   quoteGuestView: '/quotes/guest/:token',
 
+  // Haive's home: what its agents found, what waits for approval, what they are doing.
+  commandCenter: '/command-center',
+  actionCenter: '/command-center/actions',
+  agentWorkforce: '/command-center/agents',
   dashboard: '/dashboard',
   // Employee Activity (was Agent Activity; /agent-activity still lands here) and one employee's page.
   employeeActivity: '/employee-activity',

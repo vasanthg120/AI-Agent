@@ -516,7 +516,47 @@ function subscribeToSession(
   };
 }
 
+/** One transcript moment an answer about a call rests on, checked against the transcript. */
+export interface DiscussionCitation {
+  lineId: string;
+  quote: string;
+  at: number | null;
+  speaker: string;
+}
+
+export interface DiscussionMessage {
+  role: 'user' | 'assistant';
+  text: string;
+  at: string;
+  citations?: DiscussionCitation[];
+  followUps?: string[];
+  warnings?: string[];
+  grounded?: string;
+}
+
+/** "Ask Haive about this call": the person's own conversation about one call. */
+export interface CallDiscussion {
+  sessionId: string;
+  messages: DiscussionMessage[];
+  starters: string[];
+}
+
 export const callCopilotService = {
+  async getDiscussion(sessionId: string): Promise<CallDiscussion> {
+    const { data } = await axiosClient.get<CallDiscussion>(`/call-copilot/sessions/${sessionId}/discussion`);
+    return data;
+  },
+
+  async askAboutCall(sessionId: string, question: string): Promise<CallDiscussion> {
+    const { data } = await axiosClient.post<CallDiscussion>(`/call-copilot/sessions/${sessionId}/discussion`, { question }, { timeout: 120_000 });
+    return data;
+  },
+
+  async clearDiscussion(sessionId: string): Promise<CallDiscussion> {
+    const { data } = await axiosClient.delete<CallDiscussion>(`/call-copilot/sessions/${sessionId}/discussion`);
+    return data;
+  },
+
   async listSessions(): Promise<CallSessionSummary[]> {
     const { data } = await axiosClient.get<CallSessionSummary[]>('/call-copilot/sessions');
     return data;

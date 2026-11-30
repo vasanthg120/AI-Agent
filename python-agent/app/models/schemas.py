@@ -1,4 +1,4 @@
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 
 class ChatRequest(BaseModel):
@@ -9,6 +9,9 @@ class ChatRequest(BaseModel):
     # Documents sent with this message (ids in chat_attachments) - the rest of
     # the conversation's documents are found by conversation_id.
     attachment_ids: list[str] = []
+    # What the person has open in HaiVE right now (a call, a finding, a deal), described by
+    # NestJS from records they may see, so "this call" or "the customer" needs no explaining.
+    page_context: str | None = Field(default=None, max_length=4000)
 
 
 class ChatResponse(BaseModel):

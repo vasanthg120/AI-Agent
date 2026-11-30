@@ -1,4 +1,4 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, Optional } from '@nestjs/common';
 import { InjectConnection } from '@nestjs/mongoose';
 import { Connection, Types, isValidObjectId } from 'mongoose';
 import { BusinessesOverviewService } from '../analytics-dashboard/businesses-overview.service';
@@ -8,6 +8,8 @@ import { EmailIntelligenceService } from '../email-intelligence/email-intelligen
 import { TeamActivityService } from '../team-activity/team-activity.service';
 import { TeamScopeService } from '../team-activity/team-scope.service';
 import { DEFAULT_QUESTIONS, Metric } from './conversation-settings';
+import { INSIGHT_METRIC } from '../intelligence/insight-metrics';
+import { InsightsService } from '../intelligence/insights.service';
 
 export { DEFAULT_QUESTIONS };
 
@@ -39,6 +41,8 @@ export interface BriefingFacts {
   focus?: string;
   // Never talk about these: this business doesn't record them.
   notTracked: string[];
+  // What Haive's own background agents found (counted from the records, with how sure they are): the most important first.
+  haiveFound?: { title: string; whyItMatters: string; priority: string; kind: string; confidence: number; business?: string }[];
 }
 
 // Each part is left out when the person chose not to follow it (AI Conversations settings → metrics).
@@ -82,6 +86,8 @@ export class BriefingFactsService {
     private businesses: BusinessesOverviewService,
     private activity: TeamActivityService,
     private emails: EmailIntelligenceService,
+    // Haive's own findings (backend/src/intelligence). Optional: the briefing still works without them.
+    @Optional() private insights?: InsightsService,
   ) {}
 
   async build(caller: JwtPayload, options: BriefingOptions = {}, now = new Date()): Promise<BriefingFacts> {
@@ -158,6 +164,21 @@ export class BriefingFactsService {
     if (scope.team) actionTargets.me = { personId: caller.sub, businessId: caller.organizationId, name: 'you', timeZone };
     else for (const k of Object.keys(actionTargets)) delete actionTargets[k];
 
+    // Haive's own findings, as the person may see them and only for what they follow: the important ones, and one piece of good news.
+    const found = this.insights ? await this.insights.list(caller, { status: 'open', limit: 40 }).catch(() => []) : [];
+    const followed = found.filter((i) => {
+      const metric = INSIGHT_METRIC[i.kind];
+      return !metric || follows(metric);
+    });
+    const haiveFound = [...followed.filter((i) => i.tone !== 'positive' && i.priority !== 'low').slice(0, 5), ...followed.filter((i) => i.tone === 'positive').slice(0, 1)].map((i) => ({
+      title: i.title,
+      whyItMatters: i.whyItMatters.slice(0, 400),
+      priority: i.priority,
+      kind: i.tone,
+      confidence: i.confidence,
+      ...(scope.acrossBusinesses ? { business: i.businessName } : {}),
+    }));
+
     const name = String(self?.name || self?.email || caller.email || '').trim();
     return {
       person: { firstName: name.split(/\s+/)[0] || 'there', sees },
@@ -178,6 +199,7 @@ export class BriefingFactsService {
       // The person's own questions (an empty list: they want none suggested).
       questions: (options.questions ?? DEFAULT_QUESTIONS).slice(0, 12),
       notTracked: ['payments', 'invoices and money owed'],
+      ...(haiveFound.length ? { haiveFound } : {}),
     };
   }
 

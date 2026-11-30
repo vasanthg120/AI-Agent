@@ -147,6 +147,8 @@ export function SidebarNav({ onNavigate }: { onNavigate?: () => void }) {
                       <NavLink
                         key={item.id}
                         to={item.path}
+                        // Exact match when another item lives under this path (Command Center → Action Center).
+                        end={group.items.some((other) => other.id !== item.id && other.path.startsWith(`${item.path}/`))}
                         onClick={() => {
                           hideHoverCard();
                           onNavigate?.();

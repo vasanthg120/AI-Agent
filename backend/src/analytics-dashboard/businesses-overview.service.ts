@@ -14,6 +14,7 @@ import { EmailIntelligenceSyncService } from '../email-intelligence/email-intell
 import { hasLiveSubscription } from '../sub-accounts/subscription-access';
 import { TeamActivityOverview, TeamActivityService } from '../team-activity/team-activity.service';
 import { ScopedBusiness, TeamScope, TeamScopeService } from '../team-activity/team-scope.service';
+import { money } from '../common/money';
 
 type Doc = Record<string, any>;
 
@@ -143,15 +144,8 @@ function shortDate(at: Date | undefined, timeZone: string): string {
   return new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit', timeZone }).format(at);
 }
 
-// Written as the app writes amounts (frontend utils/currency.ts): A$ for Australian dollars, never a bare "$".
-const SYMBOL: Record<string, string> = { INR: '₹', AUD: 'A$', NZD: 'NZ$', USD: '$', GBP: '£', EUR: '€' };
-const LOCALE: Record<string, string> = { INR: 'en-IN', AUD: 'en-AU', NZD: 'en-NZ', GBP: 'en-GB' };
-
-/** An amount the way the Dashboard writes it (₹2,26,851 / A$12,400). */
-export function money(value: number, currency: string): string {
-  const number = Math.round(value).toLocaleString(LOCALE[currency] ?? 'en-US');
-  return SYMBOL[currency] ? `${SYMBOL[currency]}${number}` : `${currency} ${number}`;
-}
+// money() lives in common/money.ts (no imports: the chat context and the detectors use it without this module's dependencies).
+export { money };
 
 // The Main Account owner's Dashboard: every business — the Main Account and
 // each sub-account — side by side, without switching into any of them. Each

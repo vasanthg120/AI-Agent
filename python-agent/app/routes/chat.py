@@ -66,6 +66,19 @@ def _with_attachments(system_prompt: str | None, payload: ChatRequest, organizat
     return f"{system_prompt or SYSTEM_PROMPT}\n\n{block}"
 
 
+def _with_page_context(system_prompt: str | None, payload: ChatRequest) -> str | None:
+    """What the person has open right now (a call, a finding, a deal), so a question
+    about "this call" or "the customer" is understood without them explaining it."""
+    if not payload.page_context or not payload.page_context.strip():
+        return system_prompt
+    return (
+        f"{system_prompt or SYSTEM_PROMPT}\n\n"
+        "WHAT THE PERSON HAS OPEN IN HAIVE RIGHT NOW (use it to understand 'this', 'this call', 'the customer', 'it'; "
+        "if their question is clearly about something else, ignore it):\n"
+        f"{payload.page_context.strip()}"
+    )
+
+
 def _extract_memory_in_background(user_id: str, message: str, reply: str) -> None:
     # Fire-and-forget on a daemon thread — Mem0's own extraction call is
     # LLM-backed, and must never add latency to the user-visible reply,
@@ -97,6 +110,7 @@ def chat(payload: ChatRequest, user: dict = Depends(get_current_user)):
     stage_started_at = time.monotonic()
     system_prompt = _system_prompt_with_memory(persona, payload.message, payload.user_id)
     system_prompt = _with_attachments(system_prompt, payload, organization_id)
+    system_prompt = _with_page_context(system_prompt, payload)
     _perf(request_id, "memory", stage_started_at)
 
     stage_started_at = time.monotonic()
@@ -179,6 +193,7 @@ def chat_stream(payload: ChatRequest, user: dict = Depends(get_current_user)):
                 memory_started_at = time.monotonic()
                 system_prompt = _system_prompt_with_memory(persona, payload.message, payload.user_id)
                 system_prompt = _with_attachments(system_prompt, payload, organization_id)
+                system_prompt = _with_page_context(system_prompt, payload)
                 _perf(request_id, "memory", memory_started_at)
 
                 run_agent_started_at = time.monotonic()

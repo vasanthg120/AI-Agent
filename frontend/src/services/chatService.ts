@@ -2,6 +2,7 @@ import { axiosClient } from '@/api/axiosClient';
 import { getSocket } from '@/api/socketClient';
 import { planStatus } from '@/features/chat/agentLabels';
 import { useAuthStore } from '@/stores/authStore';
+import { usePageContextStore } from '@/stores/pageContextStore';
 import { generateId } from '@/utils/id';
 import { commandCenterService } from './commandCenterService';
 import type { ChatAgent, ChatMessage, Conversation, ConversationDetails, MessageAttachment } from '@/types';
@@ -291,6 +292,8 @@ export const chatService = {
       conversationId: isNewConversation ? undefined : conversationId,
       agentId,
       attachmentIds: attachmentIds?.length ? attachmentIds : undefined,
+      // What the person has open (a call, a finding, a deal): the server describes it, if they may see it.
+      context: usePageContextStore.getState().context ?? undefined,
     });
 
     return {

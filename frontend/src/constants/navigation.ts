@@ -4,13 +4,16 @@ import {
   FiBookOpen,
   FiCheckSquare,
   FiClock,
+  FiCpu,
   FiCreditCard,
   FiDollarSign,
   FiFolder,
+  FiGrid,
   FiInbox,
   FiMessageSquare,
   FiMic,
   FiPieChart,
+  FiShield,
   FiSun,
   FiUsers,
 } from 'react-icons/fi';
@@ -24,6 +27,49 @@ import type { NavGroup } from '@/types';
 // Integrations/Users & Roles stay reachable via Settings' own internal tab
 // nav (SettingsLayout), same as before this nav was redesigned.
 export const NAV_GROUPS: NavGroup[] = [
+  // Haive first: what its agents found, what waits for a yes, and the agents themselves.
+  // Every business page below stays where it was.
+  {
+    id: 'haive',
+    label: 'Haive AI',
+    items: [
+      {
+        id: 'command-center',
+        label: 'Command Center',
+        path: ROUTES.commandCenter,
+        icon: FiGrid,
+        module: 'ai_agent',
+        hint: 'What Haive found on its own, and what needs you today',
+        hideForRoles: ['agent_user'],
+      },
+      {
+        id: 'action-center',
+        label: 'Action Center',
+        path: ROUTES.actionCenter,
+        icon: FiShield,
+        module: 'ai_agent',
+        hint: 'Actions Haive prepared, waiting for your approval, and what it did',
+        hideForRoles: ['agent_user'],
+      },
+      {
+        id: 'agent-workforce',
+        label: 'Agent Workforce',
+        path: ROUTES.agentWorkforce,
+        icon: FiCpu,
+        module: 'ai_agent',
+        hint: 'Haive’s agents: what each watches, does and did',
+        hideForRoles: ['agent_user'],
+      },
+      {
+        id: 'chat-history',
+        label: 'Conversations',
+        path: ROUTES.chatHistory,
+        icon: FiMessageSquare,
+        module: 'ai_agent',
+        hint: 'Your conversations with Haive',
+      },
+    ],
+  },
   {
     id: 'workspace',
     label: 'Workspace',
@@ -107,14 +153,6 @@ export const NAV_GROUPS: NavGroup[] = [
         // a real salesperson on the phone, not relevant to an AI-persona account.
         hideForRoles: ['agent_user'],
         feature: 'call_copilot',
-      },
-      {
-        id: 'chat-history',
-        label: 'History',
-        path: ROUTES.chatHistory,
-        icon: FiMessageSquare,
-        module: 'ai_agent',
-        hint: 'Your past conversations with the AI',
       },
     ],
   },

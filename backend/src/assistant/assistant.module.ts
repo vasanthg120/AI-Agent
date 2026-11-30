@@ -13,11 +13,12 @@ import { AssistantService } from './assistant.service';
 import { BriefingFactsService } from './briefing-facts.service';
 import { ConversationSettingsService } from './conversation-settings.service';
 import { ProactiveService } from './proactive.service';
+import { IntelligenceModule } from '../intelligence/intelligence.module';
 
 // Haive's voice assistant: the spoken business briefing (facts from the
 // business's own data, words from the AI), and the conversation it opens.
 @Module({
-  imports: [HttpModule.register({ timeout: 60_000 }), AuthModule, BillingModule, ChatModule, AnalyticsDashboardModule, EmailIntelligenceModule, NotificationsModule, TeamActivityModule, TeamScopeModule],
+  imports: [HttpModule.register({ timeout: 60_000 }), AuthModule, BillingModule, ChatModule, AnalyticsDashboardModule, EmailIntelligenceModule, NotificationsModule, TeamActivityModule, TeamScopeModule, IntelligenceModule],
   controllers: [AssistantController],
   providers: [AssistantService, BriefingFactsService, ConversationSettingsService, ProactiveService],
   exports: [AssistantService, BriefingFactsService, ConversationSettingsService],

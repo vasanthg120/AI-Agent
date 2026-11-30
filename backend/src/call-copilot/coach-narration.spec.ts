@@ -408,7 +408,7 @@ describe('who can hear a call’s narration', () => {
 
   beforeEach(() => {
     calls = { getSession: jest.fn(async () => null), getCoachNarration: jest.fn(async () => ({ sections: [] })) };
-    controller = new CallCopilotController(calls as never, {} as never, {} as never, {} as never, {} as never);
+    controller = new CallCopilotController(calls as never, {} as never, {} as never, {} as never, {} as never, {} as never);
   });
 
   it('looks the call up only within the caller’s own organization and their own calls', async () => {

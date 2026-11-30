@@ -300,7 +300,7 @@ describe('filters and who may see what', () => {
         ]),
         describeOwner: jest.fn(async () => ({ ownerName: 'Priya', businessName: 'Fully Promoted' })),
       };
-      controller = new CallCopilotController(calls as never, {} as never, {} as never, scopes as never, {} as never);
+      controller = new CallCopilotController(calls as never, {} as never, {} as never, scopes as never, {} as never, {} as never);
     });
 
     it('someone who only sees their own calls gets their own, even when asking for the team', async () => {

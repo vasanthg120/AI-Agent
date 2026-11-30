@@ -18,6 +18,7 @@ import { assistantVoice } from './AssistantVoice';
 import { HaiveStage } from './HaiveStage';
 import { BriefingCard, DEFAULT_QUESTIONS, STATUS_TEXT, SuggestedQuestions, VoiceControls } from './AssistantBriefing';
 import styles from './GlobalAssistantPanel.module.css';
+import { usePageContextStore } from '@/stores/pageContextStore';
 
 // Stable reference — same reasoning as ChatPage.tsx's identical constant:
 // a fresh [] on every zustand selector call defeats useSyncExternalStore's
@@ -48,6 +49,9 @@ export function GlobalAssistantPanel({ expanded, onToggleExpand }: { expanded: b
   );
   const sendMessage = useChatStore((state) => state.sendMessage);
   const startNewConversation = useChatStore((state) => state.startNewConversation);
+  // What the page has open (a call, a finding, a deal): sent with each question, so "this" needs no explaining.
+  const pageContext = usePageContextStore((state) => state.context);
+  const clearPageContext = usePageContextStore((state) => state.clearContext);
 
   const handleOpenFullChat = () => {
     setAssistantPanelOpen(false);
@@ -141,6 +145,17 @@ export function GlobalAssistantPanel({ expanded, onToggleExpand }: { expanded: b
           </div>
         )}
       </div>
+
+      {pageContext && (
+        <div className={styles.contextChip}>
+          <span>
+            Looking at: <strong>{pageContext.label ?? pageContext.kind}</strong>
+          </span>
+          <button type="button" onClick={() => clearPageContext()} aria-label="Don’t use this as context" title="Don’t use this as context">
+            <FiX aria-hidden />
+          </button>
+        </div>
+      )}
 
       <div className={styles.footer}>
         {voiceEnabled && <VoiceControls />}

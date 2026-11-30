@@ -6,7 +6,7 @@ import { Organization, OrganizationSchema } from '../organizations/schemas/organ
 import { User, UserSchema } from '../users/schemas/user.schema';
 import { WalletTransaction, WalletTransactionDocument, WalletTransactionSchema } from '../billing/schemas/wallet-transaction.schema';
 import { AiUsageHierarchyService } from './ai-usage-hierarchy.service';
-
+ 
 // Real-Mongo integration tests, same convention as
 // billing-admin-metrics.spec.ts/customer-jobs.spec.ts — a unique prefix per
 // run so this shared dev database's accumulated data from every other spec
@@ -127,7 +127,7 @@ describe('AiUsageHierarchyService (real Mongo)', () => {
     await executionModel.create([
       { organizationId: org, userId: user, requestId, kind: 'llm', name: 'planner', provider: 'anthropic', model: 'claude-x', inputTokens: 10, outputTokens: 0, costUsd: 0, success: false, error: 'overloaded', occurredAt: new Date() },
     ]);
-
+   
     const detail = await service.getRequestDetail(requestId);
     expect(detail.status).toBe('failed');
     expect(detail.summary.generationCount).toBe(1);
@@ -175,7 +175,7 @@ describe('AiUsageHierarchyService (real Mongo)', () => {
     const org = `${PREFIX}-org-readonly-check`;
     await executionModel.create({ organizationId: org, userId: `${PREFIX}-user-readonly`, requestId: `${PREFIX}-readonly-req`, kind: 'llm', name: 'planner', provider: 'anthropic', model: 'claude-x', inputTokens: 1, outputTokens: 1, costUsd: 0.0001, success: true, occurredAt: new Date() });
 
-    await service.getPlatformOverview(1);
+    await service.getPlatformOverview(1); 
     await service.getOrganizationsList(1);
     await service.getOrganizationDetail(org, 1);
     await service.getUserDetail(org, `${PREFIX}-user-readonly`, 1, { page: 1, pageSize: 10 });

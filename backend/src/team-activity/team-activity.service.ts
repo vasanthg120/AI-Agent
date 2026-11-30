@@ -1,6 +1,7 @@
 import { BadRequestException, ForbiddenException, Injectable, NotFoundException, Optional } from '@nestjs/common';
 import { InjectConnection } from '@nestjs/mongoose';
 import { Connection, Types, isValidObjectId } from 'mongoose';
+import { IntelligenceEventsService } from '../intelligence/events/intelligence-events.service';
 import { JwtPayload } from '../auth/jwt-payload.interface';
 import { businessDayOf } from '../common/business-day';
 import { ShortCache } from '../common/short-cache';
@@ -630,6 +631,8 @@ export class TeamActivityService {
     @Optional() private notifications?: NotificationsService,
     // Measured time in HaiVE and on calls; without it those figures read zero.
     @Optional() private measuredTime?: EmployeeUsageService,
+    // Tells Haive's employee agent a task changed (overdue follow-ups).
+    @Optional() private intelligenceEvents?: IntelligenceEventsService,
   ) {}
 
   private col(name: string) {
@@ -1571,6 +1574,7 @@ export class TeamActivityService {
       createdAt: now,
     };
     const { insertedId } = await this.col(TASKS).insertOne(doc);
+    void this.intelligenceEvents?.publish({ organizationId: business.id, type: 'task.changed', entity: { type: 'task', id: insertedId.toString() } });
     if (doc.assigneeId !== giver.id) {
       const day = due ? ` — due ${new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short', timeZone: business.timeZone }).format(due)}` : '';
       await this.notifications
@@ -1621,6 +1625,7 @@ export class TeamActivityService {
       { returnDocument: 'after' },
     );
     if (!updated) throw new NotFoundException('Task not found.');
+    void this.intelligenceEvents?.publish({ organizationId: String(updated.organizationId), type: 'task.changed', entity: { type: 'task', id: taskId } });
     const business = scope.businesses.find((b) => b.id === updated.organizationId);
     return {
       ...toTaskItem(updated, now, true),

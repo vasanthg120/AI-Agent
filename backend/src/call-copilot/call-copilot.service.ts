@@ -6,6 +6,7 @@ import {
   HttpException,
   Injectable,
   Logger,
+  Optional,
   ServiceUnavailableException,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
@@ -18,6 +19,7 @@ import { randomUUID } from 'crypto';
 import FormData from 'form-data';
 import { GridFsService } from '../common/gridfs/gridfs.service';
 import { ReservationService } from '../billing/reservation.service';
+import { IntelligenceEventsService } from '../intelligence/events/intelligence-events.service';
 import { CallSession, CallSessionDocument } from './schemas/call-session.schema';
 import { sessionRangeEnd, sessionRangeStart } from './session-date-range';
 import { AI_REPORT_TIMEOUT_MS, COACHING_ABANDONED_AFTER_MS, describeCoachingFailure } from './processing-failure';
@@ -144,6 +146,8 @@ export class CallCopilotService {
     private config: ConfigService,
     private gridFs: GridFsService,
     private reservations: ReservationService,
+    // Tells Haive's background agents a call was reviewed. Optional: the tests build this service without it.
+    @Optional() private intelligenceEvents?: IntelligenceEventsService,
   ) {
     this.pythonAgentUrl = this.config.get<string>('pythonAgentUrl') ?? 'http://localhost:8000';
   }
@@ -769,6 +773,14 @@ export class CallCopilotService {
       session.voiceScripts = [];
       session.coachingGeneratedAt = new Date();
       await session.save();
+      // Haive's call and employee agents look at it now (a flag for the manager, a trend, a good example).
+      void this.intelligenceEvents?.publish({
+        organizationId: session.organizationId,
+        type: 'call.scored',
+        userId: session.userId,
+        entity: { type: 'call', id: session._id.toString() },
+        idempotencyKey: `call:${session._id.toString()}:${session.coachingGeneratedAt.getTime()}`,
+      });
     } catch (err) {
       const failure = describeCoachingFailure(err);
       this.logger.warn(`Call copilot coaching failed for session ${session._id}: ${failure.technical}`);

@@ -13,6 +13,7 @@ import { Server, Socket } from 'socket.io';
 import { JwtPayload } from '../auth/jwt-payload.interface';
 import { AI_ROLE_UNAVAILABLE_MESSAGE, UsersService } from '../users/users.service';
 import { ChatService } from './chat.service';
+import { ChatContextService, cleanPageContext } from './chat-context.service';
 
 interface AuthedSocket extends Socket {
   data: { user?: JwtPayload; token?: string };
@@ -29,6 +30,7 @@ export class ChatGateway implements OnGatewayConnection, OnGatewayDisconnect {
     private chatService: ChatService,
     private jwtService: JwtService,
     private usersService: UsersService,
+    private pageContexts: ChatContextService,
   ) {}
 
   async handleConnection(client: AuthedSocket) {
@@ -92,7 +94,7 @@ export class ChatGateway implements OnGatewayConnection, OnGatewayDisconnect {
   @SubscribeMessage('message')
   async onMessage(
     @ConnectedSocket() client: AuthedSocket,
-    @MessageBody() body: { message: string; conversationId?: string; agentId?: string; attachmentIds?: string[] },
+    @MessageBody() body: { message: string; conversationId?: string; agentId?: string; attachmentIds?: string[]; context?: unknown },
   ) {
     const user = client.data.user;
     const token = client.data.token;
@@ -134,6 +136,8 @@ export class ChatGateway implements OnGatewayConnection, OnGatewayDisconnect {
       Array.isArray(body.attachmentIds) && body.attachmentIds.every((id) => typeof id === 'string') ? body.attachmentIds.slice(0, 10) : undefined;
 
     client.emit('typing', { typing: true });
+    // What they have open (a call, a finding, a deal): described from records they may see, or nothing.
+    const pageContext = await this.pageContexts.describe(user, cleanPageContext(body.context));
     // Wrapped end-to-end: an unhandled rejection anywhere in this call
     // (Mongoose validation, python-agent unreachable, anything) used to die
     // silently — the client would see 'typing: true' and then nothing ever
@@ -171,6 +175,7 @@ export class ChatGateway implements OnGatewayConnection, OnGatewayDisconnect {
           client.emit('conversationId', { conversationId: resolvedId });
         },
         attachmentIds,
+        pageContext,
       );
       client.emit('typing', { typing: false });
       client.emit('message', result);

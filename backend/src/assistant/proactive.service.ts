@@ -1,4 +1,4 @@
-import { Injectable, Logger, OnModuleInit } from '@nestjs/common';
+import { Injectable, Logger, OnModuleInit, Optional } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { InjectConnection } from '@nestjs/mongoose';
 import { Cron } from '@nestjs/schedule';
@@ -12,6 +12,9 @@ import { ScopedBusiness, TeamScopeService } from '../team-activity/team-scope.se
 import { BriefingFacts, BriefingFactsService } from './briefing-facts.service';
 import { AiConversationSettings, ConversationSchedule, Metric, defaultSettings, inQuietHours, localClock } from './conversation-settings';
 import { ConversationSettingsService } from './conversation-settings.service';
+import { INSIGHT_METRIC } from '../intelligence/insight-metrics';
+import { InsightsService } from '../intelligence/insights.service';
+import { Insight } from '../intelligence/insight.types';
 
 export const PROACTIVE_EVENTS = 'ai_proactive_events';
 // A schedule is sent in the first ticks after its time; a server that was down longer doesn't send it late.
@@ -77,6 +80,36 @@ export function scheduleMessage(schedule: ConversationSchedule, date: string, fa
     body: `${said.length > 200 ? `${said.slice(0, 197)}…` : said} Tap to hear your briefing.`,
     focus: `This is their scheduled "${schedule.label}" (${schedule.time}).`,
   };
+}
+
+// Findings the business alerts above already speak for (enquiries waiting, connections down).
+const ALREADY_ALERTED = new Set(['enquiries_waiting', 'sync_problem']);
+const FRESH_INSIGHT_MS = 24 * 60 * 60 * 1000;
+
+/**
+ * The alerts for what Haive's own agents found (backend/src/intelligence): new, urgent or
+ * high-priority problems the person follows, once per finding and situation (its fingerprint).
+ */
+export function insightMessages(insights: Insight[], metrics: Record<Metric, boolean>, now: Date): ProactiveMessage[] {
+  return insights
+    .filter((i) => i.status === 'open' && (i.priority === 'critical' || i.priority === 'high') && i.tone !== 'positive' && !ALREADY_ALERTED.has(i.kind))
+    .filter((i) => now.getTime() - new Date(i.firstSeenAt).getTime() <= FRESH_INSIGHT_MS)
+    .filter((i) => {
+      const metric = INSIGHT_METRIC[i.kind];
+      return !metric || metrics[metric] !== false;
+    })
+    .map((i) => {
+      const why = i.whyItMatters.length > 160 ? `${i.whyItMatters.slice(0, 157)}…` : i.whyItMatters;
+      return {
+        key: `insight:${i.id}:${i.fingerprint}`,
+        slot: `i-${i.id}`,
+        kind: 'alert' as const,
+        label: `Haive noticed · ${i.businessName}`,
+        title: `${i.title.length > 90 ? `${i.title.slice(0, 87)}…` : i.title} · ${i.businessName}`,
+        body: `${why} Tap and Haive will talk it through.`,
+        focus: `Haive's own agents noticed this at ${i.businessName}, counted from the records: ${i.title}. ${i.whyItMatters}`,
+      };
+    });
 }
 
 /** The alerts one business's signals call for, for someone following these metrics. */
@@ -151,6 +184,8 @@ export class ProactiveService implements OnModuleInit {
     private businesses: BusinessesOverviewService,
     private facts: BriefingFactsService,
     private notifications: NotificationsService,
+    // Haive's own findings, for alerts about new important ones. Optional: the other alerts work without them.
+    @Optional() private insights?: InsightsService,
   ) {}
 
   private get events() {
@@ -288,6 +323,9 @@ export class ProactiveService implements OnModuleInit {
         const all = (await Promise.all(scope.businesses.map(signalsOf))).flatMap((s) => (s ? alertMessages(s, settings.metrics, date, timeZone) : []));
         return all.sort((a, b) => ALERT_RANK[a.key.split(':')[1] as AlertKind] - ALERT_RANK[b.key.split(':')[1] as AlertKind]);
       });
+      // Then what Haive's own agents newly found (deals gone quiet, customers at risk, calls to review…).
+      const insights = this.insights;
+      if (insights) due.push(async () => insightMessages(await insights.list(caller, { status: 'open', limit: 50 }), settings.metrics, now));
     }
 
     for (const next of due) {

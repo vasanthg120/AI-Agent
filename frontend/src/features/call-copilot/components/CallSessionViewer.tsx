@@ -9,7 +9,18 @@ import { FailedCallDialog } from './FailedCallDialog';
 // Opens one call by its id, wherever it is listed (Agent Activity, the deal
 // panel, the team's Call Library): its summary, AI Coach report, transcript
 // and recording. A teammate's call opens read-only (the server says so).
-export function CallSessionViewer({ sessionId, onClose, onChanged }: { sessionId: string | null; onClose: () => void; onChanged?: () => void }) {
+export function CallSessionViewer({
+  sessionId,
+  onClose,
+  onChanged,
+  initialTab,
+}: {
+  sessionId: string | null;
+  onClose: () => void;
+  onChanged?: () => void;
+  // Open on this tab ('ask', 'coach'…), e.g. from one of Haive's findings.
+  initialTab?: string;
+}) {
   const [session, setSession] = useState<CallSessionDetail | null>(null);
 
   useEffect(() => {
@@ -76,6 +87,7 @@ export function CallSessionViewer({ sessionId, onClose, onChanged }: { sessionId
       readOnly={session.readOnly}
       ownerName={session.readOnly ? session.ownerName : undefined}
       businessName={session.readOnly ? session.businessName : undefined}
+      initialTab={initialTab}
     />
   );
 }

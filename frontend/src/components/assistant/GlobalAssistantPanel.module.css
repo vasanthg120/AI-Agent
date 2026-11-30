@@ -313,3 +313,37 @@
   opacity: 0.7;
   cursor: wait;
 }
+
+/* What the page has open, sent with each question (a call, one of Haive's findings, a deal). */
+.contextChip {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  flex-shrink: 0;
+  margin: 0 var(--space-3);
+  padding: 4px 4px 4px 10px;
+  border-radius: var(--radius-full);
+  background: var(--color-info-soft);
+  color: var(--color-info-ink);
+  font-size: var(--text-xs);
+  min-width: 0;
+}
+
+.contextChip span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.contextChip button {
+  display: inline-flex;
+  flex-shrink: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  padding: 4px;
+  border-radius: var(--radius-full);
+  cursor: pointer;
+}

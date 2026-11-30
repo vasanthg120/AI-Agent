@@ -2,6 +2,7 @@ import {
   BadRequestException,
   Body,
   Controller,
+  Delete,
   Get,
   HttpCode,
   HttpStatus,
@@ -15,6 +16,7 @@ import {
   UseInterceptors,
 } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
+import { Throttle } from '@nestjs/throttler';
 import { Response } from 'express';
 import { isValidObjectId } from 'mongoose';
 import { CurrentUser } from '../common/decorators/current-user.decorator';
@@ -35,6 +37,8 @@ import { Feature } from '../common/app-features';
 import { FeatureGuard } from '../common/guards/feature.guard';
 import { Permission } from '../common/permissions/permission.decorator';
 import { CallRecordingService } from './recording/call-recording.service';
+import { CallDiscussionService } from './call-discussion.service';
+import { AskAboutCallDto } from './dto/ask-about-call.dto';
 
 // Covers exactly the formats UploadRecordingModal.tsx's file input accepts
 // ("audio/*,video/mp4,.m4a") — a small local map rather than pulling in the
@@ -77,6 +81,7 @@ export class CallCopilotController {
     private gridFs: GridFsService,
     private scopes: TeamScopeService,
     private recordings: CallRecordingService,
+    private discussions: CallDiscussionService,
   ) {}
 
   @Get('sessions')
@@ -193,6 +198,33 @@ export class CallCopilotController {
     const session = await this.callCopilotService.findSessionById(id);
     if (!session || !(await this.scopes.canSee(user, session.organizationId, session.userId))) return null;
     return session;
+  }
+
+  /** A call the caller may open: their own, or a teammate's they may see (TeamScopeService.canSee). */
+  private async viewableSession(user: JwtPayload, id: string): Promise<CallSessionDocument> {
+    if (!isValidObjectId(id)) throw new NotFoundException('Call session not found');
+    const session = (await this.callCopilotService.getSession(user.organizationId, user.sub, id)) ?? (await this.teamSession(user, id));
+    if (!session) throw new NotFoundException('Call session not found');
+    return session;
+  }
+
+  // "Ask Haive about this call": the caller's own conversation about one call
+  // (theirs, or a teammate's they may open — a manager asking why it scored
+  // what it did). Answers come from the call's own transcript and report.
+  @Get('sessions/:id/discussion')
+  async discussion(@CurrentUser() user: JwtPayload, @Param('id') id: string) {
+    return this.discussions.thread(user, await this.viewableSession(user, id));
+  }
+
+  @Post('sessions/:id/discussion')
+  @Throttle({ default: { limit: 20, ttl: 60_000 } })
+  async askAboutCall(@CurrentUser() user: JwtPayload, @Param('id') id: string, @Body() dto: AskAboutCallDto) {
+    return this.discussions.ask(user, await this.viewableSession(user, id), dto.question);
+  }
+
+  @Delete('sessions/:id/discussion')
+  async clearDiscussion(@CurrentUser() user: JwtPayload, @Param('id') id: string) {
+    return this.discussions.clear(user, await this.viewableSession(user, id));
   }
 
   // "Upload a Recording" — processes in the background; responds immediately

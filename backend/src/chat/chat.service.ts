@@ -234,6 +234,8 @@ export class ChatService {
     // the real id from the terminal result, by which point it's too late.
     onConversationId?: (id: string) => void,
     attachmentIds?: string[],
+    // What the person has open (ChatContextService), for this turn only.
+    pageContext?: string,
   ) {
     const conversation = await this.getOrCreateConversation(userId, organizationId, message, conversationId, agentId);
     onConversationId?.(conversation._id.toString());
@@ -249,6 +251,7 @@ export class ChatService {
       onEvent,
       resolvedAgentId,
       attachmentIds,
+      pageContext,
     );
 
     return this.finishTurn(conversation, agentReply);
@@ -406,12 +409,13 @@ export class ChatService {
     onEvent: (event: StreamEvent) => void,
     agentId?: string,
     attachmentIds?: string[],
+    pageContext?: string,
   ): Promise<AgentReply> {
     try {
       const response = await firstValueFrom(
         this.http.post(
           `${this.agentUrl}/chat/stream`,
-          { user_id: userId, conversation_id: conversationId, message, agent_id: agentId, attachment_ids: attachmentIds ?? [] },
+          { user_id: userId, conversation_id: conversationId, message, agent_id: agentId, attachment_ids: attachmentIds ?? [], ...(pageContext ? { page_context: pageContext } : {}) },
           { headers: { Authorization: `Bearer ${userJwt}` }, responseType: 'stream' },
         ),
       );

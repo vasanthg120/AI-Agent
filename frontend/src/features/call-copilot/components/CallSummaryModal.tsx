@@ -13,6 +13,7 @@ import {
   FiHeadphones,
   FiMessageSquare,
   FiMic,
+  FiMessageCircle,
   FiPhoneCall,
   FiPlay,
   FiSearch,
@@ -31,6 +32,8 @@ import { OUTCOME_META, describeSource, formatCallDate, type CallKind } from '../
 import { RecordingPlayer, type RecordingPlayerHandle } from './recording/RecordingPlayer';
 import { EASE_OUT, FADE_UP, ROW_IN, staggerChildren } from '../motion';
 import { AiCoachPanel } from './AiCoachPanel';
+import { CallDiscussionPanel } from './CallDiscussionPanel';
+import { usePageContext } from '@/hooks/usePageContext';
 import { CustomerSnapshotCard, useCustomerSnapshot } from './CustomerSnapshotCard';
 import { PillTabs, type PillTabItem } from './PillTabs';
 import { SentimentIndicator } from './SentimentIndicator';
@@ -81,6 +84,8 @@ export interface CallSummaryModalProps {
   readOnly?: boolean;
   ownerName?: string;
   businessName?: string;
+  // Open on this tab (e.g. 'ask' from one of Haive's findings about the call).
+  initialTab?: string;
 }
 
 function hasSummaryContent(result: CallSummaryResult | null): boolean {
@@ -116,15 +121,16 @@ export function CallSummaryModal({
   readOnly,
   ownerName,
   businessName,
+  initialTab,
 }: CallSummaryModalProps) {
   const hasOverview = hasSummaryContent(summaryResult);
   const hasTranscript = !!(transcript || segments?.length);
-  const [tab, setTab] = useState(hasOverview ? 'overview' : 'coach');
+  const [tab, setTab] = useState(initialTab ?? (hasOverview ? 'overview' : 'coach'));
 
   // Each time the dialog opens it starts where the answer is: the summary if
   // there is one (it's ready the moment the call ends), else the coach.
   useEffect(() => {
-    if (open) setTab(hasOverview ? 'overview' : 'coach');
+    if (open) setTab(initialTab ?? (hasOverview ? 'overview' : 'coach'));
     // Only when it opens or a different call is loaded — not when data streams in behind an open dialog.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, sessionId]);
@@ -139,8 +145,10 @@ export function CallSummaryModal({
     if (hasCustomer) items.push({ id: 'customer', label: 'Customer', icon: <FiUser aria-hidden /> });
     items.push({ id: 'coach', label: 'AI Coach', icon: <FiAward aria-hidden />, busy: !!coachingPending && !coaching });
     if (hasTranscript) items.push({ id: 'transcript', label: 'Transcript', icon: <FiMessageSquare aria-hidden /> });
+    // A conversation about this call, from its own transcript and report.
+    if (hasTranscript && sessionId) items.push({ id: 'ask', label: 'Ask Haive', icon: <FiMessageCircle aria-hidden /> });
     return items;
-  }, [hasOverview, hasCustomer, hasTranscript, coachingPending, coaching]);
+  }, [hasOverview, hasCustomer, hasTranscript, coachingPending, coaching, sessionId]);
 
   const activeTab = tabs.some((t) => t.id === tab) ? tab : tabs[0].id;
   // A moment the AI Coach report points to, played in the Transcript tab's recording.
@@ -151,6 +159,8 @@ export function CallSummaryModal({
     setSeekTo((prev) => ({ at, n: (prev?.n ?? 0) + 1 }));
   };
   const kind = describeSource(source, originalFilename);
+  // While it is open, Haive (the assistant on every page) knows which call "this call" is.
+  usePageContext(open && sessionId ? { kind: 'call', id: sessionId, label: summaryResult?.headline || (ownerName ? `Call by ${ownerName}` : 'This call') } : null);
   const outcome = summaryResult?.outcome ? OUTCOME_META[summaryResult.outcome] : undefined;
 
   return (
@@ -231,6 +241,10 @@ export function CallSummaryModal({
                 speakerRoles={coaching?.evaluation?.understanding?.speakers}
                 seekTo={seekTo}
               />
+            )}
+
+            {activeTab === 'ask' && sessionId && (
+              <CallDiscussionPanel sessionId={sessionId} ownerName={ownerName} onSeek={hasRecording ? playFrom : undefined} />
             )}
           </motion.div>
         </>

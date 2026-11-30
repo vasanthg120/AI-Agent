@@ -1,6 +1,7 @@
 import { HttpService } from '@nestjs/axios';
 import { archivedOrganizationIds } from '../common/archived-organizations';
-import { HttpException, Injectable, Logger, ServiceUnavailableException } from '@nestjs/common';
+import { HttpException, Injectable, Logger, Optional, ServiceUnavailableException } from '@nestjs/common';
+import { IntelligenceEventsService } from '../intelligence/events/intelligence-events.service';
 import { ConfigService } from '@nestjs/config';
 import { JwtService } from '@nestjs/jwt';
 import { InjectModel } from '@nestjs/mongoose';
@@ -212,6 +213,8 @@ export class EmailIntelligenceSyncService {
     private http: HttpService,
     private jwt: JwtService,
     private config: ConfigService,
+    // Tells Haive's customer agent new mail arrived. Optional: the tests build this service without it.
+    @Optional() private intelligenceEvents?: IntelligenceEventsService,
   ) {
     this.pythonAgentUrl = this.config.get<string>('pythonAgentUrl') ?? 'http://localhost:8000';
   }
@@ -655,6 +658,15 @@ export class EmailIntelligenceSyncService {
         `Mailbox sync for user ${userId} (${triggeredBy}): ${data.emails.length} read, ${newItemsCount} new, ${deferredCount} awaiting AI, ${answeredCount} found answered, ${failedCount} failed`,
       );
       if (live && deferredCount > 0) this.startReadingWaiting(userId, context, ownAddresses);
+      // New or newly answered mail can raise or settle what Haive's customer agent found.
+      if (newItemsCount > 0 || answeredCount > 0)
+        void this.intelligenceEvents?.publish({
+          organizationId: user.organizationId,
+          type: 'email.synced',
+          userId,
+          entity: { type: 'mailbox', id: userId },
+          idempotencyKey: `email:${job._id.toString()}`,
+        });
       return result;
     } catch (err) {
       // The sync itself failed (python-agent unreachable, Outlook refused) — the

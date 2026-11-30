@@ -51,6 +51,8 @@ import { EmailFollowUpModule } from './email-follow-up/email-follow-up.module';
 import { HomeDashboardModule } from './home-dashboard/home-dashboard.module';
 import { AnalyticsDashboardModule } from './analytics-dashboard/analytics-dashboard.module';
 import { AssistantModule } from './assistant/assistant.module';
+import { IntelligenceEventsModule } from './intelligence/events/intelligence-events.module';
+import { IntelligenceModule } from './intelligence/intelligence.module';
 import { RoyaltyModule } from './royalty/royalty.module';
 import { ReportingModule } from './reporting/reporting.module';
 import { VendorsModule } from './vendors/vendors.module';
@@ -129,6 +131,9 @@ import { ModulePermissionInterceptor } from './common/permissions/module-permiss
     HomeDashboardModule,
     AnalyticsDashboardModule,
     AssistantModule,
+    // Haive's background agents, findings and the Action Center (events arrive through the global events module).
+    IntelligenceEventsModule,
+    IntelligenceModule,
     RoyaltyModule,
     ReportingModule,
     VendorsModule,
