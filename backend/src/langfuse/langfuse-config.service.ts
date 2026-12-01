@@ -7,6 +7,7 @@ import { EncryptionService } from '../common/encryption/encryption.service';
 import { assertPublicHttpUrl } from '../common/security/ssrf-guard';
 import { SaveLangfuseConfigDto } from './dto/save-langfuse-config.dto';
 import { LangfuseConfig, LangfuseConfigDocument } from './schemas/langfuse-config.schema';
+import { scrubSecrets } from '../common/security/redact';
 
 const PLATFORM_ID = 'platform';
 const MASKED = '••••••••••••';
@@ -130,7 +131,7 @@ export class LangfuseConfigService {
       const message =
         status === 401 || status === 403
           ? 'Langfuse rejected this public/secret key pair.'
-          : `Could not reach Langfuse at this base URL (${(err as Error).message}).`;
+          : `Could not reach Langfuse at this base URL (${scrubSecrets((err as Error).message)}).`;
       this.logger.warn(`Langfuse test connection failed: ${message}`);
       result = { ok: false, message };
     }

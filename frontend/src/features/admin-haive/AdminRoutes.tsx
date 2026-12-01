@@ -28,6 +28,9 @@ const AdminProviderFinancePage = lazy(() =>
 );
 const AdminPaymentSettingsPage = lazy(() => import('./AdminPaymentSettingsPage').then((m) => ({ default: m.AdminPaymentSettingsPage })));
 const AdminUsersManagementPage = lazy(() => import('./AdminUsersManagementPage').then((m) => ({ default: m.AdminUsersManagementPage })));
+const AgentMonitoringPage = lazy(() =>
+  import('./agent-monitoring/AgentMonitoringPage').then((m) => ({ default: m.AgentMonitoringPage })),
+);
 const AdminSettingsPage = lazy(() => import('./AdminSettingsPage').then((m) => ({ default: m.AdminSettingsPage })));
 
 function Fallback() {
@@ -81,6 +84,7 @@ export function AdminRoutes() {
             <Route path="ai-usage/organizations/:organizationId/users/:userId" element={<AiUsageUserDetailPage />} />
             <Route path="ai-usage/organizations/:organizationId/users/:userId/requests/:requestId" element={<AiUsageRequestDetailPage />} />
             <Route path="ai-usage/finance" element={<AdminProviderFinancePage />} />
+            <Route path="agent-monitoring" element={<AgentMonitoringPage />} />
             <Route path="admin-users" element={<AdminUsersManagementPage />} />
             <Route path="settings" element={<AdminSettingsPage />} />
           </Route>

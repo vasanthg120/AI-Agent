@@ -12,6 +12,7 @@ import { GoogleDriveProvider } from './providers/google-drive.provider';
 import { OneDriveProvider } from './providers/onedrive.provider';
 import { CloudConnection, CloudConnectionDocument } from './schemas/cloud-connection.schema';
 import { CloudFolderGrant, CloudFolderGrantDocument } from './schemas/cloud-folder-grant.schema';
+import { scrubSecrets } from '../common/security/redact';
 
 // A token is refreshed this long before it runs out, so a call never starts with one about to expire.
 const REFRESH_MARGIN_MS = 2 * 60 * 1000;
@@ -368,7 +369,7 @@ export class CloudConnectionsService {
             lastSyncAt: new Date(),
             lastSyncStatus: outcome.ok ? 'ok' : 'error',
             ...(outcome.cursor ? { changeCursor: outcome.cursor } : {}),
-            ...(outcome.ok ? {} : { lastSyncError: outcome.error ?? 'The last sync failed.' }),
+            ...(outcome.ok ? {} : { lastSyncError: scrubSecrets(outcome.error ?? 'The last sync failed.') }),
           },
           ...(outcome.ok ? { $unset: { lastSyncError: '' } } : {}),
         },

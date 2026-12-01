@@ -1,28 +1,37 @@
 from fastapi import APIRouter, Depends, HTTPException, status
 
-from app.integrations.crm_mongo_sync import sync_all_orgs as sync_crm_deals_to_mongo
 from app.integrations.crm_mongo_sync import discover_source_by_id  # noqa: E402
-from app.integrations.crm_mongo_sync import sync_all_quote_orgs as sync_crm_quotes_to_mongo
-from app.integrations.crm_mongo_sync import sync_org, sync_source_by_id
-from app.rag.business_sync import sync_all
+from app.integrations.crm_mongo_sync import sync_due_for_org, sync_org, sync_source_by_id
+from app.rag.business_sync import sync_for_organization
 from app.security import get_current_user
 
 router = APIRouter()
 
 
+# The caller's own organization only: indexing every organization is the
+# scheduler's job (app.main calls sync_all).
 @router.post("/sync/business-context/run")
 def run_sync(user: dict = Depends(get_current_user)):
-    return sync_all()
+    organization_id = user.get("organizationId")
+    if not organization_id:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "Token has no organizationId")
+    return sync_for_organization(organization_id)
 
 
+# The caller's own organization only: every organization's sources are the
+# scheduler's job (app.main), and their results aren't for one signed-in user.
 @router.post("/sync/crm-deals/run")
 def run_crm_deal_sync(user: dict = Depends(get_current_user)):
-    return sync_crm_deals_to_mongo()
+    organization_id = user.get("organizationId")
+    if not organization_id:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "Token has no organizationId")
+    return sync_due_for_org(organization_id)
 
 
 @router.post("/sync/crm-quotes/run")
 def run_crm_quote_sync(user: dict = Depends(get_current_user)):
-    return sync_crm_quotes_to_mongo()
+    # Quotes sync together with each source's other modules (see sync_all_quote_orgs).
+    return {}
 
 
 # Called by IntegrationsService right after a customer connects (or

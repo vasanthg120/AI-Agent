@@ -6,6 +6,6 @@ conflicts with `instructor`/`fastapi`).
 Reachable only via `runner.run()`, which itself is gated behind the
 `DYNAMIC_AGENTS_ENABLED` env flag (default off). `app.agent.orchestrator`'s
 `delegate`-mode classification calls into it (Phase 3) via
-`_run_dynamic_delegation`, falling straight back to the fixed-specialist
-path on any failure, including the flag being off.
+`_run_dynamic_delegation`. With the flag off the fixed-specialist path runs
+unchanged; see that function for what happens when the engine fails.
 """

@@ -9,6 +9,7 @@ import { CloudError } from '../cloud-files/cloud-http';
 import { CloudItem } from '../cloud-files/cloud-files.types';
 import { CloudConnectionDocument } from '../cloud-files/schemas/cloud-connection.schema';
 import { CLOUD_FOLDERS_COLLECTION, CLOUD_INDEX_COLLECTION, CLOUD_LINKS_COLLECTION } from './customer-cloud.service';
+import { ReportsJobFailures, reportJobFailure } from '../agent-monitoring/ingest/failure-reporter';
 // What one sync of one account may cost the provider at most: the rest waits for the next run.
 const MAX_LINK_CHECKS = 300;
 const MAX_FOLDER_LISTINGS = 150;
@@ -54,6 +55,7 @@ export class CustomerCloudSyncService implements OnModuleInit {
   }
 
   @Cron(CronExpression.EVERY_5_MINUTES)
+  @ReportsJobFailures('customer_cloud_sync')
   async scheduled(): Promise<void> {
     const ids = new Set<string>([
       ...((await this.db.collection(CLOUD_FOLDERS_COLLECTION).distinct('connectionId')) as string[]),
@@ -68,6 +70,7 @@ export class CustomerCloudSyncService implements OnModuleInit {
       try {
         await this.syncConnection(await this.connections.find(String(connection.organizationId), id));
       } catch (err) {
+        reportJobFailure(err, 'customer_cloud_sync', String(connection.organizationId));
         this.logger.warn(`Cloud sync of ${id} failed: ${(err as CloudError).detail ?? (err as Error).message}`);
       }
     }

@@ -28,6 +28,7 @@ from typing import NamedTuple
 from bson import ObjectId
 
 from app.agent.dynamic import limits
+from app.agent.governance import config as governance_config
 from app.memory.mongo_client import get_db
 
 logger = logging.getLogger(__name__)
@@ -82,6 +83,11 @@ def _clamp(value, ceiling, min_value):
     return min(value, ceiling)
 
 
+def settings_for(organization_id: str | None) -> dict:
+    """The organization's saved dynamicAgentsSettings (same cache as the limits)."""
+    return _resolve_overrides(organization_id)
+
+
 def is_org_enabled(organization_id: str | None) -> bool:
     """The per-organization rollout gate (production rollout) — required
     ALONGSIDE app.agent.dynamic.runner.ENABLED (the deployment-wide kill
@@ -91,7 +97,15 @@ def is_org_enabled(organization_id: str | None) -> bool:
     PUT /organizations/dynamic-agents-settings. Reuses resolve()'s own
     per-organization cache — no second Mongo round-trip for this."""
     overrides = _resolve_overrides(organization_id)
-    return overrides.get("enabled") is True
+    if overrides.get("enabled") is not True:
+        return False
+    # An organization policy can turn delegation off (autonomy "disabled"). Not
+    # cached like the settings above, so it applies to the next request.
+    if governance_config.ENABLED:
+        from app.agent.governance import gate
+
+        return gate.delegation_allowed(organization_id)
+    return True
 
 
 class OrgDynamicAgentLimits(NamedTuple):
@@ -110,6 +124,8 @@ class OrgDynamicAgentLimits(NamedTuple):
     max_tool_calls: int
     max_tokens: int
     max_cost_usd: float
+    # None: no per-agent limit tighter than the request's own. Never above max_cost_usd.
+    max_cost_per_agent_usd: float | None = None
 
 
 def resolve(organization_id: str | None) -> OrgDynamicAgentLimits:
@@ -118,7 +134,12 @@ def resolve(organization_id: str | None) -> OrgDynamicAgentLimits:
     multi-tenancy) always gets the unmodified platform default for every
     field."""
     overrides = _resolve_overrides(organization_id)
-    return OrgDynamicAgentLimits(
+    max_cost_usd = _clamp(overrides.get("maxCostUsd"), limits.MAX_COST_USD, min_value=0.01)
+    platform_per_agent = limits.MAX_COST_PER_AGENT_USD if limits.MAX_COST_PER_AGENT_USD > 0 else None
+    per_agent = min(
+        _clamp(overrides.get("maxCostPerAgentUsd"), platform_per_agent or max_cost_usd, min_value=0.01), max_cost_usd
+    )
+    resolved = OrgDynamicAgentLimits(
         # 0 is a legitimate, documented value for depth specifically — "this
         # agent only, never decomposes" (see app.config's own
         # dynamic_agents_max_depth comment) — unlike every other field here,
@@ -131,5 +152,12 @@ def resolve(organization_id: str | None) -> OrgDynamicAgentLimits:
         max_model_calls=_clamp(overrides.get("maxModelCalls"), limits.MAX_MODEL_CALLS, min_value=1),
         max_tool_calls=_clamp(overrides.get("maxToolCalls"), limits.MAX_TOOL_CALLS, min_value=1),
         max_tokens=_clamp(overrides.get("maxTokens"), limits.MAX_TOKENS, min_value=1),
-        max_cost_usd=_clamp(overrides.get("maxCostUsd"), limits.MAX_COST_USD, min_value=0.01),
+        max_cost_usd=max_cost_usd,
+        max_cost_per_agent_usd=per_agent if platform_per_agent or per_agent < max_cost_usd else None,
     )
+    if governance_config.ENABLED:
+        from app.agent.governance import gate
+
+        # The organization policy's depth and run time. They only ever lower.
+        return gate.tighten_limits(organization_id, resolved)
+    return resolved

@@ -3,6 +3,7 @@ import { Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { EmailIntelligenceService } from '../email-intelligence/email-intelligence.service';
 import { EmailSlaService } from '../email-sla/email-sla.service';
+import { ReportsJobFailures, reportJobFailure } from '../agent-monitoring/ingest/failure-reporter';
 
 const BATCH_SIZE = 200;
 
@@ -36,6 +37,7 @@ export class EmailFollowUpScheduler {
   ) {}
 
   @Cron(CronExpression.EVERY_5_MINUTES)
+  @ReportsJobFailures('sla_follow_up')
   async scanBreachedForFollowUps(): Promise<void> {
     if (!(this.config.get<boolean>('emailSla.enabled') ?? false)) return;
     if (!(this.config.get<boolean>('emailSla.aiFollowupActionsEnabled') ?? false)) return;
@@ -53,6 +55,7 @@ export class EmailFollowUpScheduler {
           slaRecordId: record._id.toString(),
         });
       } catch (err) {
+        reportJobFailure(err, 'sla_follow_up', record.organizationId);
         this.logger.error(`AI follow-up trigger failed for SLA record ${record._id.toString()}: ${(err as Error).message}`);
       }
     }

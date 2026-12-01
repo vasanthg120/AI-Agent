@@ -14,6 +14,7 @@ var __param = (this && this.__param) || function (paramIndex, decorator) {
 var ChatService_1;
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.ChatService = void 0;
+exports.reportAgentCallFailure = reportAgentCallFailure;
 const axios_1 = require("@nestjs/axios");
 const common_1 = require("@nestjs/common");
 const config_1 = require("@nestjs/config");
@@ -21,6 +22,7 @@ const jwt_1 = require("@nestjs/jwt");
 const mongoose_1 = require("@nestjs/mongoose");
 const rxjs_1 = require("rxjs");
 const mongoose_2 = require("mongoose");
+const failure_reporter_1 = require("../agent-monitoring/ingest/failure-reporter");
 const redis_cache_service_1 = require("../common/redis/redis-cache.service");
 const agent_role_schema_1 = require("../agent-roles/schemas/agent-role.schema");
 const agents_1 = require("./agents");
@@ -39,6 +41,37 @@ function extractAgentErrorMessage(err) {
         return detail.message;
     }
     return null;
+}
+function reportAgentCallFailure(err, turn) {
+    if (err instanceof AgentUserFacingError)
+        return;
+    const failure = err;
+    const status = failure?.response?.status;
+    const { streamOpened, ...ids } = turn;
+    if (!streamOpened && status !== undefined && status < 500)
+        return;
+    const timedOut = failure?.code === 'ECONNABORTED' || failure?.code === 'ETIMEDOUT';
+    const incomplete = err?.message === 'Agent stream ended without a final result';
+    const errorCode = streamOpened
+        ? incomplete
+            ? 'upstream_stream_incomplete'
+            : 'upstream_stream_interrupted'
+        : status !== undefined
+            ? `upstream_http_${status}`
+            : timedOut
+                ? 'upstream_timeout'
+                : 'upstream_unreachable';
+    (0, failure_reporter_1.reportFailure)(new Error(errorCode), {
+        ...ids,
+        source: streamOpened ? 'chat_stream_relay' : 'chat_agent_call',
+        category: streamOpened ? 'streaming' : 'internal',
+        forceCategory: true,
+        errorCode,
+        unlessExecution: !streamOpened && status === 500,
+        message: streamOpened
+            ? 'The reply stream from the AI service failed before it finished.'
+            : 'The call to the AI service failed.',
+    });
 }
 const CACHE_TTL_SECONDS = 45;
 function stripAssignment(agent) {
@@ -133,7 +166,7 @@ let ChatService = ChatService_1 = class ChatService {
         const conversation = await this.getOrCreateConversation(userId, organizationId, message, conversationId, agentId);
         const resolvedAgentId = this.resolveConversationAgent(conversation, agentId);
         conversation.messages.push(await this.userTurn(conversation, message, attachmentIds));
-        const agentReply = await this.callAgent(userId, userJwt, conversation._id.toString(), message, resolvedAgentId, attachmentIds);
+        const agentReply = await this.callAgent(userId, userJwt, conversation._id.toString(), message, resolvedAgentId, attachmentIds, organizationId);
         return this.finishTurn(conversation, agentReply);
     }
     async sendMessageStreaming(userId, organizationId, userJwt, message, conversationId, onEvent, agentId, onConversationId, attachmentIds) {
@@ -141,7 +174,7 @@ let ChatService = ChatService_1 = class ChatService {
         onConversationId?.(conversation._id.toString());
         const resolvedAgentId = this.resolveConversationAgent(conversation, agentId);
         conversation.messages.push(await this.userTurn(conversation, message, attachmentIds));
-        const agentReply = await this.callAgentStreaming(userId, userJwt, conversation._id.toString(), message, onEvent, resolvedAgentId, attachmentIds);
+        const agentReply = await this.callAgentStreaming(userId, userJwt, conversation._id.toString(), message, onEvent, resolvedAgentId, attachmentIds, organizationId);
         return this.finishTurn(conversation, agentReply);
     }
     async createSystemConversationRecord(userId, organizationId, agentId, title, promptText, replyText) {
@@ -210,12 +243,14 @@ let ChatService = ChatService_1 = class ChatService {
             suggestions: agentReply.suggestions ?? [],
         };
     }
-    async callAgent(userId, userJwt, conversationId, message, agentId, attachmentIds) {
+    async callAgent(userId, userJwt, conversationId, message, agentId, attachmentIds, organizationId) {
+        const startedAt = new Date();
         try {
             const response = await (0, rxjs_1.firstValueFrom)(this.http.post(`${this.agentUrl}/chat`, { user_id: userId, conversation_id: conversationId, message, agent_id: agentId, attachment_ids: attachmentIds ?? [] }, { headers: { Authorization: `Bearer ${userJwt}` } }));
             return response.data;
         }
         catch (err) {
+            reportAgentCallFailure(err, { organizationId, userId, conversationId, since: startedAt });
             this.logger.error(`python-agent call failed: ${err.message}`);
             const userMessage = extractAgentErrorMessage(err);
             return {
@@ -224,9 +259,12 @@ let ChatService = ChatService_1 = class ChatService {
             };
         }
     }
-    async callAgentStreaming(userId, userJwt, conversationId, message, onEvent, agentId, attachmentIds) {
+    async callAgentStreaming(userId, userJwt, conversationId, message, onEvent, agentId, attachmentIds, organizationId) {
+        const startedAt = new Date();
+        let streamOpened = false;
         try {
             const response = await (0, rxjs_1.firstValueFrom)(this.http.post(`${this.agentUrl}/chat/stream`, { user_id: userId, conversation_id: conversationId, message, agent_id: agentId, attachment_ids: attachmentIds ?? [] }, { headers: { Authorization: `Bearer ${userJwt}` }, responseType: 'stream' }));
+            streamOpened = true;
             return await new Promise((resolve, reject) => {
                 let buffer = '';
                 let settled = false;
@@ -274,6 +312,7 @@ let ChatService = ChatService_1 = class ChatService {
             });
         }
         catch (err) {
+            reportAgentCallFailure(err, { organizationId, userId, conversationId, since: startedAt, streamOpened });
             this.logger.error(`python-agent streaming call failed: ${err.message}`);
             const userMessage = extractAgentErrorMessage(err);
             return {

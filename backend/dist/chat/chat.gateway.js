@@ -18,6 +18,7 @@ const common_1 = require("@nestjs/common");
 const jwt_1 = require("@nestjs/jwt");
 const websockets_1 = require("@nestjs/websockets");
 const socket_io_1 = require("socket.io");
+const failure_reporter_1 = require("../agent-monitoring/ingest/failure-reporter");
 const users_service_1 = require("../users/users.service");
 const chat_service_1 = require("./chat.service");
 let ChatGateway = ChatGateway_1 = class ChatGateway {
@@ -81,6 +82,7 @@ let ChatGateway = ChatGateway_1 = class ChatGateway {
         }
         let conversationId = body.conversationId;
         const attachmentIds = Array.isArray(body.attachmentIds) && body.attachmentIds.every((id) => typeof id === 'string') ? body.attachmentIds.slice(0, 10) : undefined;
+        const turnStartedAt = new Date();
         client.emit('typing', { typing: true });
         try {
             const result = await this.chatService.sendMessageStreaming(user.sub, user.organizationId, token, body.message, body.conversationId, (event) => {
@@ -88,7 +90,7 @@ let ChatGateway = ChatGateway_1 = class ChatGateway {
                     client.emit('chunk', { conversationId, delta: event.text });
                 }
                 else if (event.type === 'progress') {
-                    client.emit('progress', { conversationId, tool: event.tool });
+                    client.emit('progress', { conversationId, tool: event.tool, ...(event.agent_id && { agent_id: event.agent_id }) });
                 }
                 else if (event.type === 'reasoning') {
                     client.emit('reasoning', { conversationId, text: event.text });
@@ -97,13 +99,23 @@ let ChatGateway = ChatGateway_1 = class ChatGateway {
                     client.emit('plan', { conversationId, agents: event.agents });
                 }
                 else if (event.type === 'agent_done') {
-                    client.emit('agentDone', { conversationId, agent: event.agent });
+                    client.emit('agentDone', { conversationId, agent: event.agent, ...(event.agent_id && { agent_id: event.agent_id }) });
                 }
                 else if (event.type === 'reflecting') {
                     client.emit('reflecting', { conversationId, reason: event.reason });
                 }
-                else if (event.type === 'agent_created' || event.type === 'agent_progress' || event.type === 'validation') {
+                else if (event.type === 'agent_created' ||
+                    event.type === 'agent_progress' ||
+                    event.type === 'validation' ||
+                    event.type === 'agent_collaboration' ||
+                    event.type === 'agent_stage' ||
+                    event.type === 'agent_verification' ||
+                    event.type === 'agent_budget' ||
+                    event.type === 'agent_catalog') {
                     client.emit('agentActivity', { conversationId, ...event });
+                }
+                else if (event.type === 'agent_report') {
+                    client.emit('agentActivity', { conversationId, type: event.type, agents: event.report });
                 }
             }, agentId, (resolvedId) => {
                 conversationId = resolvedId;
@@ -113,6 +125,16 @@ let ChatGateway = ChatGateway_1 = class ChatGateway {
             client.emit('message', result);
         }
         catch (err) {
+            if (!(err instanceof common_1.HttpException && err.getStatus() < 500)) {
+                (0, failure_reporter_1.reportFailure)(err, {
+                    source: 'chat_gateway',
+                    category: 'internal',
+                    organizationId: user.organizationId,
+                    userId: user.sub,
+                    conversationId,
+                    since: turnStartedAt,
+                });
+            }
             this.logger.error(`onMessage failed for conversation ${conversationId}: ${err.message}`);
             client.emit('typing', { typing: false });
             const message = err instanceof common_1.BadRequestException ? err.message : 'Something went wrong generating that reply. Please try again.';

@@ -39,6 +39,8 @@ from dataclasses import dataclass
 
 from app.encryption import decrypt
 from app.memory.mongo_client import get_db
+from app.observability import redaction
+from app.observability.monitoring import traces
 
 logger = logging.getLogger(__name__)
 
@@ -75,6 +77,11 @@ def _load_settings() -> LangfuseSettings | None:
     )
 
 
+def _mask(*, data, **_):
+    """The SDK's own last step before it sends input, output or metadata."""
+    return redaction.scrub_data(data)
+
+
 def _get_client_and_settings():
     """(client, settings) from cache if fresh, otherwise re-reads Mongo and
     rebuilds the client. (None, None) means "Langfuse is off right now" —
@@ -90,7 +97,12 @@ def _get_client_and_settings():
         try:
             from langfuse import Langfuse
 
-            client = Langfuse(public_key=settings_.public_key, secret_key=settings_.secret_key, base_url=settings_.base_url)
+            client = Langfuse(
+                public_key=settings_.public_key,
+                secret_key=settings_.secret_key,
+                base_url=settings_.base_url,
+                mask=_mask,
+            )
         except Exception:
             logger.exception("Failed to initialize the Langfuse client — Langfuse tracing is disabled until this resolves.")
             client, settings_ = None, None
@@ -139,6 +151,7 @@ def record_llm_generation(
     error: str | None,
     input_data=None,
     output_data=None,
+    agent_instance_id: str | None = None,
 ) -> tuple[str | None, str | None]:
     """Records one already-completed LLM call as a Langfuse generation.
     Returns (trace_id, trace_url), or (None, None) if Langfuse is off, this
@@ -146,10 +159,24 @@ def record_llm_generation(
     additionally wraps its own call to this in a try/except as a second line
     of defense, so a bug here is still never fatal to the real LLM call."""
     client, settings_ = _get_client_and_settings()
-    if not client or not settings_ or not _sampled_in(settings_.sampling_rate):
+    if not client or not settings_:
         return None, None
+    # With agent monitoring on, an execution's calls share one trace, sampled
+    # as a whole (see app.observability.monitoring.traces). Otherwise
+    # trace_context stays None and nothing here changes.
+    trace_context, sampled = traces.plan(client, settings_, organization_id, request_id, agent_instance_id)
+    if not (_sampled_in(settings_.sampling_rate) if sampled is None else sampled):
+        return None, None
+    placement = {} if trace_context is None else {"trace_context": trace_context}
     try:
+        # Redacted before the SDK sees any of it, whether monitoring is on or off.
+        if error:
+            error = redaction.scrub(error, 500)
+        if settings_.capture_input_output:
+            input_data = redaction.scrub_data(input_data)
+            output_data = redaction.scrub_data(output_data)
         with client.start_as_current_observation(
+            **placement,
             name=name,
             as_type="generation",
             model=model,
@@ -168,6 +195,8 @@ def record_llm_generation(
             },
         ) as generation:
             trace_id = generation.trace_id
+        if trace_context is not None:
+            return trace_id, traces.trace_url(client, trace_id)
         return trace_id, client.get_trace_url(trace_id=trace_id)
     except Exception:
         logger.exception("Failed to record a Langfuse generation — continuing without a trace for this call.")
@@ -181,6 +210,8 @@ def record_tool_span(
     user_id: str,
     conversation_id: str,
     success: bool,
+    request_id: str = "",
+    agent_instance_id: str | None = None,
 ) -> None:
     """Records one already-completed tool call as a Langfuse tool
     observation. Same never-raises guarantee as record_llm_generation
@@ -191,10 +222,15 @@ def record_tool_span(
     own UI, which is section 7's "tool execution... visible as nested
     observations" requirement."""
     client, settings_ = _get_client_and_settings()
-    if not client or not settings_ or not _sampled_in(settings_.sampling_rate):
+    if not client or not settings_:
         return
+    trace_context, sampled = traces.plan(client, settings_, organization_id, request_id, agent_instance_id)
+    if not (_sampled_in(settings_.sampling_rate) if sampled is None else sampled):
+        return
+    placement = {} if trace_context is None else {"trace_context": trace_context}
     try:
         with client.start_as_current_observation(
+            **placement,
             name=name,
             as_type="tool",
             level="ERROR" if not success else "DEFAULT",

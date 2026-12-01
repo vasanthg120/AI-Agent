@@ -89,9 +89,10 @@ describe('chat streaming — dynamic-agent contract (real Python adapter output)
     relayed(emitted).filter(([e, p]) => e === 'agentActivity' && p.type === type && (!status || p.status === status));
 
   it('delivers agent creation', () => {
+    const created = { conversationId: 'conv-1', type: 'agent_created', depth: 1, parent_id: 'dyn-000000000002' };
     expect(activity('agent_created').map(([, p]) => p)).toEqual([
-      { conversationId: 'conv-1', type: 'agent_created', agent: 'CRM lookup', agent_id: 'dyn-000000000001', depth: 1 },
-      { conversationId: 'conv-1', type: 'agent_created', agent: 'Copy [redacted]', agent_id: 'dyn-000000000002', depth: 1 },
+      { ...created, agent: 'CRM lookup', agent_id: 'dyn-000000000001', summary: 'Reviews the pipeline [redacted]' },
+      { ...created, agent: 'Copy [redacted]', agent_id: 'dyn-000000000003' },
     ]);
   });
 
@@ -102,14 +103,25 @@ describe('chat streaming — dynamic-agent contract (real Python adapter output)
   });
 
   it('delivers completion once, as the existing agentDone event', () => {
-    expect(relayed(emitted).filter(([e]) => e === 'agentDone')).toEqual([['agentDone', { conversationId: 'conv-1', agent: 'CRM lookup' }]]);
+    expect(relayed(emitted).filter(([e]) => e === 'agentDone')).toEqual([
+      ['agentDone', { conversationId: 'conv-1', agent: 'CRM lookup', agent_id: 'dyn-000000000001' }],
+    ]);
   });
 
   it('delivers validation, tool execution (as progress) and delegation (as plan)', () => {
     expect(activity('validation', 'passed')).toHaveLength(1);
-    expect(relayed(emitted).filter(([e]) => e === 'progress')).toEqual([['progress', { conversationId: 'conv-1', tool: 'crm_deal' }]]);
+    expect(relayed(emitted).filter(([e]) => e === 'progress')).toEqual([
+      ['progress', { conversationId: 'conv-1', tool: 'crm_deal', agent_id: 'dyn-000000000001' }],
+    ]);
     expect(relayed(emitted).filter(([e]) => e === 'plan')).toEqual([
       ['plan', { conversationId: 'conv-1', agents: ['CRM lookup', 'Copy [redacted]'] }],
+    ]);
+  });
+
+  it('delivers the stages and the verification summary', () => {
+    expect(activity('agent_stage').map(([, p]) => p.stage)).toEqual(['planning', 'verifying']);
+    expect(activity('agent_verification').map(([, p]) => p)).toEqual([
+      { conversationId: 'conv-1', type: 'agent_verification', completed: 1, partial: 0, failed: 0 },
     ]);
   });
 
@@ -117,6 +129,7 @@ describe('chat streaming — dynamic-agent contract (real Python adapter output)
     const socketName: Record<string, string> = {
       reasoning: 'reasoning', plan: 'plan', progress: 'progress', agent_done: 'agentDone',
       agent_created: 'agentActivity', agent_progress: 'agentActivity', validation: 'agentActivity',
+      agent_stage: 'agentActivity', agent_verification: 'agentActivity',
     };
     expect(relayed(emitted).map(([e]) => e)).toEqual(DYNAMIC_FRAMES.map((f) => socketName[f.type as string]));
   });
@@ -161,7 +174,32 @@ describe('chat streaming — unknown, malformed and unsafe frames', () => {
     ).toEqual({ type: 'agent_progress', agent: 'x'.repeat(80), status: 'failed' });
   });
 
+  it('relays waiting, partial and collaboration updates', () => {
+    expect(toStreamEvent({ type: 'agent_progress', agent: 'a', status: 'waiting' })).toMatchObject({ status: 'waiting' });
+    expect(toStreamEvent({ type: 'agent_progress', agent: 'a', status: 'partial' })).toMatchObject({ status: 'partial' });
+    expect(
+      toStreamEvent({ type: 'agent_collaboration', agent: 'a', kind: 'specialist', status: 'granted', reason: 'private', task: 'private' }),
+    ).toEqual({ type: 'agent_collaboration', agent: 'a', kind: 'specialist', status: 'granted' });
+  });
+
+  it('strips unsafe plan fields and unknown fields from request-level events', () => {
+    expect(
+      toStreamEvent({
+        type: 'agent_created', agent: 'a', parent_id: '../etc', depends_on: ['dyn-0a', 'nope', 5], summary: 's'.repeat(500),
+        task_description: 'private', allowed_tools: ['send_email'],
+      }),
+    ).toEqual({ type: 'agent_created', agent: 'a', depends_on: ['dyn-0a'], summary: 's'.repeat(160) });
+    expect(toStreamEvent({ type: 'agent_stage', stage: 'verifying', reasoning: 'private' })).toEqual({ type: 'agent_stage', stage: 'verifying' });
+    expect(toStreamEvent({ type: 'agent_verification', completed: 2, partial: -1, failed: 'x', contradictions: ['private'] })).toEqual({
+      type: 'agent_verification', completed: 2,
+    });
+  });
+
   it.each([
+    [{ type: 'agent_stage', stage: 'thinking about secrets' }],
+    [{ type: 'agent_stage' }],
+    [{ type: 'agent_collaboration', agent: 'a', kind: 'run_anything', status: 'granted' }],
+    [{ type: 'agent_collaboration', agent: 'a', kind: 'retry', status: 'maybe' }],
     [{ type: 'agent_progress', agent: 'a', status: 'done' }],
     [{ type: 'agent_progress', status: 'running' }],
     [{ type: 'validation', agent: 'a' }],

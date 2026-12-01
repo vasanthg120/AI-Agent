@@ -7,6 +7,7 @@ import {
   OrganizationDynamicAgentsSettings,
   OrganizationProfile,
   OrganizationVoiceSettings,
+  OrganizationWorkflowSettings,
 } from './schemas/organization.schema';
 import { archivedOrganizationIds } from '../common/archived-organizations';
 import { Store, StoreDocument } from './schemas/store.schema';
@@ -206,6 +207,10 @@ export class OrganizationsService {
       maxToolCalls?: number;
       maxTokens?: number;
       maxCostUsd?: number;
+      maxCostPerAgentUsd?: number;
+      disabledSpecialists?: string[];
+      disabledCapabilities?: string[];
+      workflow?: OrganizationWorkflowSettings;
     },
     updatedBy: string,
   ): Promise<OrganizationDynamicAgentsSettings> {
@@ -215,9 +220,17 @@ export class OrganizationsService {
     };
     for (const key of [
       'enabled', 'maxDepth', 'maxAgentsPerRequest', 'maxExecutionSeconds',
-      'maxRetries', 'maxModelCalls', 'maxToolCalls', 'maxTokens', 'maxCostUsd',
+      'maxRetries', 'maxModelCalls', 'maxToolCalls', 'maxTokens', 'maxCostUsd', 'maxCostPerAgentUsd',
+      'disabledSpecialists', 'disabledCapabilities',
     ] as const) {
       if (patch[key] !== undefined) set[`dynamicAgentsSettings.${key}`] = patch[key];
+    }
+    for (const key of [
+      'actionsEnabled', 'historyLearning', 'requirePlanReview', 'retentionDays',
+      'maxParallelSteps', 'preferredSpecialists', 'maxCostUsd',
+    ] as const) {
+      const value = patch.workflow?.[key];
+      if (value !== undefined) set[`dynamicAgentsSettings.workflow.${key}`] = value;
     }
     const org = await this.orgModel
       .findByIdAndUpdate(organizationId, { $set: set }, { new: true })

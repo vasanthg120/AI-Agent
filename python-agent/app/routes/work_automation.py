@@ -7,6 +7,7 @@ invents or changes task state.
 """
 
 import base64
+import functools
 import re
 from datetime import datetime
 from email.mime.multipart import MIMEMultipart
@@ -20,6 +21,7 @@ from requests import HTTPError
 from app.config import settings
 from app.integrations import ms_graph
 from app.memory import gmail_store, outlook_store
+from app.observability.redaction import for_client
 from app.security import get_current_user
 
 router = APIRouter()
@@ -72,17 +74,27 @@ def build_summary_input(payload: EodSummaryRequest) -> str:
 @router.post("/work/eod-summary", response_model=EodSummaryResponse)
 def eod_summary(payload: EodSummaryRequest, user: dict = Depends(get_current_user)):
     # Imported here so this module stays light to import (the Anthropic client pulls in every agent tool).
-    from app.agent.anthropic_client import _client, _resolve_api_key
+    from app.agent.anthropic_client import _client, _resolve_api_key, record_usage
+    from app.observability.tracing import traced_llm_call
 
     api_key = _resolve_api_key()
     if not api_key:
         raise RuntimeError("No Anthropic API key configured")
-    response = _client(api_key).messages.create(
+    # Recorded with no request id: visible in usage records, charged to nobody.
+    with traced_llm_call(
+        "eod_summary",
+        organization_id=user.get("organizationId"),
+        user_id=user.get("sub", ""),
+        provider="anthropic",
         model=settings.anthropic_model,
-        max_tokens=600,
-        system=EOD_SUMMARY_SYSTEM_PROMPT,
-        messages=[{"role": "user", "content": build_summary_input(payload)}],
-    )
+    ) as usage:
+        response = _client(api_key).messages.create(
+            model=settings.anthropic_model,
+            max_tokens=600,
+            system=EOD_SUMMARY_SYSTEM_PROMPT,
+            messages=[{"role": "user", "content": build_summary_input(payload)}],
+        )
+        record_usage(usage, response)
     text = "".join(b.text for b in response.content if getattr(b, "type", "") == "text").strip()
     return EodSummaryResponse(summary=text)
 
@@ -213,7 +225,7 @@ def send_mail(payload: SendMailRequest, user: dict = Depends(get_current_user)):
         sender()
     except HTTPError as exc:
         status = exc.response.status_code if exc.response is not None else 502
-        detail = exc.response.text[:300] if exc.response is not None else str(exc)
+        detail = for_client(exc.response.text if exc.response is not None else exc)[:300]
         raise HTTPException(status, f"Failed to send via {payload.channel}: {detail}") from exc
     return {"sent": True, "channel": payload.channel}
 
@@ -234,17 +246,28 @@ class GmailActionsRequest(BaseModel):
     known: list[KnownThread] = []
 
 
-def _call_model(system: str, tool: dict, user_text: str) -> dict:
-    from app.agent.anthropic_client import _client, _resolve_api_key
+def _call_model(system: str, tool: dict, user_text: str, *, organization_id: str | None = None, user_id: str = "") -> dict:
+    from app.agent.anthropic_client import _client, _resolve_api_key, record_usage
+    from app.observability.tracing import traced_llm_call
 
-    response = _client(_resolve_api_key()).messages.create(
+    client = _client(_resolve_api_key())
+    # Recorded with no request id: visible in usage records, charged to nobody.
+    with traced_llm_call(
+        "gmail_task_classification",
+        organization_id=organization_id,
+        user_id=user_id,
+        provider="anthropic",
         model=settings.anthropic_routing_model,
-        max_tokens=2048,
-        system=system,
-        tools=[tool],
-        tool_choice={"type": "tool", "name": tool["name"]},
-        messages=[{"role": "user", "content": user_text}],
-    )
+    ) as usage:
+        response = client.messages.create(
+            model=settings.anthropic_routing_model,
+            max_tokens=2048,
+            system=system,
+            tools=[tool],
+            tool_choice={"type": "tool", "name": tool["name"]},
+            messages=[{"role": "user", "content": user_text}],
+        )
+        record_usage(usage, response)
     block = next((b for b in response.content if b.type == "tool_use"), None)
     if block is None:
         raise ValueError("The model did not return a tool result")
@@ -267,7 +290,7 @@ def gmail_actions(payload: GmailActionsRequest, user: dict = Depends(get_current
             lookback_days=max(1, min(payload.lookback_days, 30)),
             known=[k.model_dump() for k in payload.known],
             gmail_get=gmail_get,
-            call_model=_call_model,
+            call_model=functools.partial(_call_model, organization_id=user.get("organizationId"), user_id=user.get("sub", "")),
         )
     except HTTPError as exc:
         status = exc.response.status_code if exc.response is not None else 502

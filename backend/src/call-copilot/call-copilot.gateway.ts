@@ -16,7 +16,7 @@ import { CallCopilotService } from './call-copilot.service';
 import { CallSessionDocument } from './schemas/call-session.schema';
 
 interface AuthedSocket extends Socket {
-  data: { user?: JwtPayload; activeSession?: CallSessionDocument };
+  data: { user?: JwtPayload; activeSession?: CallSessionDocument; endingSession?: CallSessionDocument };
 }
 
 // Deliberately a SEPARATE namespace/gateway from ChatGateway, not new event
@@ -175,6 +175,10 @@ export class CallCopilotGateway implements OnGatewayConnection, OnGatewayDisconn
       client.emit('call:error', { message: 'No active call session.' });
       return;
     }
+    // A second call:end while the first is still summarizing would run (and,
+    // with metering on, bill) the summary twice. The first one answers.
+    if (client.data.endingSession === session) return;
+    client.data.endingSession = session;
     try {
       const ended = await this.callCopilotService.endSession(session);
       client.emit('call:summary', {

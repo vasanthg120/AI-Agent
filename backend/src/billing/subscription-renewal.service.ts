@@ -15,6 +15,7 @@ import { BillingSubscriptionEvent, BillingSubscriptionEventDocument } from './sc
 import { BillingSubscription, BillingSubscriptionDocument } from './schemas/billing-subscription.schema';
 import { PaymentMethod, PaymentMethodDocument } from './schemas/payment-method.schema';
 import { PaymentRecord, PaymentRecordDocument } from './schemas/payment-record.schema';
+import { ReportsJobFailures, reportJobFailure } from '../agent-monitoring/ingest/failure-reporter';
 
 /**
  * Cron-driven subscription renewal — NOT gateway-native recurring billing.
@@ -68,6 +69,7 @@ export class SubscriptionRenewalService {
   }
 
   @Cron(CronExpression.EVERY_HOUR)
+  @ReportsJobFailures('subscription_renewal')
   async processDueRenewals(): Promise<void> {
     const due = await this.subscriptionModel
       .find({ status: { $in: ['active', 'past_due'] }, currentPeriodEnd: { $lte: new Date() } })
@@ -77,6 +79,7 @@ export class SubscriptionRenewalService {
       try {
         await this.processOne(subscription);
       } catch (err) {
+        reportJobFailure(err, 'subscription_renewal', subscription.organizationId);
         this.logger.error(`Renewal processing failed for subscription ${subscription._id.toString()}: ${(err as Error).message}`);
       }
     }

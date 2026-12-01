@@ -1,16 +1,26 @@
-"""Approximate USD cost from token usage. Pricing is env-overridable since
-list prices change over time and vary by exact model — treat these figures
-as estimates for relative cost tracking, not billing-accurate numbers.
+"""Approximate USD PROVIDER cost from token usage: what Anthropic or Groq
+charges this platform. It is not the customer's price. Credits are computed by
+the NestJS backend from its ProviderPricing rows plus margin (see
+backend/src/billing/reservation.service.ts). Pricing is env-overridable since
+list prices change over time — treat these figures as estimates, not the
+provider's invoice.
 
 Provider-aware AND model-aware: Claude Opus/Sonnet/Haiku have materially
 different per-token prices, so applying one flat Anthropic rate to every
 model (the old behavior of this file) silently over- or under-counts cost
 whenever more than one Claude model is in use (see
 app.config.settings.anthropic_model vs anthropic_routing_model — this app
-already calls two different model tiers). Matching is done by substring on
-the model name ("opus"/"sonnet"/"haiku") rather than an exact-string table,
-so a version bump (e.g. "claude-opus-5" vs "claude-opus-4.5") still resolves
-to the right family without a code change.
+already calls two different model tiers).
+
+A model listed in _VERIFIED_MODEL_RATES is priced exactly. Any other model
+falls back to its family, matched by substring ("opus"/"sonnet"/"haiku"), and
+an unrecognised Claude model to the Sonnet rates. That fallback is a guess, and
+is logged once per model.
+
+ONE EXCEPTION, on purpose: settlement_fallback_cost() below. The backend also
+uses the stored estimate to charge a customer when no ProviderPricing row
+matches, so that figure keeps its earlier rate until the business approves
+changing it.
 
 Anthropic also prices prompt-cache writes/reads differently from a plain
 input token (see anthropic_client.py's `cache_control: {"type": "ephemeral"}`
@@ -21,25 +31,42 @@ across model generations, so they're modeled as multipliers on each family's
 own input rate rather than separate absolute prices to keep in sync.
 """
 
+import logging
 import os
+import re
+from functools import lru_cache
+
+logger = logging.getLogger(__name__)
 
 
 def _rate(env_var: str, default: float) -> float:
     return float(os.environ.get(env_var, default))
 
 
-# (input $/MTok, output $/MTok) per Claude model family. Matched by substring
-# against the configured model name — see module docstring. Update these
-# via env vars (or here directly) when Anthropic's published pricing changes;
-# this is the ONLY place Claude pricing is defined in this app.
-_ANTHROPIC_FAMILY_RATES: list[tuple[str, tuple[float, float]]] = [
-    ("opus", (_rate("ANTHROPIC_OPUS_INPUT_COST_PER_MTOK", 15.0), _rate("ANTHROPIC_OPUS_OUTPUT_COST_PER_MTOK", 75.0))),
-    ("haiku", (_rate("ANTHROPIC_HAIKU_INPUT_COST_PER_MTOK", 0.80), _rate("ANTHROPIC_HAIKU_OUTPUT_COST_PER_MTOK", 4.0))),
-    # Sonnet-class is also the fallback default for an unrecognized Claude
-    # model name, matching this file's previous (pre-model-aware) behavior.
-    ("sonnet", (_rate("ANTHROPIC_SONNET_INPUT_COST_PER_MTOK", 3.0), _rate("ANTHROPIC_SONNET_OUTPUT_COST_PER_MTOK", 15.0))),
-]
-_ANTHROPIC_DEFAULT_RATES = _ANTHROPIC_FAMILY_RATES[-1][1]
+# (input $/MTok, output $/MTok) by exact model id, without its -YYYYMMDD
+# snapshot suffix. Checked against
+# https://platform.claude.com/docs/en/about-claude/pricing on 2026-11-30:
+# standard global API pricing, not batch and not US-only inference (1.1x).
+_VERIFIED_MODEL_RATES: dict[str, tuple[float, float]] = {
+    "claude-sonnet-4-6": (3.0, 15.0),
+    "claude-haiku-4-5": (1.0, 5.0),
+}
+
+# For any other model, by family substring. Sonnet last: it is also the default
+# for an unrecognised Claude model, matching this file's earlier behaviour.
+_FAMILY_DEFAULT_RATES: dict[str, tuple[float, float]] = {
+    "opus": (15.0, 75.0),
+    "haiku": (1.0, 5.0),
+    "sonnet": (3.0, 15.0),
+}
+
+# NOT a provider price. The rate the customer-charge fallback has always used
+# where it differs from the real one. Changing it changes what customers pay
+# wherever no ProviderPricing row matches, which needs business approval; once
+# approved, delete the entry.
+_UNAPPROVED_CHARGE_RATES: dict[str, tuple[float, float]] = {"haiku": (0.80, 4.0)}
+
+_SNAPSHOT_SUFFIX = re.compile(r"-\d{8}$")
 
 # Documented Anthropic prompt-caching multipliers, applied to the resolved
 # model family's own input rate (NOT a separate absolute price table).
@@ -55,12 +82,78 @@ _GROQ_RATES = (
 )
 
 
+def _family(model_lower: str) -> str:
+    return next((name for name in _FAMILY_DEFAULT_RATES if name in model_lower), "sonnet")
+
+
+def _env_override(family: str, rates: tuple[float, float]) -> tuple[float, float]:
+    """An ANTHROPIC_<FAMILY>_..._COST_PER_MTOK variable covers its whole family."""
+    prefix = f"ANTHROPIC_{family.upper()}_"
+    return _rate(f"{prefix}INPUT_COST_PER_MTOK", rates[0]), _rate(f"{prefix}OUTPUT_COST_PER_MTOK", rates[1])
+
+
+def _verified_rates(model_lower: str) -> tuple[float, float] | None:
+    return _VERIFIED_MODEL_RATES.get(_SNAPSHOT_SUFFIX.sub("", model_lower))
+
+
+def has_verified_price(model: str) -> bool:
+    """True only for a model priced from its own published rates: no family
+    guess, and no environment variable replacing them."""
+    lower = model.lower()
+    verified = _verified_rates(lower)
+    return verified is not None and _env_override(_family(lower), verified) == verified
+
+
+@lru_cache(maxsize=64)
+def _warn_unverified(model: str) -> None:
+    logger.warning(
+        "No verified price for Anthropic model %r: its cost is estimated from the %s family rates.",
+        model, _family(model.lower()),
+    )
+
+
 def _anthropic_rates(model: str) -> tuple[float, float]:
-    model_lower = model.lower()
-    for needle, rates in _ANTHROPIC_FAMILY_RATES:
-        if needle in model_lower:
-            return rates
-    return _ANTHROPIC_DEFAULT_RATES
+    lower = model.lower()
+    family = _family(lower)
+    verified = _verified_rates(lower)
+    if verified is None and model:
+        _warn_unverified(model)
+    return _env_override(family, verified or _FAMILY_DEFAULT_RATES[family])
+
+
+def _anthropic_cost(
+    rates: tuple[float, float], input_tokens: int, output_tokens: int, cache_creation: int, cache_read: int
+) -> float:
+    input_rate, output_rate = rates
+    cost = (input_tokens / 1_000_000) * input_rate + (output_tokens / 1_000_000) * output_rate
+    if cache_creation:
+        cost += (cache_creation / 1_000_000) * (input_rate * _CACHE_WRITE_MULTIPLIER)
+    if cache_read:
+        cost += (cache_read / 1_000_000) * (input_rate * _CACHE_READ_MULTIPLIER)
+    return cost
+
+
+def settlement_fallback_cost(
+    input_tokens: int,
+    output_tokens: int,
+    provider: str = "anthropic",
+    model: str = "",
+    cache_creation_input_tokens: int = 0,
+    cache_read_input_tokens: int = 0,
+) -> float | None:
+    """The cost basis the backend charges from when no ProviderPricing row
+    matches. None when it is simply the provider cost; see
+    _UNAPPROVED_CHARGE_RATES for the exception."""
+    if provider != "anthropic":
+        return None
+    family = _family(model.lower())
+    legacy = _UNAPPROVED_CHARGE_RATES.get(family)
+    if legacy is None:
+        return None
+    return _anthropic_cost(
+        _env_override(family, legacy), input_tokens, output_tokens, cache_creation_input_tokens,
+        cache_read_input_tokens,
+    )
 
 
 def estimate_cost(
@@ -83,13 +176,9 @@ def estimate_cost(
     sum never double-counts a token across the four buckets.
     """
     if provider == "anthropic":
-        input_rate, output_rate = _anthropic_rates(model)
-        cost = (input_tokens / 1_000_000) * input_rate + (output_tokens / 1_000_000) * output_rate
-        if cache_creation_input_tokens:
-            cost += (cache_creation_input_tokens / 1_000_000) * (input_rate * _CACHE_WRITE_MULTIPLIER)
-        if cache_read_input_tokens:
-            cost += (cache_read_input_tokens / 1_000_000) * (input_rate * _CACHE_READ_MULTIPLIER)
-        return cost
+        return _anthropic_cost(
+            _anthropic_rates(model), input_tokens, output_tokens, cache_creation_input_tokens, cache_read_input_tokens
+        )
     if provider == "groq":
         input_rate, output_rate = _GROQ_RATES
         return (input_tokens / 1_000_000) * input_rate + (output_tokens / 1_000_000) * output_rate

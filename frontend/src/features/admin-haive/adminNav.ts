@@ -1,5 +1,5 @@
 import type { IconType } from 'react-icons';
-import { FiCpu, FiCreditCard, FiFileText, FiGrid, FiLayers, FiRefreshCw, FiSettings, FiShield, FiUsers } from 'react-icons/fi';
+import { FiActivity, FiCpu, FiCreditCard, FiFileText, FiGrid, FiLayers, FiRefreshCw, FiSettings, FiShield, FiUsers } from 'react-icons/fi';
 import { ADMIN_ROUTES } from '@/constants/routes';
 
 export interface AdminNavItem {
@@ -28,6 +28,7 @@ export interface AdminNavItem {
 export const ADMIN_NAV_ITEMS: AdminNavItem[] = [
   { id: 'dashboard', label: 'Dashboard', path: ADMIN_ROUTES.dashboard, icon: FiGrid, section: 'Overview' },
   { id: 'ai-usage', label: 'AI Usage', path: ADMIN_ROUTES.aiUsage, icon: FiCpu, section: 'Overview' },
+  { id: 'agent-monitoring', label: 'Agent Monitoring', path: ADMIN_ROUTES.agentMonitoring, icon: FiActivity, section: 'Overview' },
 
   { id: 'organizations', label: 'Organizations', path: ADMIN_ROUTES.organizations, icon: FiUsers, section: 'Customers' },
 

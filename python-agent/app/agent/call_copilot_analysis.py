@@ -354,6 +354,8 @@ def localize_voice_script(
     *,
     organization_id: str | None,
     user_id: str,
+    request_id: str = "",
+    execution_ref: str = "",
 ) -> str:
     """Rewrites an already-generated coaching report as a spoken script in the
     given language. Deliberately grounded in the coaching report only (not the
@@ -388,6 +390,8 @@ def localize_voice_script(
         name="call_copilot_voice_script",
         organization_id=organization_id,
         user_id=user_id,
+        request_id=request_id,
+        execution_ref=execution_ref,
     )
     return _truncate_for_speech(result.get("voiceScript", ""))
 
@@ -400,6 +404,8 @@ def generate_coaching_report(
     *,
     organization_id: str | None,
     user_id: str,
+    request_id: str = "",
+    execution_ref: str = "",
 ) -> dict:
     """One-shot end-of-call coaching layer — runs after summarize_call, reusing
     its already-generated summary as grounding context rather than re-deriving
@@ -418,6 +424,8 @@ def generate_coaching_report(
         name="call_copilot_coaching",
         organization_id=organization_id,
         user_id=user_id,
+        request_id=request_id,
+        execution_ref=execution_ref,
     )
 
 
@@ -428,6 +436,8 @@ def analyze_call_segment(
     *,
     organization_id: str | None,
     user_id: str,
+    request_id: str = "",
+    execution_ref: str = "",
 ) -> dict:
     """One throttled mid-call analysis — see app.routes.call_copilot for the
     rate-limit + minimum-new-words gate that decides when this gets called at
@@ -444,6 +454,8 @@ def analyze_call_segment(
         name="call_copilot_analysis",
         organization_id=organization_id,
         user_id=user_id,
+        request_id=request_id,
+        execution_ref=execution_ref,
     )
 
 
@@ -454,6 +466,8 @@ def summarize_call(
     *,
     organization_id: str | None,
     user_id: str,
+    request_id: str = "",
+    execution_ref: str = "",
 ) -> dict:
     """One-shot end-of-call summary — full transcript, not a windowed slice
     (the call is over, there's no more "recent vs. stale" distinction)."""
@@ -469,4 +483,6 @@ def summarize_call(
         name="call_copilot_summary",
         organization_id=organization_id,
         user_id=user_id,
+        request_id=request_id,
+        execution_ref=execution_ref,
     )

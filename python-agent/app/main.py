@@ -4,6 +4,7 @@ from urllib.parse import urlsplit
 
 import requests
 
+from apscheduler.events import EVENT_JOB_ERROR
 from apscheduler.schedulers.background import BackgroundScheduler
 from fastapi import FastAPI
 from fastapi.responses import JSONResponse
@@ -16,6 +17,11 @@ from fastapi.responses import JSONResponse
 # This only adds a handler + level; it changes no behavior of any request.
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
 
+# Before anything else logs: credentials never reach a log line or a traceback.
+from app.observability.redaction import install_log_redaction
+
+install_log_redaction()
+
 from app.config import settings
 from app.integrations.crm_mongo_sync import sync_all_orgs as sync_crm_deals_to_mongo
 from app.integrations.crm_mongo_sync import sync_all_quote_orgs as sync_crm_quotes_to_mongo
@@ -23,9 +29,10 @@ from app.integrations.hoops_won_rule import apply_hoops_won_rule
 from app.integrations.gorilladash_names import repair_gorilladash_names
 from app.memory.outlook_store import MicrosoftSignInError
 from app.mcp_server import app as mcp_app
+from app.observability import monitoring
 from app.rag.business_sync import sync_all
 from app.rag.vector_store import stamp_role_documents
-from app.routes import admin_providers as admin_providers_routes, business_intelligence as business_intelligence_routes, business_knowledge as business_knowledge_routes, call_copilot as call_copilot_routes, chat, customer_activity as customer_activity_routes, documents, email_intelligence as email_intelligence_routes, finance as finance_routes, gmail as gmail_routes, health, outlook as outlook_routes, prompts as prompt_routes, reports, roles, sync, voice as voice_routes, work_automation as work_automation_routes, workflows as workflow_routes, zapier as zapier_routes, chat_attachments as chat_attachment_routes, customers as customer_routes
+from app.routes import admin_providers as admin_providers_routes, business_intelligence as business_intelligence_routes, business_knowledge as business_knowledge_routes, call_copilot as call_copilot_routes, chat, customer_activity as customer_activity_routes, documents, email_intelligence as email_intelligence_routes, finance as finance_routes, gmail as gmail_routes, health, outlook as outlook_routes, prompts as prompt_routes, reports, roles, sync, voice as voice_routes, work_automation as work_automation_routes, workflows as workflow_routes, zapier as zapier_routes, chat_attachments as chat_attachment_routes, customers as customer_routes, agent_workflows as agent_workflow_routes
 from app.workflows import definitions as _workflow_definitions  # noqa: F401 - import triggers workflow registration
 
 # Windows' console defaults to a legacy codepage (cp1252) that can't encode
@@ -120,6 +127,7 @@ app.include_router(voice_routes.router)
 app.include_router(admin_providers_routes.router)
 app.include_router(call_copilot_routes.router)
 app.include_router(work_automation_routes.router)
+app.include_router(agent_workflow_routes.router)
 app.mount("/mcp", mcp_app)
 
 # Keeps CRM/Outlook data indexed for search_business_context without anyone
@@ -128,6 +136,15 @@ app.mount("/mcp", mcp_app)
 # idempotent (see business_sync.py's deterministic point ids) so this would
 # stay correct even if that topology ever changed, just redundant.
 scheduler = BackgroundScheduler()
+
+
+# A job that raised (APScheduler logs it and carries on). Recorded for agent
+# monitoring as a platform failure; does nothing with monitoring off.
+def _job_failed(event):
+    monitoring.job_failure(event.job_id, event.exception)
+
+
+scheduler.add_listener(_job_failed, EVENT_JOB_ERROR)
 
 
 @app.on_event("startup")

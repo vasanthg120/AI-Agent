@@ -6,7 +6,7 @@ from datetime import datetime, timezone
 from qdrant_client.http import models as qmodels
 
 from app.config import settings
-from app.integrations import ms_graph
+from app.integrations import ms_graph, prospectconnect
 from app.memory import outlook_store
 from app.memory.mongo_client import get_db
 from app.rag import embeddings, vector_store
@@ -121,13 +121,13 @@ def _sync_list_endpoint(
     return total, ids
 
 
-def _sync_notes_for_contacts(contact_ids: list[str]) -> int:
+def _sync_notes_for_contacts(contact_ids: list[str], credentials: tuple[str, str]) -> int:
     if not contact_ids:
         return 0
 
     def fetch(contact_id: str) -> list[dict]:
         try:
-            return crm_note_tool._fetch_raw_notes(contact_id)
+            return crm_note_tool._fetch_raw_notes(contact_id, credentials=credentials)
         except Exception:
             logger.exception("Note sync failed for contact %s", contact_id)
             return []
@@ -163,6 +163,11 @@ def sync_crm() -> dict:
             logger.warning("CRM_BASE_URL is set but CRM_RAG_ORGANIZATION_ID is not, so that CRM isn't indexed for AI search.")
         return {"skipped": "no organization for the configured CRM"}
 
+    # That business's CRM, and only on its behalf.
+    credentials = prospectconnect.deployment_crm_credentials(settings.crm_rag_organization_id)
+    if not credentials:
+        return {"skipped": "no CRM is connected for the configured organization"}
+
     summary: dict = {}
     contact_ids: list[str] = []
 
@@ -171,7 +176,7 @@ def sync_crm() -> dict:
         count, contact_ids = _sync_list_endpoint(
             "crm_contact",
             "CRM Contact",
-            lambda offset, limit: crm_tool._fetch_raw_contacts(search_after=offset, limit=limit, fields=fields),
+            lambda offset, limit: crm_tool._fetch_raw_contacts(search_after=offset, limit=limit, fields=fields, credentials=credentials),
             ("data",),
         )
         summary["contacts"] = count
@@ -180,7 +185,7 @@ def sync_crm() -> dict:
         summary["contacts"] = "error"
 
     try:
-        summary["notes"] = _sync_notes_for_contacts(contact_ids)
+        summary["notes"] = _sync_notes_for_contacts(contact_ids, credentials)
     except Exception:
         logger.exception("CRM note sync failed")
         summary["notes"] = "error"
@@ -190,7 +195,7 @@ def sync_crm() -> dict:
         count, _ids = _sync_list_endpoint(
             "crm_deal",
             "CRM Deal",
-            lambda offset, limit: crm_deal_tool._fetch_raw_deals(offset=offset, page_limit=limit, fields=fields),
+            lambda offset, limit: crm_deal_tool._fetch_raw_deals(offset=offset, page_limit=limit, fields=fields, credentials=credentials),
             ("deal", "deals", "data"),
         )
         summary["deals"] = count
@@ -203,7 +208,7 @@ def sync_crm() -> dict:
         count, _ids = _sync_list_endpoint(
             "crm_account",
             "CRM Account",
-            lambda offset, limit: crm_account_tool._fetch_raw_accounts(offset=offset, limit=limit, fields=fields),
+            lambda offset, limit: crm_account_tool._fetch_raw_accounts(offset=offset, limit=limit, fields=fields, credentials=credentials),
             ("data", "accounts", "account"),
         )
         summary["accounts"] = count
@@ -215,7 +220,7 @@ def sync_crm() -> dict:
         count, _ids = _sync_list_endpoint(
             "crm_quote",
             "CRM Quote",
-            lambda offset, limit: crm_quote_tool._fetch_raw_quotes(start_after=offset, limit=limit),
+            lambda offset, limit: crm_quote_tool._fetch_raw_quotes(start_after=offset, limit=limit, credentials=credentials),
             ("quotes",),
         )
         summary["quotes"] = count
@@ -261,9 +266,34 @@ def sync_all() -> dict:
     crm_summary = sync_crm()
 
     # Nobody is working in an archived business, so its mail isn't re-indexed.
-    archived = [str(org["_id"]) for org in get_db().organizations.find({"status": "archived"}, {"_id": 1})]
-    user_ids = get_db().outlook_connections.distinct("userId", {"isActive": True, "organizationId": {"$nin": archived}})
+    archived = _archived_organization_ids()
+    users_synced = _sync_outlook_connections({"isActive": True, "organizationId": {"$nin": archived}})
+
+    return {"crm": crm_summary, "outlook_users_synced": users_synced}
+
+
+def sync_for_organization(organization_id: str) -> dict:
+    """What a signed-in user's manual sync runs: their own organization's part
+    of sync_all and nothing else. The CRM index belongs to the one configured
+    organization, so only that organization can start it."""
+    if not organization_id or organization_id in _archived_organization_ids():
+        return {"crm": {"skipped": "no active organization"}, "outlook_users_synced": 0}
+
+    if organization_id == settings.crm_rag_organization_id:
+        crm_summary = sync_crm()
+    else:
+        crm_summary = {"skipped": "no CRM is indexed for your organization"}
+    users_synced = _sync_outlook_connections({"isActive": True, "organizationId": organization_id})
+
+    return {"crm": crm_summary, "outlook_users_synced": users_synced}
+
+
+def _archived_organization_ids() -> list[str]:
+    return [str(org["_id"]) for org in get_db().organizations.find({"status": "archived"}, {"_id": 1})]
+
+
+def _sync_outlook_connections(query: dict) -> int:
+    user_ids = get_db().outlook_connections.distinct("userId", query)
     with ThreadPoolExecutor(max_workers=min(len(user_ids), 8) or 1) as executor:
         list(executor.map(sync_outlook_for_user, user_ids))
-
-    return {"crm": crm_summary, "outlook_users_synced": len(user_ids)}
+    return len(user_ids)

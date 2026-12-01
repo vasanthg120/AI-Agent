@@ -273,6 +273,12 @@ export default () => ({
     // with 497 credits left was reported as exhausted.
     reservationCeilingCredits: parseInt(process.env.RESERVATION_CEILING_CREDITS ?? '25', 10),
     reservationTimeoutMinutes: parseInt(process.env.RESERVATION_TIMEOUT_MINUTES ?? '10', 10),
+    // Whether Call Copilot's live analysis and call summary are charged. OFF
+    // unless set to "true". With it off, their model calls carry no billing
+    // request id, so a call's hold settles for 0, as it always has. Turning it
+    // on starts charging customers, which needs business approval first (see
+    // docs/dynamic-agents-phase-7.7.md).
+    callCopilotMeteringEnabled: (process.env.CALL_COPILOT_USAGE_METERING ?? '').trim().toLowerCase() === 'true',
     lowBalanceThresholdCredits: parseInt(process.env.LOW_BALANCE_THRESHOLD_CREDITS ?? '200', 10),
     // What credit packages are actually priced/charged in — provider/margin
     // accounting stays in USD internally regardless of this, bridged only

@@ -15,6 +15,7 @@ import { dialableProblem } from '../calling/dialable-number';
 import { maskPhone, normalizePhone } from './plivo-phone';
 import { PlivoCall, PlivoCallDocument } from './schemas/plivo-call.schema';
 import { PlivoLine, PlivoLineDocument } from './schemas/plivo-line.schema';
+import { scrubSecrets } from '../common/security/redact';
 
 const PROVIDER = 'plivo';
 // A second click while one call is still being set up would ring the agent's
@@ -296,7 +297,7 @@ export class PlivoService {
       );
       return call;
     } catch (err) {
-      const message = plivoErrorMessage(err);
+      const message = scrubSecrets(plivoErrorMessage(err));
       this.logger.warn(`Plivo call for user ${user.sub} failed to start: ${message}`);
       call.status = 'failed';
       call.failureReason = message;

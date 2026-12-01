@@ -106,6 +106,20 @@ describe('OrganizationsService dynamic agents settings', () => {
     expect((await service.getDynamicAgentsSettings(orgId)).enabled).toBe(false);
   });
 
+  it('saves, reads back and clears the disabled specialist and capability lists', async () => {
+    await service.updateDynamicAgentsSettings(orgId, { enabled: true, maxDepth: 1 }, 'admin-1');
+    await service.updateDynamicAgentsSettings(orgId, { disabledSpecialists: ['finance'], disabledCapabilities: ['email_reading'] }, 'admin-2');
+
+    expect(await service.getDynamicAgentsSettings(orgId)).toMatchObject({
+      enabled: true, maxDepth: 1, disabledSpecialists: ['finance'], disabledCapabilities: ['email_reading'],
+    });
+
+    await service.updateDynamicAgentsSettings(orgId, { disabledSpecialists: [] }, 'admin-3');
+    expect(await service.getDynamicAgentsSettings(orgId)).toMatchObject({
+      disabledSpecialists: [], disabledCapabilities: ['email_reading'],
+    });
+  });
+
   // Phase 2.5, Sub-step C's remaining execution-limit dimensions — same
   // persistence-only round-trip as maxDepth/maxAgentsPerRequest/
   // maxExecutionSeconds above; python-agent's own org_limits.py is the

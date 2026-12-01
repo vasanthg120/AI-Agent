@@ -3,6 +3,7 @@ import { FiFileText, FiBookOpen, FiTool, FiActivity, FiCpu } from 'react-icons/f
 import { Badge, Skeleton } from '@/components/ui';
 import { chatService } from '@/services/chatService';
 import { formatDuration, formatCurrency, formatNumber } from '@/utils/format';
+import { WorkflowSection } from './WorkflowSection';
 import styles from './RightPanel.module.css';
 
 export function RightPanel({ conversationId }: { conversationId: string }) {
@@ -32,6 +33,8 @@ export function RightPanel({ conversationId }: { conversationId: string }) {
           {data.agentStatus === 'idle' ? 'Idle — ready' : data.agentStatus}
         </Badge>
       </div>
+
+      <WorkflowSection conversationId={conversationId} />
 
       <div className={styles.section}>
         <span className={styles.sectionTitle}>Conversation Statistics</span>

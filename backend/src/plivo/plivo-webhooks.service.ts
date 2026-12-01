@@ -15,6 +15,7 @@ import { isValidPlivoSignature } from './plivo-signature';
 import { PlivoService } from './plivo.service';
 import { PlivoCall, PlivoCallDocument, PlivoCallStatus } from './schemas/plivo-call.schema';
 import { PlivoLine, PlivoLineDocument } from './schemas/plivo-line.schema';
+import { scrubSecrets } from '../common/security/redact';
 
 type WebhookBody = Record<string, unknown>;
 
@@ -308,7 +309,7 @@ export class PlivoWebhooksService {
         `plivo.recording.saved call=${call._id.toString()} session=${session._id.toString()} bytes=${audio.length} seconds=${call.recordingDurationSeconds ?? '?'}`,
       );
     } catch (err) {
-      const message = (err as Error).message || 'The recording could not be imported.';
+      const message = scrubSecrets((err as Error).message || 'The recording could not be imported.');
       this.logger.warn(`Plivo call ${call._id.toString()} import failed: ${message}`);
       await this.callModel.updateOne({ _id: call._id }, { $set: { importStatus: 'failed', importError: message.slice(0, 300) } }).exec();
       await this.notify(call, 'Call recording could not be processed', `${message} You can try again from the call log.`);

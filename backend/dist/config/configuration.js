@@ -153,6 +153,7 @@ exports.default = () => ({
         autoRechargeDefault: (process.env.AUTO_RECHARGE_DEFAULT ?? 'true').toLowerCase() === 'true',
         reservationCeilingCredits: parseInt(process.env.RESERVATION_CEILING_CREDITS ?? '25', 10),
         reservationTimeoutMinutes: parseInt(process.env.RESERVATION_TIMEOUT_MINUTES ?? '10', 10),
+        callCopilotMeteringEnabled: (process.env.CALL_COPILOT_USAGE_METERING ?? '').trim().toLowerCase() === 'true',
         lowBalanceThresholdCredits: parseInt(process.env.LOW_BALANCE_THRESHOLD_CREDITS ?? '200', 10),
         currency: (process.env.BILLING_CURRENCY ?? 'INR').toUpperCase(),
         usdToCurrencyRate: parseFloat(process.env.USD_TO_CURRENCY_RATE ?? ((process.env.BILLING_CURRENCY ?? 'INR').toUpperCase() === 'USD' ? '1' : '83')),

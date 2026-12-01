@@ -1,4 +1,55 @@
-import { IsBoolean, IsInt, IsNumber, IsOptional, Max, Min } from 'class-validator';
+// @Type reads decorator metadata as this file loads, which may be before anything
+// from NestJS has been imported.
+import 'reflect-metadata';
+import { Type } from 'class-transformer';
+import { ArrayMaxSize, ArrayUnique, IsArray, IsBoolean, IsInt, IsNumber, IsObject, IsOptional, Matches, Max, Min, ValidateNested } from 'class-validator';
+
+// The shape of a specialist or capability id. Which ids exist is python-agent's
+// registry's business (app/agent/dynamic/capabilities.py); an unknown one there
+// simply turns nothing off.
+const REGISTRY_ID = /^[a-z][a-z0-9_]{1,59}$/;
+
+// Phase 5 workflow preferences. Each field is saved on its own, so one can be
+// changed without resending the rest. None adds a tool, permission or budget
+// beyond the platform's (python-agent's app/agent/autonomy/config.py).
+export class WorkflowSettingsDto {
+  @IsOptional()
+  @IsBoolean()
+  actionsEnabled?: boolean;
+
+  @IsOptional()
+  @IsBoolean()
+  historyLearning?: boolean;
+
+  @IsOptional()
+  @IsBoolean()
+  requirePlanReview?: boolean;
+
+  @IsOptional()
+  @IsInt()
+  @Min(7)
+  @Max(365)
+  retentionDays?: number;
+
+  @IsOptional()
+  @IsInt()
+  @Min(1)
+  @Max(4)
+  maxParallelSteps?: number;
+
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(20)
+  @ArrayUnique()
+  @Matches(REGISTRY_ID, { each: true })
+  preferredSpecialists?: string[];
+
+  @IsOptional()
+  @IsNumber()
+  @Min(0.01)
+  @Max(100)
+  maxCostUsd?: number;
+}
 
 // Sanity bounds on the INPUT only — not the real safety ceiling, which is
 // python-agent's own DYNAMIC_AGENTS_MAX_* env config (see
@@ -71,4 +122,33 @@ export class UpdateDynamicAgentsSettingsDto {
   @Min(0.01)
   @Max(100)
   maxCostUsd?: number;
+
+  // The most one sub-agent's own model calls may cost.
+  @IsOptional()
+  @IsNumber()
+  @Min(0.01)
+  @Max(100)
+  maxCostPerAgentUsd?: number;
+
+  // Specialists and capabilities turned off for this organization. Each can only
+  // take something away. An empty list turns them all back on.
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(50)
+  @ArrayUnique()
+  @Matches(REGISTRY_ID, { each: true })
+  disabledSpecialists?: string[];
+
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(100)
+  @ArrayUnique()
+  @Matches(REGISTRY_ID, { each: true })
+  disabledCapabilities?: string[];
+
+  @IsOptional()
+  @IsObject()
+  @ValidateNested()
+  @Type(() => WorkflowSettingsDto)
+  workflow?: WorkflowSettingsDto;
 }

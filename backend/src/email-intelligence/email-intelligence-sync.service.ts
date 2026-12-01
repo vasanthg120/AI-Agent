@@ -15,6 +15,8 @@ import { EmailSyncJob, EmailSyncJobDocument } from './schemas/email-sync-job.sch
 import { EmailConversationService } from './email-conversation.service';
 import { EmailHistoryService, SentMessage } from './email-history.service';
 import { analysisFailureReason, AUTO_DRAFT_MAX_AGE_DAYS, EmailIntelligenceService } from './email-intelligence.service';
+import { ReportsJobFailures, reportJobFailure } from '../agent-monitoring/ingest/failure-reporter';
+import { scrubSecrets } from '../common/security/redact';
 
 export interface SyncMailboxResult {
   connected: boolean;
@@ -447,10 +449,11 @@ export class EmailIntelligenceSyncService {
   // Every 2 minutes, for every connected mailbox that has something waiting:
   // has it been answered in Outlook? No AI, one Outlook request per mailbox.
   @Cron('*/2 * * * *')
+  @ReportsJobFailures('email_reply_refresh')
   async runScheduledReplyRefresh(): Promise<void> {
     const connections = await this.connectionModel
       .find({ isActive: true, status: { $ne: 'needs_reauth' }, organizationId: { $nin: await archivedOrganizationIds(this.connectionModel.db) } })
-      .select('userId')
+      .select('userId organizationId')
       .lean()
       .exec();
     for (const connection of connections) {
@@ -458,6 +461,7 @@ export class EmailIntelligenceSyncService {
         if (!(await this.emailIntelligenceService.getEarliestPendingReceivedAt(connection.userId))) continue;
         await this.refreshReplies(connection.userId);
       } catch (err) {
+        reportJobFailure(err, 'email_reply_refresh', connection.organizationId);
         this.logger.warn(`Reply check failed for user ${connection.userId}: ${(err as Error).message}`);
       }
     }
@@ -635,7 +639,7 @@ export class EmailIntelligenceSyncService {
       // The AI service's own reason when it gave one (e.g. Microsoft refusing the app's
       // secret) — a bare "Request failed with status code 500" hid that for days.
       const detail = (err as { response?: { data?: { detail?: unknown } } }).response?.data?.detail;
-      await finish({ status: 'failed', error: (typeof detail === 'string' && detail.trim() ? detail : (err as Error).message).slice(0, 300) });
+      await finish({ status: 'failed', error: scrubSecrets(typeof detail === 'string' && detail.trim() ? detail : (err as Error).message).slice(0, 300) });
       throw err;
     }
   }
@@ -744,6 +748,7 @@ export class EmailIntelligenceSyncService {
   // Outlook hiccup) never stops the sweep for everyone else. Replies typed in
   // Outlook do not wait for this: see runScheduledReplyRefresh.
   @Cron(CronExpression.EVERY_30_MINUTES)
+  @ReportsJobFailures('email_sync')
   async runScheduledSync(): Promise<void> {
     const connections = await this.connectionModel
       .find({ isActive: true, status: { $ne: 'needs_reauth' }, organizationId: { $nin: await archivedOrganizationIds(this.connectionModel.db) } })
@@ -752,6 +757,7 @@ export class EmailIntelligenceSyncService {
       try {
         await this.syncMyMailbox(connection.userId, 'scheduled');
       } catch (err) {
+        reportJobFailure(err, 'email_sync', connection.organizationId);
         this.logger.error(`Scheduled sync failed for user ${connection.userId}: ${(err as Error).message}`);
       }
     }

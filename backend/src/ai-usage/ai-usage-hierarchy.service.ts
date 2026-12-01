@@ -6,6 +6,7 @@ import { AgentExecution, AgentExecutionDocument } from '../command-center/schema
 import { Organization, OrganizationDocument } from '../organizations/schemas/organization.schema';
 import { User, UserDocument } from '../users/schemas/user.schema';
 import { WalletTransaction, WalletTransactionDocument } from '../billing/schemas/wallet-transaction.schema';
+import { scrubSecrets } from '../common/security/redact';
 
 function round2(n: number): number {
   return Math.round(n * 100) / 100;
@@ -436,7 +437,7 @@ export class AiUsageHierarchyService {
         costUsd: r.costUsd ?? null,
         latencyMs: r.latencyMs ?? null,
         success: r.success,
-        error: r.error ?? null,
+        error: r.error ? scrubSecrets(r.error) : null,
         occurredAt: r.occurredAt,
         langfuseTraceUrl: r.langfuseTraceUrl ?? null,
       })),

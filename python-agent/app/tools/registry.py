@@ -3,6 +3,8 @@ from jsonschema import Draft7Validator
 from jsonschema.exceptions import best_match
 
 from app.memory.rate_limiter import allow as rate_limit_allow
+from app.observability import monitoring
+from app.observability.redaction import for_client
 from app.observability.tracing import traced_tool_call
 from app.tools import (
     business_search_tool,
@@ -90,7 +92,25 @@ def _traced(name: str, context: dict):
         agent_instance_id=context.get("agent_instance_id"),
         parent_agent_id=context.get("parent_agent_id"),
         delegation_depth=context.get("delegation_depth"),
+        **({"request_id": context.get("request_id") or ""} if monitoring.enabled() else {}),
     )
+
+
+def _governance_ticket(name: str, tool_input: dict, context: dict):
+    """None with the platform switch off. Imported here: governance reads the
+    capability registry, which itself reads this module."""
+    from app.agent.governance import config as governance_config
+
+    if not governance_config.ENABLED:
+        return None
+    from app.agent.governance import gate
+
+    return gate.authorize_tool(name, tool_input, context)
+
+
+def _governance_finished(ticket, success: bool) -> None:
+    if ticket is not None:
+        ticket.finished(success)
 
 
 def execute_tool(name: str, tool_input: dict, context: dict, allowed_tools: list[str] | None = None) -> str:
@@ -126,7 +146,9 @@ def execute_tool(name: str, tool_input: dict, context: dict, allowed_tools: list
         return f"Tool '{name}' rate limit exceeded — try again in a minute."
 
     with _traced(name, context) as outcome:
-        if context.get("agent_instance_id"):
+        if context.get("agent_instance_id") or context.get("read_only"):
+            # Unattended read-only research (app.agent.todo_eod) is held to the
+            # same rules as a dynamically-created sub-agent.
             # A dynamically-created sub-agent (see app.agent.dynamic) — the
             # one real execution boundary for its own write-action lockdown
             # (Phase 2.5, Sub-step A), checked here so it applies no matter
@@ -141,9 +163,20 @@ def execute_tool(name: str, tool_input: dict, context: dict, allowed_tools: list
                 outcome["block_reason"] = block_reason
                 return f"Tool '{name}' is not permitted for an autonomous sub-agent: {block_reason}"
             tool_input = safe_input
+        # The organization's permissions, policy and approval rules, checked on
+        # the input as it will really run. Inert unless governance is on.
+        ticket = _governance_ticket(name, tool_input, context)
+        if ticket is not None and ticket.refusal is not None:
+            outcome["success"] = False
+            outcome["blocked"] = True
+            outcome["block_reason"] = "organization policy"
+            # For monitoring only: tells "needs approval" from a plain refusal.
+            outcome["monitor_reason"] = ticket.refusal
+            return ticket.refusal
         try:
             result = handler(tool_input, context)
-        except requests.RequestException:
+        except requests.RequestException as exc:
+            outcome["error"] = exc  # for monitoring: only its type and status are kept
             # A network/HTTP failure calling an external provider (e.g. the
             # CRM) embeds the real request URL in str(exc) — e.g. "404
             # Client Error: ... for url: https://api.<vendor>.com/...".
@@ -152,9 +185,13 @@ def execute_tool(name: str, tool_input: dict, context: dict, allowed_tools: list
             # provider backs a given integration. Every other exception type
             # keeps the generic-detail message below (never a raw URL).
             outcome["success"] = False
+            _governance_finished(ticket, False)
             return f"Tool '{name}' failed: the external service request failed or timed out."
         except Exception as exc:  # tool failures become context for Claude, not crashes
+            outcome["error"] = exc
             outcome["success"] = False
-            return f"Tool '{name}' failed: {exc}"
+            _governance_finished(ticket, False)
+            return f"Tool '{name}' failed: {for_client(exc)}"
         outcome["success"] = True
+        _governance_finished(ticket, True)
         return result

@@ -8,6 +8,7 @@ import { AutomationConfigService } from './automation-config.service';
 import { EodDeliveryService } from './eod-delivery.service';
 import { EodReportService } from './eod-report.service';
 import { TaskSyncService } from './task-sync.service';
+import { ReportsJobFailures, reportJobFailure } from '../agent-monitoring/ingest/failure-reporter';
 
 /** Wall-clock minutes since midnight in a zone. */
 export function minutesInZone(timeZone: string, instant: Date): number {
@@ -52,23 +53,27 @@ export class WorkSchedulerService {
   }
 
   @Cron(CronExpression.EVERY_30_MINUTES)
+  @ReportsJobFailures('work_task_sync')
   async scheduledSync(): Promise<void> {
     for (const organizationId of await this.activeOrganizationIds()) {
       try {
         await this.sync.syncOrganization(organizationId, 'schedule');
       } catch (err) {
+        reportJobFailure(err, 'work_task_sync', organizationId);
         this.logger.error(`Scheduled sync failed for org ${organizationId}: ${(err as Error).message}`);
       }
     }
   }
 
   @Cron(CronExpression.EVERY_10_MINUTES)
+  @ReportsJobFailures('work_eod')
   async eodTick(): Promise<void> {
     for (const organizationId of await this.activeOrganizationIds()) {
       try {
         await this.runEodForOrganization(organizationId);
       } catch (err) {
         // One organization's failure never stops the others.
+        reportJobFailure(err, 'work_eod', organizationId);
         this.logger.error(`EOD run failed for org ${organizationId}: ${(err as Error).message}`);
       }
     }
@@ -93,7 +98,10 @@ export class WorkSchedulerService {
     try {
       // Step 1: the final synchronization of the day (at most once per day).
       if (await this.sync.claim(organizationId, `eod-sync:${date}`, 24 * 60 * 60 * 1000, now)) {
-        await this.sync.syncOrganization(organizationId, 'eod', { now }).catch((err) => this.logger.error(`Final sync failed for org ${organizationId}: ${(err as Error).message}`));
+        await this.sync.syncOrganization(organizationId, 'eod', { now }).catch((err) => {
+          reportJobFailure(err, 'work_eod_final_sync', organizationId);
+          this.logger.error(`Final sync failed for org ${organizationId}: ${(err as Error).message}`);
+        });
       }
 
       // Steps 2-7: one report per employee with tracked work; each is generated at most once.

@@ -11,6 +11,7 @@ import { EodRecipientResolver } from './eod-recipient.resolver';
 import { eodReportEmail } from './eod-email';
 import { ChannelAttempt, DeliveryRole, EodDelivery, EodDeliveryDocument } from './schemas/eod-delivery.schema';
 import { EodReport, EodReportDocument } from './schemas/eod-report.schema';
+import { scrubSecrets } from '../common/security/redact';
 
 /** Retry delays after the 1st, 2nd, ... failed attempt. */
 const BACKOFF_MINUTES = [5, 15, 45, 120];
@@ -52,7 +53,7 @@ export class SmtpTransport implements Transport {
 function describe(err: unknown): string {
   const e = err as { response?: { status?: number; data?: { detail?: unknown } }; message?: string };
   const detail = e.response?.data?.detail;
-  return `${e.response?.status ? `${e.response.status}: ` : ''}${typeof detail === 'string' ? detail : (e.message ?? 'send failed')}`.slice(0, 300);
+  return scrubSecrets(`${e.response?.status ? `${e.response.status}: ` : ''}${typeof detail === 'string' ? detail : (e.message ?? 'send failed')}`).slice(0, 300);
 }
 
 @Injectable()

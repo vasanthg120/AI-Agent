@@ -103,12 +103,20 @@ function streamAssistantReply(
           },
         }));
       },
+      onExecution: (execution) => {
+        set((state) => ({
+          messages: {
+            ...state.messages,
+            [workingId]: (state.messages[workingId] ?? []).map((m) => (m.id === placeholderId ? { ...m, execution } : m)),
+          },
+        }));
+      },
       onComplete: (message, finalId) => {
         set((state) => {
           const resolvedId = finalId || workingId;
           const finalized = (state.messages[workingId] ?? []).map((m) =>
             m.id === placeholderId
-              ? { ...message, id: placeholderId, conversationId: resolvedId }
+              ? { ...message, id: placeholderId, conversationId: resolvedId, execution: m.execution }
               : { ...m, conversationId: resolvedId },
           );
 
@@ -145,7 +153,18 @@ function streamAssistantReply(
         });
       },
       onError: () => {
-        set({ streamingConversationId: null, streamController: null });
+        set((state) => ({
+          streamingConversationId: null,
+          streamController: null,
+          messages: {
+            ...state.messages,
+            // A delegated reply must stop reading as running: its panel shows
+            // agents in progress while the message is 'streaming'.
+            [workingId]: (state.messages[workingId] ?? []).map((m) =>
+              m.id === placeholderId && m.execution ? { ...m, status: 'error' as const } : m,
+            ),
+          },
+        }));
       },
     },
     isNewConversation,

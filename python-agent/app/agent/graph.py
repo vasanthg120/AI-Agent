@@ -18,6 +18,11 @@ logger = logging.getLogger(__name__)
 # deployment needs to change it, restarting the process (which reloads env
 # vars) already picks up the new value, same as every other setting here.
 MAX_TOOL_ROUNDS = settings.max_tool_rounds
+# The result the model is given for a tool call a usage limit refused. Only a
+# dynamic sub-agent has limits (see app.agent.dynamic.usage_limiter).
+TOOL_NOT_RUN = (
+    "Not run: the tool-call budget for this request is used up. Answer with the information you already have."
+)
 
 
 def planner_node(state: AgentState) -> dict:
@@ -68,6 +73,7 @@ def tools_node(state: AgentState) -> dict:
         "agent_instance_id": state.get("agent_instance_id"),
         "parent_agent_id": state.get("parent_agent_id"),
         "delegation_depth": state.get("delegation_depth"),
+        "read_only": state.get("read_only", False),
     }
     pending_calls = state["pending_calls"]
     allowed_tools = state.get("allowed_tools")
@@ -88,8 +94,7 @@ def tools_node(state: AgentState) -> dict:
     # its own result correctly.
     with ThreadPoolExecutor(max_workers=min(len(pending_calls), 8) or 1) as executor:
         results = list(executor.map(
-            lambda pair: run_call(pair[0]) if pair[1] else
-            "Not run: the tool-call budget for this request is used up. Answer with the information you already have.",
+            lambda pair: run_call(pair[0]) if pair[1] else TOOL_NOT_RUN,
             zip(pending_calls, reserved),
         ))
 

@@ -1,0 +1,27 @@
+{
+  "secret": "contract-test-secret-0123456789abcdef",
+  "record": {
+    "organizationId": "aaaaaaaaaaaaaaaaaaaaaaaa",
+    "eventType": "external_write_finished",
+    "occurredAt": "2026-11-30T10:00:00.123Z",
+    "actorUserId": "cccccccccccccccccccccccc",
+    "correlationId": "req-1",
+    "parentExecutionId": "",
+    "executionId": "req-1",
+    "agentId": "",
+    "specialistId": "",
+    "tool": "send_email",
+    "capability": "",
+    "category": "",
+    "outcome": "completed",
+    "reason": "He said \"no\" \\ then\n\ttab \u0001 caf\u00e9 \u2028\u2029 \ud83d\ude00",
+    "seq": 7,
+    "prevHash": "0000000000000000000000000000000000000000000000000000000000000000",
+    "details": {
+      "zeta": "1",
+      "alpha": "caf\u00e9"
+    }
+  },
+  "canonical": "{\"actorUserId\":\"cccccccccccccccccccccccc\",\"agentId\":\"\",\"capability\":\"\",\"category\":\"\",\"correlationId\":\"req-1\",\"details\":{\"alpha\":\"caf\u00e9\",\"zeta\":\"1\"},\"eventType\":\"external_write_finished\",\"executionId\":\"req-1\",\"occurredAt\":\"2026-11-30T10:00:00.123Z\",\"organizationId\":\"aaaaaaaaaaaaaaaaaaaaaaaa\",\"outcome\":\"completed\",\"parentExecutionId\":\"\",\"prevHash\":\"0000000000000000000000000000000000000000000000000000000000000000\",\"reason\":\"He said \\\"no\\\" \\\\ then\\n\\ttab \\u0001 caf\u00e9 \u2028\u2029 \ud83d\ude00\",\"seq\":7,\"specialistId\":\"\",\"tool\":\"send_email\"}",
+  "hash": "8136791a31fe48a0ac22c831da9c454c240caa05ab8ec8f523e685ca0a79bff8"
+}

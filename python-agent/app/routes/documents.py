@@ -8,7 +8,7 @@ from app.rag.embeddings import embed
 from app.rag.loader import load_text
 from app.rag.splitter import split_text
 from app.rag.vector_store import upsert_chunks
-from app.security import get_current_user
+from app.security import assert_user_id_matches, get_current_user
 
 router = APIRouter()
 
@@ -20,6 +20,9 @@ async def ingest(
     user_id: str = Form(...),
     user: dict = Depends(get_current_user),
 ):
+    # The document is indexed, and then summarized in the background, as this
+    # user. The backend always sends the signed-in person's own id.
+    assert_user_id_matches(user_id, user)
     content = await file.read()
     text = load_text(file.filename, content)
     chunks = split_text(text)

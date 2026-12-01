@@ -19,7 +19,12 @@ export function agentLabel(agent: string): string {
  * The payload comes off the socket, so nothing about it is assumed. */
 export function agentActivityStatus(payload: unknown): string | null {
   if (!payload || typeof payload !== 'object') return null;
-  const { type, status, agent } = payload as Record<string, unknown>;
+  const { type, status, agent, stage } = payload as Record<string, unknown>;
+  if (type === 'agent_stage') {
+    if (stage === 'verifying') return 'Checking the results…';
+    if (stage === 'synthesizing') return 'Writing the answer…';
+    return null;
+  }
   if (type !== 'agent_progress' || typeof agent !== 'string' || !agent) return null;
   if (status === 'running') return `Working on ${agent}…`;
   if (status === 'retrying') return `Retrying ${agent}…`;

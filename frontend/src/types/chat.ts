@@ -13,6 +13,76 @@ export interface MessageAttachment {
   kind: 'image' | 'document' | 'other';
 }
 
+export type ExecutionAgentStatus = 'pending' | 'waiting' | 'running' | 'retrying' | 'completed' | 'partial' | 'failed';
+
+export type ExecutionStage = 'planning' | 'verifying' | 'synthesizing';
+
+/** Why a task failed, for the failures worth telling the user about. */
+export type ExecutionFailureReason = 'budget_exceeded' | 'timed_out' | 'cancelled' | 'dependency_failed';
+
+/** Usage of a delegated request against its limits. No money: the server never sends any. */
+export interface ExecutionBudget {
+  /** Share of the nearest limit (spend, tokens or model calls) used so far. */
+  percentUsed: number;
+  tokensUsed: number;
+  tokenLimit: number;
+  inputTokens: number;
+  outputTokens: number;
+  modelCalls: number;
+  modelCallLimit: number;
+  elapsedMs: number;
+  /** A limit has refused at least one model call. */
+  exceeded: boolean;
+}
+
+export interface ExecutionAgent {
+  id: string;
+  name: string;
+  parentId?: string;
+  /** Short description of the agent's responsibility. */
+  summary?: string;
+  dependsOn: string[];
+  status: ExecutionAgentStatus;
+  reason?: ExecutionFailureReason;
+  attempt?: number;
+  tools: string[];
+  validation?: 'passed' | 'failed';
+  notes: string[];
+  /** The specialist profile this agent was given, and how it was chosen. */
+  specialist?: { name: string; matched: boolean; confidence?: 'high' | 'medium' | 'low' };
+  /** Shown instead of the status label, for states only a workflow has (see features/chat/workflowView.ts). */
+  badge?: { label: string; variant: 'neutral' | 'info' | 'success' | 'warning' | 'danger' };
+}
+
+/** A specialist available to this user for this request. */
+export interface ExecutionSpecialist {
+  name: string;
+  capabilities: string[];
+}
+
+/** Progress of a delegated request (see features/chat/executionView.ts). */
+export interface ExecutionView {
+  stage?: ExecutionStage;
+  agents: ExecutionAgent[];
+  verification?: {
+    completed: number;
+    partial: number;
+    failed: number;
+    /** Sent only when results were aggregated. */
+    unresolvedConflicts?: number;
+    approvalsPending?: number;
+    unavailable?: number;
+  };
+  catalog?: ExecutionSpecialist[];
+  /** Delegation broke before starting, so the reply was limited to safe tools. */
+  restricted?: boolean;
+  budget?: ExecutionBudget;
+  /** The connection dropped while the reply was running, so updates may be missing. */
+  connectionLost?: boolean;
+  /** The reply ended here without its final events: an error, or a lost connection. */
+  interrupted?: boolean;
+}
+
 export interface ChatMessage {
   id: string;
   conversationId: string;
@@ -36,6 +106,8 @@ export interface ChatMessage {
    * agentLabels.ts) shown instead of progressTool's tool-level label when
    * present; cleared once real text starts streaming. */
   statusText?: string;
+  /** Only for a delegated reply; live only, not reloaded with history. */
+  execution?: ExecutionView;
 }
 
 export type ConversationGroupKey = 'today' | 'yesterday' | 'lastWeek' | 'older';

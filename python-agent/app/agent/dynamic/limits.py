@@ -28,12 +28,12 @@ HARD  MAX_DEPTH, MAX_AGENTS_PER_REQUEST (slot taken under a lock when an agent
       is created), MAX_MODEL_CALLS and MAX_TOOL_CALLS (each call reserved
       under a lock before it is made; see usage_limiter for exactly which
       calls are counted). MAX_RETRIES is a hard per-agent bound.
-SOFT  MAX_TOKENS and MAX_COST_USD: a call's usage is only known after it
-      finishes, so they are checked from recorded usage before an agent
-      starts. Agents already running (at most MAX_AGENTS_PER_REQUEST, each up
-      to MAX_TOOL_ROUNDS + 1 rounds, within MAX_MODEL_CALLS in total) can
-      take the request past them, and there is no fixed bound in tokens or
-      dollars. A failed usage lookup counts as zero usage.
+HARD  MAX_TOKENS, MAX_COST_USD and MAX_COST_PER_AGENT_USD (Phase 2.9): each
+      Anthropic call's worst case is held before it is made. See spend_ledger
+      for what that guarantee rests on (estimated rates among it). It also
+      counts every call of the delegated request against MAX_MODEL_CALLS:
+      synthesis, reflection, suggestions and transport retries included.
+      The older checks against recorded usage remain as a second line.
 SOFT  MAX_EXECUTION_SECONDS: checked before an agent starts, around each
       retry and before each sub-agent model or tool call. A call already in
       flight is not interrupted.
@@ -49,3 +49,5 @@ MAX_MODEL_CALLS = settings.dynamic_agents_max_model_calls
 MAX_TOOL_CALLS = settings.dynamic_agents_max_tool_calls
 MAX_TOKENS = settings.dynamic_agents_max_tokens
 MAX_COST_USD = settings.dynamic_agents_max_cost_usd
+MAX_COST_PER_AGENT_USD = settings.dynamic_agents_max_cost_per_agent_usd
+FINAL_ANSWER_RESERVE_PCT = settings.dynamic_agents_final_answer_reserve_pct

@@ -1,6 +1,7 @@
 import { Module } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { getModelToken, MongooseModule } from '@nestjs/mongoose';
+import { GovernanceCoreModule } from '../agent-governance/governance-core.module';
 import { AgentExecution, AgentExecutionSchema } from '../command-center/schemas/agent-execution.schema';
 import { CommandCenterModule } from '../command-center/command-center.module';
 import { Organization, OrganizationSchema } from '../organizations/schemas/organization.schema';
@@ -95,6 +96,8 @@ import { WebhookEvent, WebhookEventSchema } from './schemas/webhook-event.schema
 @Module({
   imports: [
     NotificationsModule,
+    // Spending limits around the reservation lifecycle (agent governance).
+    GovernanceCoreModule,
     MongooseModule.forFeature([
       { name: Wallet.name, schema: WalletSchema },
       { name: WalletTransaction.name, schema: WalletTransactionSchema },

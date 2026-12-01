@@ -16,18 +16,23 @@ import { EntitlementsService } from './entitlements.service';
 import { ReservationService } from './reservation.service';
 import { AutoPaySettingsDto } from './dto/autopay-settings.dto';
 import { ConfirmPurchaseDto } from './dto/confirm-purchase.dto';
+import { ExecutionBudgetDto } from './dto/execution-budget.dto';
 import { ConfirmSubscriptionDto } from './dto/confirm-subscription.dto';
 import { PurchasePackageDto } from './dto/purchase-package.dto';
 import { RequestIdDto } from './dto/request-id.dto';
 import { ReserveCreditsDto } from './dto/reserve-credits.dto';
 import { SavePaymentMethodDto } from './dto/save-payment-method.dto';
 import { SubscriptionCheckoutDto } from './dto/subscription-checkout.dto';
+import { executionModelRate } from './execution-model-rates';
+import { InternalExecutionGuard } from './guards/internal-execution.guard';
+import { ServiceAuthGuard } from './guards/service-auth.guard';
 import { PermissionExempt } from '../common/permissions/permission.decorator';
 
-// Every route here is JwtAuthGuard-only (no @Roles) — reserve/settle/release
-// are called by python-agent's service-role bridge token (see
-// integration_executor.py's identical pattern for /integrations/execute),
-// and the rest are ordinary customer-facing routes any authenticated user
+// Every route here is behind JwtAuthGuard (no @Roles). reserve, settle, release
+// and reserve-execution move credit holds and are internal: only python-agent's
+// service-role bridge token reaches them (ServiceAuthGuard), and
+// reserve-execution also needs a request-bound InternalExecutionGuard token.
+// The rest are ordinary customer-facing routes any authenticated user
 // can use. Nothing here ever returns a provider name/model/cost — see
 // billing.service.ts's listCustomerTransactions for the enforcement point.
 //
@@ -258,19 +263,43 @@ export class BillingController {
   }
 
   // --- Service-to-service (python-agent's billing bridge) ---
+  // Internal only: ServiceAuthGuard refuses every user session and API token.
 
+  @UseGuards(ServiceAuthGuard)
   @Post('credits/reserve')
   reserve(@CurrentUser() user: JwtPayload, @Body() dto: ReserveCreditsDto) {
-    return this.reservationService.reserve(this.tenantKey(user), user.sub, dto.requestId, dto.conversationId);
+    return this.reservationService.reserve(this.tenantKey(user), user.sub, dto.requestId, dto.conversationId, {
+      organizationId: user.organizationId,
+      agentId: dto.agentId,
+      workflowId: dto.workflowId,
+    });
   }
 
+  @UseGuards(ServiceAuthGuard, InternalExecutionGuard)
+  @Post('credits/reserve-execution')
+  async reserveExecution(@CurrentUser() user: JwtPayload, @Body() dto: ExecutionBudgetDto) {
+    const rates = dto.models.map((model) => executionModelRate(model));
+    const result = await this.reservationService.authorizeExecutionBudget(
+      { tenantKey: this.tenantKey(user), organizationId: user.organizationId, userId: user.sub },
+      dto.requestId,
+      dto.maxProviderCostUsd,
+      rates,
+    );
+    // The rates the hold was sized with, so the caller can check its own match.
+    return { ...result, rates };
+  }
+
+  @UseGuards(ServiceAuthGuard)
   @Post('credits/settle')
-  settle(@Body() dto: RequestIdDto) {
+  async settle(@CurrentUser() user: JwtPayload, @Body() dto: RequestIdDto) {
+    await this.reservationService.assertOwnedBy(dto.requestId, this.tenantKey(user));
     return this.reservationService.settle(dto.requestId);
   }
 
+  @UseGuards(ServiceAuthGuard)
   @Post('credits/release')
-  release(@Body() dto: RequestIdDto) {
+  async release(@CurrentUser() user: JwtPayload, @Body() dto: RequestIdDto) {
+    await this.reservationService.assertOwnedBy(dto.requestId, this.tenantKey(user));
     return this.reservationService.release(dto.requestId);
   }
 }

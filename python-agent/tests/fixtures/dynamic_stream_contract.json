@@ -1,5 +1,9 @@
 [
   {
+    "type": "agent_stage",
+    "stage": "planning"
+  },
+  {
     "type": "reasoning",
     "text": "Planning…"
   },
@@ -14,23 +18,22 @@
     "type": "agent_created",
     "agent": "CRM lookup",
     "agent_id": "dyn-000000000001",
-    "depth": 1
+    "depth": 1,
+    "parent_id": "dyn-000000000002",
+    "summary": "Reviews the pipeline [redacted]"
   },
   {
     "type": "agent_created",
     "agent": "Copy [redacted]",
-    "agent_id": "dyn-000000000002",
-    "depth": 1
+    "agent_id": "dyn-000000000003",
+    "depth": 1,
+    "parent_id": "dyn-000000000002"
   },
   {
     "type": "agent_progress",
     "agent": "Copy [redacted]",
-    "agent_id": "dyn-000000000002",
+    "agent_id": "dyn-000000000003",
     "status": "failed"
-  },
-  {
-    "type": "reasoning",
-    "text": "Planning…"
   },
   {
     "type": "agent_progress",
@@ -53,7 +56,8 @@
   },
   {
     "type": "progress",
-    "tool": "crm_deal"
+    "tool": "crm_deal",
+    "agent_id": "dyn-000000000001"
   },
   {
     "type": "validation",
@@ -63,6 +67,17 @@
   },
   {
     "type": "agent_done",
-    "agent": "CRM lookup"
+    "agent": "CRM lookup",
+    "agent_id": "dyn-000000000001"
+  },
+  {
+    "type": "agent_stage",
+    "stage": "verifying"
+  },
+  {
+    "type": "agent_verification",
+    "completed": 1,
+    "partial": 0,
+    "failed": 0
   }
 ]

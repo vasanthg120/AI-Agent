@@ -58,7 +58,9 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
     // unconditional jti check below 401s every one of these calls —
     // including every chat turn's credit reservation, since routes/chat.py
     // calls billing_client.reserve() via exactly this token shape.
-    if (payload.roles?.includes('service')) {
+    // A login session token carries a jti and a service token never does, so a
+    // session can't be taken for a service call whatever its roles say.
+    if (payload.roles?.includes('service') && !payload.jti) {
       return { ...payload, authMethod: 'service' };
     }
     // The actual revocation check — a session-backed token whose jti no

@@ -36,6 +36,10 @@ def current_usage(request_id: str) -> tuple[int, float]:
                                     "$add": [
                                         {"$ifNull": ["$inputTokens", 0]},
                                         {"$ifNull": ["$outputTokens", 0]},
+                                        # Reported apart from inputTokens, and counted by the
+                                        # spend ledger's token limit too.
+                                        {"$ifNull": ["$cacheCreationInputTokens", 0]},
+                                        {"$ifNull": ["$cacheReadInputTokens", 0]},
                                     ]
                                 }
                             },

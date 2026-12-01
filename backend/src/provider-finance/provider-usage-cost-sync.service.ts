@@ -1,6 +1,7 @@
 import { Cron, CronExpression } from '@nestjs/schedule';
 import { Injectable, Logger } from '@nestjs/common';
 import { FINANCE_TRACKED_PROVIDERS, ProviderFinanceService } from './provider-finance.service';
+import { ReportsJobFailures, reportJobFailure } from '../agent-monitoring/ingest/failure-reporter';
 
 // Automatic, scheduled usage-cost synchronization — the one real
 // "balance/finance sync" this app can honestly run today, since no real
@@ -18,11 +19,13 @@ export class ProviderUsageCostSyncService {
   constructor(private finance: ProviderFinanceService) {}
 
   @Cron(CronExpression.EVERY_HOUR)
+  @ReportsJobFailures('provider_usage_cost_sync')
   async syncAll(): Promise<void> {
     for (const provider of FINANCE_TRACKED_PROVIDERS) {
       try {
         await this.finance.syncUsageCostForProvider(provider);
       } catch (err) {
+        reportJobFailure(err, 'provider_usage_cost_sync');
         this.logger.error(`Usage-cost sync failed for ${provider}: ${(err as Error).message}`);
       }
     }

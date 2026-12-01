@@ -138,6 +138,7 @@ declare const _default: () => {
         autoRechargeDefault: boolean;
         reservationCeilingCredits: number;
         reservationTimeoutMinutes: number;
+        callCopilotMeteringEnabled: boolean;
         lowBalanceThresholdCredits: number;
         currency: string;
         usdToCurrencyRate: number;

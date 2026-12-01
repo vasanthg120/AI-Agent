@@ -38,7 +38,7 @@ let JwtStrategy = class JwtStrategy extends (0, passport_1.PassportStrategy)(pas
         if (payload.purpose) {
             throw new common_1.UnauthorizedException();
         }
-        if (payload.roles?.includes('service')) {
+        if (payload.roles?.includes('service') && !payload.jti) {
             return { ...payload, authMethod: 'service' };
         }
         const session = await this.usersService.resolveSession(payload);

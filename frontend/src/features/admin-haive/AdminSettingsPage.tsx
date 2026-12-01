@@ -18,6 +18,7 @@ import { extractErrorMessage } from '@/utils/errors';
 import { formatFullDate } from '@/utils/date';
 import { formatNumber } from '@/utils/format';
 import { ADMIN_ROUTES } from '@/constants/routes';
+import { ProviderBudgetsTab } from './ProviderBudgetsTab';
 // Same card visual the Anthropic integration used on /settings/integrations
 // before it moved here — reused verbatim (not copied) so the design stays
 // pixel-identical and never drifts from Gmail/Outlook's still-current cards
@@ -31,6 +32,7 @@ type TabId =
   | 'migration'
   | 'aiProvider'
   | 'providerPricing'
+  | 'providerBudgets'
   | 'gmailOAuth'
   | 'outlookOAuth'
   | 'xeroOAuth'
@@ -42,6 +44,7 @@ const TABS: { id: TabId; label: string }[] = [
   { id: 'migration', label: 'Wallet Migration' },
   { id: 'aiProvider', label: 'AI Provider' },
   { id: 'providerPricing', label: 'Provider Pricing' },
+  { id: 'providerBudgets', label: 'Provider Budgets' },
   { id: 'gmailOAuth', label: 'Gmail OAuth' },
   { id: 'outlookOAuth', label: 'Outlook OAuth' },
   { id: 'xeroOAuth', label: 'Xero OAuth' },
@@ -1610,6 +1613,7 @@ export function AdminSettingsPage() {
       {tab === 'migration' && <WalletMigrationTab />}
       {tab === 'aiProvider' && <AiProviderTab />}
       {tab === 'providerPricing' && <ProviderPricingTab />}
+      {tab === 'providerBudgets' && <ProviderBudgetsTab />}
       {tab === 'gmailOAuth' && <GmailOAuthTab />}
       {tab === 'outlookOAuth' && <OutlookOAuthTab />}
       {tab === 'xeroOAuth' && <XeroOAuthTab />}

@@ -1,0 +1,56 @@
+{
+  "description": "Cases both redaction layers must satisfy: backend/src/common/security/redact.ts and python-agent/app/observability/redaction.py. Every value is made up. Each 'secret' must be absent from the result and each 'keeps' text must survive.",
+  "stored": [
+    { "name": "anthropic key", "input": "401 invalid x-api-key sk-ant-api03-FAKEfakeFAKEfake1234567890", "secret": "FAKEfakeFAKEfake1234567890", "keeps": "401 invalid" },
+    { "name": "openai project key", "input": "rejected key sk-proj-FAKEfake1234567890abcd", "secret": "FAKEfake1234567890abcd", "keeps": "rejected key" },
+    { "name": "groq key", "input": "Invalid API Key gsk_FAKEfake1234567890abcdEF", "secret": "FAKEfake1234567890abcdEF", "keeps": "Invalid API Key" },
+    { "name": "google key", "input": "bad key AIzaFAKEfake1234567890abcdefgh", "secret": "FAKEfake1234567890abcdefgh", "keeps": "bad key" },
+    { "name": "aws access key id", "input": "denied for AKIAFAKEFAKEFAKE1234", "secret": "AKIAFAKEFAKEFAKE1234", "keeps": "denied for" },
+    { "name": "langfuse keys", "input": "keys pk-lf-1111aaaa-2222-bbbb and sk-lf-3333cccc-4444-dddd failed", "secret": "3333cccc-4444-dddd", "keeps": "failed" },
+    { "name": "stripe style key", "input": "stripe refused sk_live_FAKEfake1234567890", "secret": "sk_live_FAKEfake1234567890", "keeps": "stripe refused" },
+    { "name": "slack token", "input": "slack xoxb-1234567890-FAKEfake", "secret": "xoxb-1234567890-FAKEfake", "keeps": "slack" },
+    { "name": "jwt", "input": "token rejected eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiJmYWtlLXVzZXIifQ.FAKEsignature1234567890", "secret": "FAKEsignature1234567890", "keeps": "rejected" },
+    { "name": "google access token", "input": "expired ya29.FAKEfake-1234567890_abcdefghij", "secret": "FAKEfake-1234567890_abcdefghij", "keeps": "expired" },
+    { "name": "bearer header", "input": "sent Authorization: Bearer abcd1234efgh5678ijkl", "secret": "abcd1234efgh5678ijkl", "keeps": "sent Authorization" },
+    { "name": "raw authorization header", "input": "headers {'Authorization': 'rawtoken-9f8e7d6c5b4a'}", "secret": "rawtoken-9f8e7d6c5b4a", "keeps": "Authorization" },
+    { "name": "api key header", "input": "x-api-key: 9f8e7d6c5b4a3210zzzz", "secret": "9f8e7d6c5b4a3210zzzz", "keeps": "x-api-key" },
+    { "name": "cookie header", "input": "Cookie: session=abc123def456ghi789", "secret": "abc123def456ghi789", "keeps": "Cookie" },
+    { "name": "json password", "input": "body {\"username\":\"bot\",\"password\":\"Sup3r-Secret!\"}", "secret": "Sup3r-Secret!", "keeps": "username" },
+    { "name": "password assignment", "input": "login failed password=hunter2hunter", "secret": "hunter2hunter", "keeps": "login failed" },
+    { "name": "client secret", "input": "oauth error client_secret=Zq8FAKE~secret.value123 invalid_grant", "secret": "Zq8FAKE~secret.value123", "keeps": "invalid_grant" },
+    { "name": "access token field", "input": "{\"access_token\": \"1000.fake0123456789abcdef\", \"expires_in\": 3600}", "secret": "1000.fake0123456789abcdef", "keeps": "3600" },
+    { "name": "refresh token field", "input": "refresh_token=1//0fFAKErefresh-value_123 was revoked", "secret": "0fFAKErefresh-value_123", "keeps": "was revoked" },
+    { "name": "query string key", "input": "404 for url: https://api.example.test/v1/items?api_key=Q1w2E3r4T5y6&page=2", "secret": "Q1w2E3r4T5y6", "keeps": "page=2" },
+    { "name": "mongo connection string", "input": "connect failed mongodb+srv://appuser:p4ssw0rd!x@cluster0.example.test/haive", "secret": "p4ssw0rd!x", "keeps": "cluster0.example.test" },
+    { "name": "redis connection string without user", "input": "ECONNREFUSED redis://:r3d1sP4ss@10.0.0.5:6379", "secret": "r3d1sP4ss", "keeps": "10.0.0.5:6379" },
+    { "name": "postgres connection string", "input": "postgres://admin:pgS3cret@db.example.test:5432/app timed out", "secret": "pgS3cret", "keeps": "timed out" },
+    { "name": "private key block", "input": "bad key -----BEGIN PRIVATE KEY-----\nMIIBFAKEFAKEFAKE\n-----END PRIVATE KEY----- end", "secret": "MIIBFAKEFAKEFAKE", "keeps": "end" },
+    { "name": "card number", "input": "card 4111 1111 1111 1111 declined", "secret": "4111 1111 1111 1111", "keeps": "declined" },
+    { "name": "email address", "input": "no mailbox for jane.citizen@example.test today", "secret": "jane.citizen@example.test", "keeps": "no mailbox for" },
+    { "name": "phone number", "input": "SMS to +61 412 345 678 failed", "secret": "412 345 678", "keeps": "failed" }
+  ],
+  "unchanged": [
+    "Rate limit reached: please retry in 12 seconds (HTTP 429)",
+    "The model did not return a tool result",
+    "max_tokens=1024 input_tokens: 5123 output_tokens: 88",
+    "request_id=3f2b8c1a-9d4e-4b7a-8c2f-1a2b3c4d5e6f stage=reserve ms=1234",
+    "occurredAt 1764576000000 for organization 665f1c2e9b1d4a0012ab34cd",
+    "connect ECONNREFUSED 127.0.0.1:27017"
+  ],
+  "client": {
+    "redacts": [
+      { "input": "Zoho refused: Bearer abcd1234efgh5678ijkl", "secret": "abcd1234efgh5678ijkl" },
+      { "input": "Could not reach mongodb://u:s3cretPass@host/db", "secret": "s3cretPass" },
+      { "input": "provider said sk-ant-api03-FAKEfakeFAKEfake1234567890", "secret": "FAKEfakeFAKEfake1234567890" },
+      { "input": "bad client_secret=Zq8FAKE~secret.value123", "secret": "Zq8FAKE~secret.value123" }
+    ],
+    "unchanged": [
+      "A user with jane.citizen@example.test already exists",
+      "Invalid token: expired",
+      "Password: must be at least 8 characters",
+      "Call +61 412 345 678 to confirm",
+      "This card ends in 1111",
+      "Insufficient balance. Add credits to continue."
+    ]
+  }
+}

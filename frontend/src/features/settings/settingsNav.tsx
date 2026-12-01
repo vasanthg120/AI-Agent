@@ -34,6 +34,8 @@ export interface SettingsNavItem {
   module?: string | string[];
   /** Only for a Main Account's own owner (a sub-account's owner holds the same role). */
   requireMainOwner?: boolean;
+  /** Only while the server says agent governance is switched on. */
+  requireGovernance?: boolean;
 }
 
 export interface SettingsNavGroup {
@@ -240,6 +242,18 @@ export const SETTINGS_NAV: SettingsNavGroup[] = [
         summary: 'When end-of-day reports are generated and emailed, which platforms feed everyone’s To-Do, who reports to whom, and how synchronization is doing.',
         keywords: ['eod', 'todo', 'to-do', 'report', 'manager', 'sync', 'automation', 'schedule'],
         requireRoles: ['owner', 'admin'],
+      },
+      // Open to everyone: people follow their own requests there. The server
+      // decides what each person may see and change.
+      {
+        id: 'agent-governance',
+        label: 'Agent governance',
+        icon: <FiShield />,
+        path: ROUTES.settingsAgentGovernance,
+        hint: 'Approvals, policy & audit',
+        summary: 'Approve sensitive agent actions, and for admins: what agents may do, spending limits and the audit history.',
+        keywords: ['approval', 'permission', 'policy', 'budget', 'audit', 'compliance', 'agent'],
+        requireGovernance: true,
       },
     ],
   },

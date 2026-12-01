@@ -15,6 +15,7 @@ import { UsersService } from '../users/users.service';
 import { UpsertTwilioLineDto } from './dto/twilio.dto';
 import { TwilioCall, TwilioCallDocument } from './schemas/twilio-call.schema';
 import { TwilioLine, TwilioLineDocument } from './schemas/twilio-line.schema';
+import { scrubSecrets } from '../common/security/redact';
 
 const PROVIDER = 'twilio';
 const CALL_IN_PROGRESS_WINDOW_MS = 2 * 60_000;
@@ -412,7 +413,7 @@ export class TwilioService {
       await call.save();
       return call;
     } catch (err) {
-      const message = twilioErrorMessage(err);
+      const message = scrubSecrets(twilioErrorMessage(err));
       this.logger.warn(`Twilio call for user ${user.sub} failed to start: ${message}`);
       call.status = 'failed';
       call.failureReason = message;

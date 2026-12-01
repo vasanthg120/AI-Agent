@@ -25,10 +25,10 @@ SPEC = {
 _LIST_DEFAULT_FIELDS = ["name", "domain", "city", "industry", "revenue"]
 
 
-def _fetch_raw_accounts(*, offset=0, limit=25, name="", fields=None, organization_id=None):
+def _fetch_raw_accounts(*, offset=0, limit=25, name="", fields=None, organization_id=None, credentials=None):
     """Parsed response from /account/fetch-account-list — used by run() and
     by the RAG business sync job."""
-    base_url, api_key = prospectconnect.resolve_credentials(organization_id)
+    base_url, api_key = credentials or prospectconnect.resolve_credentials(organization_id)
     if not base_url or not api_key:
         return {"data": []}
     payload = {

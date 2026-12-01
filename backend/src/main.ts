@@ -3,6 +3,7 @@ import { NestExpressApplication } from '@nestjs/platform-express';
 import { ValidationPipe } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { AppModule } from './app.module';
+import { RedactingLogger } from './common/security/redacting.logger';
 
 async function bootstrap() {
   // rawBody: true exposes req.rawBody (the exact pre-parsed bytes) on every
@@ -11,7 +12,12 @@ async function bootstrap() {
   // Razorpay's HMAC signature against the literal bytes Razorpay signed,
   // not a re-serialized JSON.stringify(req.body) that could differ in
   // whitespace/key order.
-  const app = await NestFactory.create<NestExpressApplication>(AppModule, { cors: false, rawBody: true });
+  // The logger removes credentials from every message and stack trace.
+  const app = await NestFactory.create<NestExpressApplication>(AppModule, {
+    cors: false,
+    rawBody: true,
+    logger: new RedactingLogger(),
+  });
   const config = app.get(ConfigService);
 
   // In production the backend sits behind Nginx (and Docker's network): without this, req.ip is the
@@ -31,6 +37,10 @@ async function bootstrap() {
       forbidNonWhitelisted: true,
     }),
   );
+
+  // Runs each module's shutdown hook (closing the Redis cache connection) on
+  // SIGTERM and SIGINT; Nest then re-sends the signal, so the process still ends.
+  app.enableShutdownHooks();
 
   const port = config.get<number>('port') ?? 3000;
   await app.listen(port);

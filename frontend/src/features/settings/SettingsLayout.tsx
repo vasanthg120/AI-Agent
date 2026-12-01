@@ -7,6 +7,7 @@ import { useAccounts } from '@/features/sub-accounts/useAccounts';
 import { useAuthStore } from '@/stores/authStore';
 import { hasRole } from '@/utils/roles';
 import { SETTINGS_NAV, type SettingsNavItem } from './settingsNav';
+import { useGovernanceStatus } from './useGovernanceStatus';
 import styles from './SettingsLayout.module.css';
 import { canViewAny, isPermissionManaged } from '@/utils/access';
 
@@ -28,6 +29,7 @@ export function SettingsLayout() {
   const navigate = useNavigate();
   const user = useAuthStore((state) => state.user);
   const canManageSubAccounts = useAccounts().data?.canManageSubAccounts ?? false;
+  const governanceOn = useGovernanceStatus().status.enabled;
   const [query, setQuery] = useState('');
   const searchRef = useRef<HTMLInputElement>(null);
   const contentRef = useRef<HTMLDivElement>(null);
@@ -47,9 +49,10 @@ export function SettingsLayout() {
                 : !t.requireRoles
               : !t.requireRoles || t.requireRoles.some((r) => hasRole(user, r)),
           )
-          .filter((t) => !t.requireMainOwner || canManageSubAccounts),
+          .filter((t) => !t.requireMainOwner || canManageSubAccounts)
+          .filter((t) => !t.requireGovernance || governanceOn),
       })).filter((group) => group.items.length > 0),
-    [user, canManageSubAccounts],
+    [user, canManageSubAccounts, governanceOn],
   );
 
   const allItems = useMemo(() => visibleGroups.flatMap((g) => g.items), [visibleGroups]);

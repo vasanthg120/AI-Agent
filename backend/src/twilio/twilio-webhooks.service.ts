@@ -15,6 +15,7 @@ import { EMPTY_TWIML, recordAndDialTwiml, sayAndHangupTwiml, sayTwiml } from './
 import { TwilioService } from './twilio.service';
 import { TwilioCall, TwilioCallDocument, TwilioCallStatus } from './schemas/twilio-call.schema';
 import { TwilioLine, TwilioLineDocument } from './schemas/twilio-line.schema';
+import { scrubSecrets } from '../common/security/redact';
 
 type WebhookBody = Record<string, unknown>;
 
@@ -341,7 +342,7 @@ export class TwilioWebhooksService {
       await this.callModel.updateOne({ _id: call._id }, { $set: { importStatus: 'imported', sessionId: session._id.toString() } }).exec();
       this.logger.log(`twilio.recording.saved call=${call._id.toString()} session=${session._id.toString()} bytes=${audio.length}`);
     } catch (err) {
-      const message = (err as Error).message || 'The recording could not be imported.';
+      const message = scrubSecrets((err as Error).message || 'The recording could not be imported.');
       this.logger.warn(`Twilio call ${call._id.toString()} import failed: ${message}`);
       await this.callModel.updateOne({ _id: call._id }, { $set: { importStatus: 'failed', importError: message.slice(0, 300) } }).exec();
       await this.notify(call, 'Call recording could not be processed', `${message} You can try again from the call log.`);

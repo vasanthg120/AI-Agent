@@ -40,10 +40,10 @@ def _trim(quote: dict) -> dict:
     return {k: quote[k] for k in _KEEP_FIELDS if k in quote}
 
 
-def _fetch_raw_quotes(*, limit=25, search="", start_after=0, deal_id=None, organization_id=None) -> dict:
+def _fetch_raw_quotes(*, limit=25, search="", start_after=0, deal_id=None, organization_id=None, credentials=None) -> dict:
     """Parsed, trimmed {"count", "quotes"} — used by run() and by the RAG
     business sync job."""
-    base_url, api_key = prospectconnect.resolve_credentials(organization_id)
+    base_url, api_key = credentials or prospectconnect.resolve_credentials(organization_id)
     if not base_url or not api_key:
         return {"count": 0, "quotes": []}
 

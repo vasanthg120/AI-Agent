@@ -18,6 +18,8 @@ from app.agent.call_copilot_analysis import (
     localize_voice_script,
     summarize_call,
 )
+from app.agent.governance import config as governance_config
+from app.billing import attribution
 from app.config import settings
 from app.integrations.sarvam_client import (
     SUPPORTED_LANGUAGES,
@@ -28,6 +30,7 @@ from app.integrations.sarvam_client import (
     transcribe_audio,
 )
 from app.memory.rate_limiter import allow as rate_limit_allow
+from app.observability import service_usage
 from app.rag.embeddings import embed
 from app.rag.retriever import retrieve_call_recordings
 from app.rag.splitter import split_text
@@ -51,6 +54,23 @@ _MAX_SEGMENT_BYTES = 5 * 1024 * 1024
 _CALL_DOCUMENT_ID_PREFIX = "call_session:"
 
 
+def _record_speech(user: dict, service: str, audio_bytes: int, *, success: bool, characters: int | None = None) -> None:
+    execution = attribution.from_token(user)
+    service_usage.record(
+        organization_id=user.get("organizationId"),
+        user_id=user["sub"],
+        provider="sarvam",
+        service=service,
+        model=settings.sarvam_stt_model,
+        input_unit="audio_bytes",
+        input_quantity=audio_bytes,
+        output_unit=None if characters is None else "characters",
+        output_quantity=characters,
+        success=success,
+        execution_ref=execution["execution_ref"] or execution["request_id"],
+    )
+
+
 class ContextRequest(BaseModel):
     sessionId: str
     query: str
@@ -70,10 +90,16 @@ def get_context(body: ContextRequest, user: dict = Depends(get_current_user)):
     same as this tool's own docstring already documents it's built for),
     which already merges CRM + shared documents + business knowledge +
     Mem0 memory into one context blob."""
-    result = business_search_run(
-        {"query": body.query, "source": "all"},
-        {"user_id": user["sub"], "organization_id": user.get("organizationId")},
-    )
+    tool_input = {"query": body.query, "source": "all"}
+    context = {"user_id": user["sub"], "organization_id": user.get("organizationId")}
+    if governance_config.ENABLED:
+        from app.agent.governance import gate
+
+        # The organization's policy on this search, which doesn't go through
+        # execute_tool here. Refused: the call starts with no context.
+        if gate.check_cached_read("search_business_context", tool_input, context, cached=False) is not None:
+            return ContextResponse(contextBlob="")
+    result = business_search_run(tool_input, context)
     return ContextResponse(contextBlob=result)
 
 
@@ -98,8 +124,10 @@ async def transcribe_segment(
     try:
         result = transcribe_audio(content, audio.filename or "segment", audio.content_type or "", languageCode)
     except SarvamApiError as err:
+        _record_speech(user, "speech_to_text", len(content), success=False)
         raise HTTPException(err.status_code or 502, err.user_message) from None
 
+    _record_speech(user, "speech_to_text", len(content), success=True, characters=len(result["transcript"] or ""))
     return TranscribeResponse(transcript=result["transcript"])
 
 
@@ -154,6 +182,7 @@ def analyze(body: AnalyzeRequest, user: dict = Depends(get_current_user)):
             body.alreadyDetected,
             organization_id=user.get("organizationId"),
             user_id=user["sub"],
+            **attribution.from_token(user),
         )
     except Exception:
         logger.exception("Call copilot analysis failed for session %s", body.sessionId)
@@ -208,6 +237,7 @@ def summarize(body: SummarizeRequest, user: dict = Depends(get_current_user)):
         body.detectedEvents,
         organization_id=user.get("organizationId"),
         user_id=user["sub"],
+        **attribution.from_token(user),
     )
     return SummarizeResponse(
         headline=result.get("headline", ""),
@@ -273,6 +303,7 @@ def coach(body: CoachRequest, user: dict = Depends(get_current_user)):
         body.summary,
         organization_id=user.get("organizationId"),
         user_id=user["sub"],
+        **attribution.from_token(user),
     )
     return CoachResponse(
         categoryScores=result.get("categoryScores", []),
@@ -318,6 +349,7 @@ def voice_script(body: VoiceScriptRequest, user: dict = Depends(get_current_user
         body.model_dump(),
         organization_id=user.get("organizationId"),
         user_id=user["sub"],
+        **attribution.from_token(user),
     )
     if not script:
         raise HTTPException(status_code=502, detail="Could not prepare the spoken coaching. Please try again.")
@@ -356,8 +388,10 @@ async def create_upload_transcribe_job(
         # so it never blocks the event loop (and every other AI request) meanwhile.
         job_id = await run_in_threadpool(start_batch_transcription, content, audio.filename or "recording", languageCode)
     except SarvamApiError as err:
+        _record_speech(user, "speech_to_text_batch", len(content), success=False)
         raise HTTPException(err.status_code or 502, err.user_message) from None
 
+    _record_speech(user, "speech_to_text_batch", len(content), success=True)
     logger.info("call-copilot transcribe-job started: job=%s bytes=%d language=%s", job_id, len(content), languageCode)
     return UploadTranscribeJobResponse(jobId=job_id)
 

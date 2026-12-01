@@ -32,6 +32,7 @@ from datetime import datetime, timedelta, timezone
 
 from app.memory import integration_store
 from app.memory.mongo_client import get_db
+from app.observability.redaction import scrub
 
 logger = logging.getLogger(__name__)
 
@@ -262,7 +263,7 @@ def discover(organization_id: str) -> dict:
         error = _friendly(exc)
         db.zapier_catalogs.update_one(
             {"organizationId": organization_id},
-            {"$set": {"organizationId": organization_id, "error": str(error), "refreshedAt": datetime.now(timezone.utc)}},
+            {"$set": {"organizationId": organization_id, "error": scrub(error), "refreshedAt": datetime.now(timezone.utc)}},
             upsert=True,
         )
         raise error from exc

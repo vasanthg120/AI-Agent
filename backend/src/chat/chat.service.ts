@@ -6,6 +6,7 @@ import { InjectModel } from '@nestjs/mongoose';
 import { firstValueFrom } from 'rxjs';
 import { Model } from 'mongoose';
 import { AxiosError } from 'axios';
+import { reportFailure } from '../agent-monitoring/ingest/failure-reporter';
 import { RedisCacheService } from '../common/redis/redis-cache.service';
 import { AgentRole, AgentRoleDocument } from '../agent-roles/schemas/agent-role.schema';
 import { CHAT_AGENTS } from './agents';
@@ -51,6 +52,46 @@ function extractAgentErrorMessage(err: unknown): string | null {
     return (detail as { message: string }).message;
   }
   return null;
+}
+
+/** Records, for agent monitoring, a call to python-agent that failed in a way
+ * python-agent itself may never learn of. What it reports on purpose (a refusal,
+ * a billing stop, an 'error' frame) it records itself, so that isn't repeated
+ * here. What the person sees is unaffected. */
+export function reportAgentCallFailure(
+  err: unknown,
+  turn: { organizationId?: string; userId: string; conversationId: string; since: Date; streamOpened?: boolean },
+): void {
+  if (err instanceof AgentUserFacingError) return;
+  const failure = err as AxiosError;
+  const status = failure?.response?.status;
+  const { streamOpened, ...ids } = turn;
+  if (!streamOpened && status !== undefined && status < 500) return;
+  const timedOut = failure?.code === 'ECONNABORTED' || failure?.code === 'ETIMEDOUT';
+  const incomplete = (err as Error)?.message === 'Agent stream ended without a final result';
+  const errorCode = streamOpened
+    ? incomplete
+      ? 'upstream_stream_incomplete'
+      : 'upstream_stream_interrupted'
+    : status !== undefined
+      ? `upstream_http_${status}`
+      : timedOut
+        ? 'upstream_timeout'
+        : 'upstream_unreachable';
+  // A new error object, so the axios error (with its request) goes no further.
+  reportFailure(new Error(errorCode), {
+    ...ids,
+    source: streamOpened ? 'chat_stream_relay' : 'chat_agent_call',
+    category: streamOpened ? 'streaming' : 'internal',
+    forceCategory: true,
+    errorCode,
+    // After a plain 500 python-agent has recorded the execution's own failure.
+    unlessExecution: !streamOpened && status === 500,
+    // The error's text can name internal addresses; the code says what happened.
+    message: streamOpened
+      ? 'The reply stream from the AI service failed before it finished.'
+      : 'The call to the AI service failed.',
+  });
 }
 
 export type { StreamEvent } from './stream-events';
@@ -201,7 +242,7 @@ export class ChatService {
 
     conversation.messages.push(await this.userTurn(conversation, message, attachmentIds));
 
-    const agentReply = await this.callAgent(userId, userJwt, conversation._id.toString(), message, resolvedAgentId, attachmentIds);
+    const agentReply = await this.callAgent(userId, userJwt, conversation._id.toString(), message, resolvedAgentId, attachmentIds, organizationId);
 
     return this.finishTurn(conversation, agentReply);
   }
@@ -243,6 +284,7 @@ export class ChatService {
       onEvent,
       resolvedAgentId,
       attachmentIds,
+      organizationId,
     );
 
     return this.finishTurn(conversation, agentReply);
@@ -367,7 +409,9 @@ export class ChatService {
     message: string,
     agentId?: string,
     attachmentIds?: string[],
+    organizationId?: string,
   ): Promise<AgentReply> {
+    const startedAt = new Date();
     try {
       const response = await firstValueFrom(
         this.http.post<AgentReply>(
@@ -378,6 +422,7 @@ export class ChatService {
       );
       return response.data;
     } catch (err) {
+      reportAgentCallFailure(err, { organizationId, userId, conversationId, since: startedAt });
       this.logger.error(`python-agent call failed: ${(err as Error).message}`);
       const userMessage = extractAgentErrorMessage(err);
       return {
@@ -399,7 +444,11 @@ export class ChatService {
     onEvent: (event: StreamEvent) => void,
     agentId?: string,
     attachmentIds?: string[],
+    organizationId?: string,
   ): Promise<AgentReply> {
+    const startedAt = new Date();
+    // Once python-agent has started answering, a failure is a streaming one.
+    let streamOpened = false;
     try {
       const response = await firstValueFrom(
         this.http.post(
@@ -409,6 +458,7 @@ export class ChatService {
         ),
       );
 
+      streamOpened = true;
       return await new Promise<AgentReply>((resolve, reject) => {
         let buffer = '';
         let settled = false;
@@ -468,6 +518,7 @@ export class ChatService {
         });
       });
     } catch (err) {
+      reportAgentCallFailure(err, { organizationId, userId, conversationId, since: startedAt, streamOpened });
       this.logger.error(`python-agent streaming call failed: ${(err as Error).message}`);
       const userMessage = extractAgentErrorMessage(err);
       return {

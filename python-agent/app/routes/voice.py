@@ -2,8 +2,10 @@ from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
 from fastapi.responses import Response
 from pydantic import BaseModel, Field, field_validator
 
+from app.config import settings
 from app.integrations.sarvam_client import SarvamApiError, SUPPORTED_LANGUAGES, transcribe_audio
 from app.integrations.tts import DEFAULT_PROVIDER, PERSONALITIES, TtsError, VoiceAvailability, get_provider
+from app.observability import service_usage
 from app.security import get_current_user
 
 router = APIRouter()
@@ -12,6 +14,24 @@ router = APIRouter()
 # upload; this also matches the browser MediaRecorder use case this endpoint
 # is actually built for (a few seconds to ~2 minutes of speech).
 _MAX_AUDIO_BYTES = 20 * 1024 * 1024
+
+
+def _record_speech(
+    user: dict, provider: str, service: str, model: str, input_unit: str, input_quantity: int,
+    *, success: bool, output: tuple[str, int] | None = None,
+) -> None:
+    service_usage.record(
+        organization_id=user.get("organizationId"),
+        user_id=user.get("sub", ""),
+        provider=provider,
+        service=service,
+        model=model,
+        input_unit=input_unit,
+        input_quantity=input_quantity,
+        output_unit=output[0] if output else None,
+        output_quantity=output[1] if output else None,
+        success=success,
+    )
 
 
 class TranscribeResponse(BaseModel):
@@ -34,8 +54,13 @@ async def transcribe(
     try:
         result = transcribe_audio(content, audio.filename or "audio", audio.content_type or "", languageCode)
     except SarvamApiError as err:
+        _record_speech(user, "sarvam", "speech_to_text", settings.sarvam_stt_model, "audio_bytes", len(content), success=False)
         raise HTTPException(err.status_code or 502, err.user_message) from None
 
+    _record_speech(
+        user, "sarvam", "speech_to_text", settings.sarvam_stt_model, "audio_bytes", len(content),
+        success=True, output=("characters", len(result["transcript"])),
+    )
     if not result["transcript"].strip():
         raise HTTPException(422, "Speech could not be recognized. Please try again.")
 
@@ -64,11 +89,17 @@ class SpeakRequest(BaseModel):
 
 @router.post("/voice/speak")
 def speak(body: SpeakRequest, user: dict = Depends(get_current_user)):
+    model = settings.elevenlabs_tts_model if body.provider == "elevenlabs" else settings.sarvam_tts_model
     try:
         result = get_provider(body.provider).synthesize(body.text, body.voiceRef, body.languageCode, body.personality)
     except TtsError as err:
+        _record_speech(user, body.provider, "text_to_speech", model, "characters", len(body.text), success=False)
         raise HTTPException(err.status_code or 502, err.user_message) from None
 
+    _record_speech(
+        user, body.provider, "text_to_speech", model, "characters", len(body.text),
+        success=True, output=("audio_bytes", len(result.audio)),
+    )
     # media_type comes from the provider — Sarvam returns WAV, ElevenLabs MP3.
     return Response(content=result.audio, media_type=result.media_type)
 

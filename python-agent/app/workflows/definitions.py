@@ -26,9 +26,15 @@ def _preview(text: str) -> str:
     return text if len(text) <= _NOTIFICATION_PREVIEW_CHARS else text[:_NOTIFICATION_PREVIEW_CHARS].rsplit(" ", 1)[0] + "..."
 
 
-def _run_report(report_type: str) -> dict:
-    reply = run_report_crew(report_type)
-    structured = extract_report_structure(reply, report_type)
+def _run_report(report_type: str, context: dict) -> dict:
+    # For the organization's policy only (set by app.workflows.engine); the
+    # report reads the same data as before.
+    reply = run_report_crew(report_type, governance_organization_id=context.get("governance_organization_id"))
+    structured = extract_report_structure(
+        reply, report_type,
+        organization_id=context.get("organization_id") or context.get("governance_organization_id"),
+        user_id=context.get("user_id", ""),
+    )
     return {"reply": reply, **structured}
 
 
@@ -36,7 +42,7 @@ register(
     Workflow(
         name="morning_brief",
         description="Prioritized to-do list for the day, from CRM/Outlook research (reuses app.agent.crew_reports).",
-        run=lambda context: _run_report("morning"),
+        run=lambda context: _run_report("morning", context),
     )
 )
 
@@ -44,15 +50,16 @@ register(
     Workflow(
         name="eod_report",
         description="End-of-day summary of completed/outstanding work (reuses app.agent.crew_reports).",
-        run=lambda context: _run_report("eod"),
+        run=lambda context: _run_report("eod", context),
     )
 )
 
 
 def _todo_agent(context: dict) -> dict:
     user_id = context.get("user_id") or "*"
-    reply = generate_todo(user_id)
-    structured = extract_report_structure(reply, "morning")
+    organization_id = context.get("organization_id")
+    reply = generate_todo(user_id, organization_id)
+    structured = extract_report_structure(reply, "morning", organization_id=organization_id, user_id=user_id)
     notify(
         user_id,
         title="Today's priorities are ready",
@@ -78,8 +85,9 @@ register(
 
 def _eod_agent(context: dict) -> dict:
     user_id = context.get("user_id") or "*"
-    reply = generate_eod(user_id)
-    structured = extract_report_structure(reply, "eod")
+    organization_id = context.get("organization_id")
+    reply = generate_eod(user_id, organization_id)
+    structured = extract_report_structure(reply, "eod", organization_id=organization_id, user_id=user_id)
     notify(
         user_id,
         title="End-of-day report is ready",

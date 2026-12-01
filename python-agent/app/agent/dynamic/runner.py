@@ -30,6 +30,11 @@ from app.agent.dynamic import master_agent, org_limits
 ENABLED = os.environ.get("DYNAMIC_AGENTS_ENABLED", "").strip().lower() in ("1", "true", "yes")
 
 
+# A third gate, for the capability registry, specialist profiles, selection and
+# result aggregation (Phase 4). Off (the default): delegation runs as before.
+SPECIALISTS_ENABLED = os.environ.get("DYNAMIC_AGENTS_SPECIALISTS_ENABLED", "").strip().lower() in ("1", "true", "yes")
+
+
 class DynamicAgentsDisabledError(RuntimeError):
     pass
 
@@ -47,6 +52,7 @@ def run(
     parent_allowed_tools: list[str] | None = None,
     system_prompt: str | None = None,
     model_tier: str | None = None,
+    context_parts: dict | None = None,
 ) -> dict:
     if not ENABLED:
         raise DynamicAgentsDisabledError(
@@ -69,4 +75,8 @@ def run(
         parent_allowed_tools=parent_allowed_tools,
         system_prompt=system_prompt,
         model_tier=model_tier,
+        context_parts=context_parts,
+        # Live requests get the reviewer model's verdict on delegated results.
+        verify=True,
+        **({"specialists": True} if SPECIALISTS_ENABLED else {}),
     )

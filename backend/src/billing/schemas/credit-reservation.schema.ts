@@ -40,6 +40,22 @@ export class CreditReservation {
   @Prop()
   settledCredits?: number;
 
+  // Set once, when the hold was enlarged to cover a delegated execution
+  // (ReservationService.authorizeExecutionBudget).
+  @Prop()
+  executionBudgetAuthorizedAt?: Date;
+
+  // What was authorized then: a repeat of the same request gets the same answer,
+  // a different one is refused. attemptId tells which of several concurrent or
+  // unacknowledged writes is the one that landed.
+  @Prop({ type: Object })
+  executionBudget?: {
+    requestedMaxCostUsd: number;
+    models: string[];
+    affordableProviderCostUsd: number;
+    attemptId: string;
+  };
+
   @Prop()
   createdAt: Date;
 

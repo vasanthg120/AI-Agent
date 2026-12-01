@@ -8,6 +8,13 @@ import { StreamEvent } from './stream-events';
 import { ChatAttachmentsService } from './chat-attachments.service';
 import { ConversationDocument } from './schemas/conversation.schema';
 import { JwtPayload } from '../auth/jwt-payload.interface';
+export declare function reportAgentCallFailure(err: unknown, turn: {
+    organizationId?: string;
+    userId: string;
+    conversationId: string;
+    since: Date;
+    streamOpened?: boolean;
+}): void;
 export type { StreamEvent } from './stream-events';
 export declare class ChatService {
     private conversationModel;

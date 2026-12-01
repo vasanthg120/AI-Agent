@@ -26,11 +26,12 @@ _DROP_FIELDS = ("contact_details", "created_by_detail", "modified_by_detail")
 
 
 def _fetch_raw_notes(
-    contact_id: str, deal_id: str | None = None, account_id: str | None = None, organization_id: str | None = None
+    contact_id: str, deal_id: str | None = None, account_id: str | None = None, organization_id: str | None = None,
+    credentials: tuple[str, str] | None = None,
 ) -> list[dict]:
     """Parsed, trimmed note list for one contact — used by run() and by the
     RAG business sync job (called once per contact, in parallel)."""
-    base_url, api_key = prospectconnect.resolve_credentials(organization_id)
+    base_url, api_key = credentials or prospectconnect.resolve_credentials(organization_id)
     if not base_url or not api_key:
         return []
 

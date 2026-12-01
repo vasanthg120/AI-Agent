@@ -51,7 +51,7 @@ Tomorrow's Priorities, and a short Manager Summary (2-3 sentences — the headli
 only reads one part)."""
 
 
-def _gather(sources: dict[str, str], user_id: str, label: str) -> dict[str, str]:
+def _gather(sources: dict[str, str], user_id: str, label: str, organization_id: str | None) -> dict[str, str]:
     def run_one(agent_key: str, task: str) -> tuple[str, str]:
         spec = SPECIALISTS[agent_key]
         result = get_graph().invoke(
@@ -62,6 +62,12 @@ def _gather(sources: dict[str, str], user_id: str, label: str) -> dict[str, str]
                 "rounds": 0,
                 "provider": "",
                 "user_id": user_id,
+                # From the caller's signed token. Without it the CRM and every other
+                # organization-scoped tool refuses.
+                "organization_id": organization_id,
+                # Nobody is present to approve anything, and these tasks only look
+                # things up, so no tool may write (see app.tools.registry).
+                "read_only": True,
                 "conversation_id": f"{label}-{agent_key}",
                 "on_event": None,
                 "system_prompt": spec["system_prompt"],
@@ -75,21 +81,27 @@ def _gather(sources: dict[str, str], user_id: str, label: str) -> dict[str, str]
     return dict(results)
 
 
-def _synthesize(findings: dict[str, str], system_prompt: str, instruction: str) -> str:
+def _synthesize(
+    findings: dict[str, str], system_prompt: str, instruction: str, organization_id: str | None, user_id: str
+) -> str:
     findings_text = "\n\n".join(f"[{source}]\n{text}" for source, text in findings.items())
     output_items = anthropic_client.call(
         [{"role": "user", "content": f"Research gathered:\n\n{findings_text}\n\n{instruction}"}],
         system_prompt=system_prompt,
         tools=[],
+        organization_id=organization_id,
+        user_id=user_id,
     )
     return final_text({"messages": output_items})
 
 
-def generate_todo(user_id: str) -> str:
-    findings = _gather(_TODO_SOURCES, user_id, "todo-agent")
-    return _synthesize(findings, TODO_SYSTEM_PROMPT, "Generate today's prioritized to-do list.")
+def generate_todo(user_id: str, organization_id: str | None = None) -> str:
+    findings = _gather(_TODO_SOURCES, user_id, "todo-agent", organization_id)
+    return _synthesize(
+        findings, TODO_SYSTEM_PROMPT, "Generate today's prioritized to-do list.", organization_id, user_id
+    )
 
 
-def generate_eod(user_id: str) -> str:
-    findings = _gather(_EOD_SOURCES, user_id, "eod-agent")
-    return _synthesize(findings, EOD_SYSTEM_PROMPT, "Generate the end-of-day report.")
+def generate_eod(user_id: str, organization_id: str | None = None) -> str:
+    findings = _gather(_EOD_SOURCES, user_id, "eod-agent", organization_id)
+    return _synthesize(findings, EOD_SYSTEM_PROMPT, "Generate the end-of-day report.", organization_id, user_id)

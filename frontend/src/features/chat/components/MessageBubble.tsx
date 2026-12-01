@@ -11,7 +11,9 @@ import { formatBytes } from '@/utils/format';
 import { useAuthStore } from '@/stores/authStore';
 import { useChatStore } from '@/stores/chatStore';
 import type { ChatMessage } from '@/types';
+import { hasExecution } from '../executionView';
 import { toolLabel } from '../toolLabels';
+import { AgentExecutionPanel } from './AgentExecutionPanel';
 import { CodeBlock } from './CodeBlock';
 import styles from './MessageBubble.module.css';
 
@@ -75,6 +77,10 @@ export function MessageBubble({ message, isLast }: MessageBubbleProps) {
               </span>
             ))}
           </div>
+        )}
+
+        {!isUser && hasExecution(message.execution) && (
+          <AgentExecutionPanel execution={message.execution} active={message.status === 'streaming'} />
         )}
 
         {isEditing ? (

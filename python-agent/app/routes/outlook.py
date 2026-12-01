@@ -7,6 +7,7 @@ from requests import HTTPError
 
 from app.integrations import ms_graph
 from app.memory import outlook_store
+from app.observability.redaction import for_client
 from app.security import get_current_user
 
 router = APIRouter()
@@ -364,7 +365,7 @@ def message_body(message_id: str, user: dict = Depends(get_current_user)):
         data = ms_graph.graph_get(f"/me/messages/{message_id}", token, params={"$select": "body"})
     except HTTPError as exc:
         status = exc.response.status_code if exc.response is not None else 502
-        detail = exc.response.text if exc.response is not None else str(exc)
+        detail = for_client(exc.response.text if exc.response is not None else exc)
         raise HTTPException(status, f"Failed to fetch message body: {detail}") from exc
 
     body = data.get("body") or {}
@@ -395,7 +396,7 @@ def send_reply(payload: SendReplyRequest, user: dict = Depends(get_current_user)
         # account, or a message id that no longer exists) — never silently
         # treated as success.
         status = exc.response.status_code if exc.response is not None else 502
-        detail = exc.response.text if exc.response is not None else str(exc)
+        detail = for_client(exc.response.text if exc.response is not None else exc)
         raise HTTPException(status, f"Failed to send reply via Outlook: {detail}") from exc
 
     return {"sent": True, "replyTo": reply_to}

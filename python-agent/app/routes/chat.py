@@ -4,12 +4,15 @@ import queue
 import threading
 import time
 import uuid
+from contextlib import contextmanager
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel
 
 from app.agent import cancellation
+from app.agent.governance import config as governance_config
+from app.agent.governance import context as governance_context
 from app.agent.graph import final_text
 from app.agent.llm_client import SYSTEM_PROMPT
 from app.agent.orchestrator import run as run_agent
@@ -19,7 +22,9 @@ from app.billing.client import InsufficientCreditsError
 from app.memory import chat_attachment_store, mem0_client
 from app.memory.conversation_store import get_recent_messages
 from app.models.schemas import ChatRequest, ChatResponse
+from app.observability import monitoring
 from app.observability.guardrails import redact_secrets
+from app.observability.redaction import for_client
 from app.security import assert_user_id_matches, get_current_user
 
 router = APIRouter()
@@ -31,6 +36,54 @@ def _perf(request_id: str, stage: str, started_at: float) -> None:
     # credentials, only a stage name and a duration, so this is safe to leave
     # on in any environment.
     logger.info("[PERF] request_id=%s stage=%s ms=%d", request_id, stage, round((time.monotonic() - started_at) * 1000))
+
+
+def _agent_refusal(organization_id: str | None, user_id: str, agent_id: str | None) -> str | None:
+    """Why the organization's policy doesn't let this user run this agent, else
+    None. Always None with governance off."""
+    if not governance_config.ENABLED:
+        return None
+    from app.agent.governance import gate
+
+    reason = gate.check_agent(organization_id, user_id, agent_id)
+    return None if reason is None else f"You can't use this AI agent right now: {reason}."
+
+
+def _budget_context(agent_id: str | None, organization_id: str | None) -> dict:
+    if not governance_config.ENABLED:
+        return {}
+    from app.agent.governance import gate
+
+    return gate.billing_context(agent_id, organization_id=organization_id)
+
+
+@contextmanager
+def _governed_turn(organization_id: str | None, user_id: str, request_id: str, agent_id: str | None):
+    """Tells governance which agent this request runs as, and records the
+    execution's start and outcome. Inert with governance off."""
+    if not governance_config.ENABLED:
+        yield
+        return
+    from app.agent.governance import gate
+
+    governance_context.bind(request_id, agent_id, organization_id)
+    fields = {
+        "actorUserId": user_id, "correlationId": request_id, "executionId": request_id,
+        "agentId": governance_context.agent_key(agent_id, organization_id),
+    }
+    gate.record(organization_id, "agent_execution_started", outcome="started", **fields)
+    try:
+        yield
+    except BaseException as exc:
+        # The type only: an error message can quote content.
+        gate.record(
+            organization_id, "agent_execution_finished", outcome="failed", reason=type(exc).__name__, **fields
+        )
+        raise
+    else:
+        gate.record(organization_id, "agent_execution_finished", outcome="completed", **fields)
+    finally:
+        governance_context.unbind(request_id)
 
 
 def _build_messages(payload: ChatRequest, organization_id: str | None) -> list[dict]:
@@ -66,6 +119,43 @@ def _with_attachments(system_prompt: str | None, payload: ChatRequest, organizat
     return f"{system_prompt or SYSTEM_PROMPT}\n\n{block}"
 
 
+def _context_parts(persona: Persona, with_memory: str | None, system_prompt: str | None) -> dict:
+    """The finished system prompt split back into instructions, memories and
+    attached documents, so a dynamic sub-agent can be given only what its task
+    needs (see app.agent.dynamic.agent_context). Both helpers above only ever
+    append, so each part is exactly what its step added. Read by the dynamic
+    engine alone: the prompt every other path uses is unchanged."""
+    instructions = persona.system_prompt or SYSTEM_PROMPT
+    with_memory = with_memory or instructions
+    return {
+        "instructions": instructions,
+        "memories": with_memory[len(instructions):],
+        "documents": (system_prompt or with_memory)[len(with_memory):],
+    }
+
+
+def _delegation_state(organization_id: str | None, user_id: str, request_id: str, info: dict) -> dict:
+    """What lets a delegated run (app.agent.orchestrator) enlarge this turn's
+    reservation and report whether it made model calls."""
+    return {
+        "spend_authorizer": lambda max_cost_usd: billing_client.reserve_execution_budget(
+            organization_id, user_id, request_id, max_cost_usd
+        ),
+        "delegation_info": info,
+    }
+
+
+def _close_failed_turn(organization_id: str | None, user_id: str, request_id: str, delegation: dict) -> None:
+    """Billing for a turn that raised before it could be settled. As before, the
+    hold is released and nothing is charged. The exception is a delegated run
+    that had already made model calls: those are settled at what they used, so a
+    late failure doesn't erase a whole tree's spend. Exactly one of the two."""
+    if delegation.get("metered_calls"):
+        billing_client.settle(organization_id, user_id, request_id)
+    else:
+        billing_client.release(organization_id, user_id, request_id)
+
+
 def _extract_memory_in_background(user_id: str, message: str, reply: str) -> None:
     # Fire-and-forget on a daemon thread — Mem0's own extraction call is
     # LLM-backed, and must never add latency to the user-visible reply,
@@ -81,6 +171,12 @@ def chat(payload: ChatRequest, user: dict = Depends(get_current_user)):
     organization_id = user.get("organizationId")
     request_id = str(uuid.uuid4())
     turn_started_at = time.monotonic()
+    refusal = _agent_refusal(organization_id, payload.user_id, payload.agent_id)
+    if refusal is not None:
+        monitoring.refused(
+            request_id, organization_id, user_id=payload.user_id, agent_id=payload.agent_id, message=refusal
+        )
+        raise HTTPException(403, detail={"code": "AGENT_NOT_PERMITTED", "message": refusal})
 
     # Hard stop — reserved BEFORE run_agent() is ever invoked, a structural
     # early return rather than a downstream check. Raises InsufficientCreditsError
@@ -88,38 +184,50 @@ def chat(payload: ChatRequest, user: dict = Depends(get_current_user)):
     # app.billing.client.reserve.
     stage_started_at = time.monotonic()
     try:
-        billing_client.reserve(organization_id, payload.user_id, request_id, payload.conversation_id)
+        billing_client.reserve(
+            organization_id, payload.user_id, request_id, payload.conversation_id,
+            **_budget_context(payload.agent_id, organization_id),
+        )
     except InsufficientCreditsError as exc:
         raise billing_client.to_http_exception(exc) from exc
     _perf(request_id, "reserve", stage_started_at)
+    monitoring.start(
+        request_id, organization_id, user_id=payload.user_id, conversation_id=payload.conversation_id,
+        agent_id=payload.agent_id,
+    )
 
-    persona = resolve_persona(payload.agent_id, organization_id)
-    stage_started_at = time.monotonic()
-    system_prompt = _system_prompt_with_memory(persona, payload.message, payload.user_id)
-    system_prompt = _with_attachments(system_prompt, payload, organization_id)
-    _perf(request_id, "memory", stage_started_at)
-
-    stage_started_at = time.monotonic()
+    delegation: dict = {}
     try:
-        result = run_agent(
-            {
-                "messages": _build_messages(payload, organization_id),
-                "pending_calls": [],
-                "tools_used": [],
-                "rounds": 0,
-                "provider": "",
-                "user_id": payload.user_id,
-                "organization_id": organization_id,
-                "conversation_id": payload.conversation_id,
-                "system_prompt": system_prompt,
-                "has_attachments": system_prompt is not None and "<document name=" in system_prompt,
-                "allowed_tools": persona.allowed_tools,
-                "model_tier": persona.model_tier,
-                "request_id": request_id,
-            }
-        )
-    except Exception:
-        billing_client.release(organization_id, payload.user_id, request_id)
+        persona = resolve_persona(payload.agent_id, organization_id)
+        stage_started_at = time.monotonic()
+        with_memory = _system_prompt_with_memory(persona, payload.message, payload.user_id)
+        system_prompt = _with_attachments(with_memory, payload, organization_id)
+        _perf(request_id, "memory", stage_started_at)
+
+        stage_started_at = time.monotonic()
+        with _governed_turn(organization_id, payload.user_id, request_id, payload.agent_id):
+            result = run_agent(
+                {
+                    "messages": _build_messages(payload, organization_id),
+                    "pending_calls": [],
+                    "tools_used": [],
+                    "rounds": 0,
+                    "provider": "",
+                    "user_id": payload.user_id,
+                    "organization_id": organization_id,
+                    "conversation_id": payload.conversation_id,
+                    "system_prompt": system_prompt,
+                    "context_parts": _context_parts(persona, with_memory, system_prompt),
+                    "has_attachments": system_prompt is not None and "<document name=" in system_prompt,
+                    "allowed_tools": persona.allowed_tools,
+                    "model_tier": persona.model_tier,
+                    "request_id": request_id,
+                    **_delegation_state(organization_id, payload.user_id, request_id, delegation),
+                }
+            )
+    except Exception as exc:
+        monitoring.finish(request_id, organization_id, error=exc, source="chat")
+        _close_failed_turn(organization_id, payload.user_id, request_id, delegation)
         raise
     _perf(request_id, "run_agent", stage_started_at)
 
@@ -131,7 +239,12 @@ def chat(payload: ChatRequest, user: dict = Depends(get_current_user)):
     threading.Thread(
         target=billing_client.settle, args=(organization_id, payload.user_id, request_id), daemon=True
     ).start()
-    reply = redact_secrets(final_text(result))
+    try:
+        reply = redact_secrets(final_text(result))
+    except Exception as exc:
+        monitoring.finish(request_id, organization_id, error=exc, source="chat")
+        raise
+    monitoring.finish(request_id, organization_id)
     _extract_memory_in_background(payload.user_id, payload.message, reply)
     _perf(request_id, "total", turn_started_at)
     return ChatResponse(reply=reply, tools_used=result["tools_used"], suggestions=result.get("suggestions", []))
@@ -143,10 +256,23 @@ def chat_stream(payload: ChatRequest, user: dict = Depends(get_current_user)):
     organization_id = user.get("organizationId")
     request_id = str(uuid.uuid4())
     turn_started_at = time.monotonic()
+    refusal = _agent_refusal(organization_id, payload.user_id, payload.agent_id)
+    if refusal is not None:
+        monitoring.refused(
+            request_id, organization_id, user_id=payload.user_id, agent_id=payload.agent_id, message=refusal
+        )
+
+        def refused_only():
+            yield f"data: {json.dumps({'type': 'error', 'message': refusal})}\n\n"
+
+        return StreamingResponse(refused_only(), media_type="text/event-stream")
 
     reserve_started_at = time.monotonic()
     try:
-        billing_client.reserve(organization_id, payload.user_id, request_id, payload.conversation_id)
+        billing_client.reserve(
+            organization_id, payload.user_id, request_id, payload.conversation_id,
+            **_budget_context(payload.agent_id, organization_id),
+        )
     except InsufficientCreditsError as exc:
         # Values pulled out into plain locals before the except block ends —
         # Python implicitly `del`s the `as exc` binding on exit, but the
@@ -167,51 +293,70 @@ def chat_stream(payload: ChatRequest, user: dict = Depends(get_current_user)):
 
         return StreamingResponse(error_only(), media_type="text/event-stream")
     _perf(request_id, "reserve", reserve_started_at)
+    monitoring.start(
+        request_id, organization_id, user_id=payload.user_id, conversation_id=payload.conversation_id,
+        agent_id=payload.agent_id,
+    )
 
-    messages = _build_messages(payload, organization_id)
-    persona = resolve_persona(payload.agent_id, organization_id)
+    try:
+        messages = _build_messages(payload, organization_id)
+        persona = resolve_persona(payload.agent_id, organization_id)
+    except Exception as exc:
+        monitoring.finish(request_id, organization_id, error=exc, source="chat_stream")
+        billing_client.release(organization_id, payload.user_id, request_id)  # no model call was made
+        raise
 
     def event_source():
         q: "queue.Queue[dict | None]" = queue.Queue()
 
         def run():
+            delegation: dict = {}
+            settlement_started = False
             try:
                 memory_started_at = time.monotonic()
-                system_prompt = _system_prompt_with_memory(persona, payload.message, payload.user_id)
-                system_prompt = _with_attachments(system_prompt, payload, organization_id)
+                with_memory = _system_prompt_with_memory(persona, payload.message, payload.user_id)
+                system_prompt = _with_attachments(with_memory, payload, organization_id)
                 _perf(request_id, "memory", memory_started_at)
 
                 run_agent_started_at = time.monotonic()
-                result = run_agent(
-                    {
-                        "messages": messages,
-                        "pending_calls": [],
-                        "tools_used": [],
-                        "rounds": 0,
-                        "provider": "",
-                        "user_id": payload.user_id,
-                        "organization_id": organization_id,
-                        "conversation_id": payload.conversation_id,
-                        "on_event": q.put,
-                        "system_prompt": system_prompt,
-                        "has_attachments": system_prompt is not None and "<document name=" in system_prompt,
-                        "allowed_tools": persona.allowed_tools,
-                        "model_tier": persona.model_tier,
-                        "request_id": request_id,
-                    }
-                )
+                with _governed_turn(organization_id, payload.user_id, request_id, payload.agent_id):
+                    result = run_agent(
+                        {
+                            "messages": messages,
+                            "pending_calls": [],
+                            "tools_used": [],
+                            "rounds": 0,
+                            "provider": "",
+                            "user_id": payload.user_id,
+                            "organization_id": organization_id,
+                            "conversation_id": payload.conversation_id,
+                            "on_event": q.put,
+                            "system_prompt": system_prompt,
+                            "context_parts": _context_parts(persona, with_memory, system_prompt),
+                            "has_attachments": system_prompt is not None and "<document name=" in system_prompt,
+                            "allowed_tools": persona.allowed_tools,
+                            "model_tier": persona.model_tier,
+                            "request_id": request_id,
+                            **_delegation_state(organization_id, payload.user_id, request_id, delegation),
+                        }
+                    )
                 _perf(request_id, "run_agent", run_agent_started_at)
                 # Fire-and-forget — see chat()'s identical comment above.
                 threading.Thread(
                     target=billing_client.settle, args=(organization_id, payload.user_id, request_id), daemon=True
                 ).start()
+                settlement_started = True
                 reply = redact_secrets(final_text(result))
+                monitoring.finish(request_id, organization_id)
                 _extract_memory_in_background(payload.user_id, payload.message, reply)
                 _perf(request_id, "total", turn_started_at)
                 q.put({"type": "done", "reply": reply, "tools_used": result["tools_used"], "suggestions": result.get("suggestions", [])})
             except Exception as exc:
-                billing_client.release(organization_id, payload.user_id, request_id)
-                q.put({"type": "error", "message": str(exc)})
+                # No effect when the execution already finished above.
+                monitoring.finish(request_id, organization_id, error=exc, source="chat_stream")
+                if not settlement_started:  # never release what is being settled
+                    _close_failed_turn(organization_id, payload.user_id, request_id, delegation)
+                q.put({"type": "error", "message": for_client(exc)})
             finally:
                 q.put(None)
 

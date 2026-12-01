@@ -80,6 +80,12 @@ export class AgentExecution {
   @Prop({ type: Number })
   costUsd?: number | null;
 
+  // Set by python-agent only where the cost a customer is charged from, when no
+  // ProviderPricing row matches, differs from the provider cost in costUsd (see
+  // python-agent/app/observability/cost.py). Read by ReservationService alone.
+  @Prop({ type: Number })
+  settlementCostUsd?: number;
+
   // This collection's cost is always USD (python-agent's provider-cost
   // accounting never converts currency) — stored explicitly rather than
   // left implicit, so a reader never has to assume it.

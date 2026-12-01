@@ -8,6 +8,7 @@ import { UsersService } from '../users/users.service';
 import { EmailEscalationRule, EmailEscalationRuleDocument } from './schemas/email-escalation-rule.schema';
 import { EmailSlaEvent, EmailSlaEventDocument } from './schemas/email-sla-event.schema';
 import { EmailSlaRecord, EmailSlaRecordDocument } from './schemas/email-sla-record.schema';
+import { ReportsJobFailures, reportJobFailure } from '../agent-monitoring/ingest/failure-reporter';
 
 const BATCH_SIZE = 500;
 
@@ -47,6 +48,7 @@ export class EmailSlaEscalationService {
   }
 
   @Cron(CronExpression.EVERY_5_MINUTES)
+  @ReportsJobFailures('sla_escalation')
   async scanForBreachesAndEscalations(): Promise<void> {
     if (!(this.config.get<boolean>('emailSla.enabled') ?? false)) return;
 
@@ -65,6 +67,7 @@ export class EmailSlaEscalationService {
         await record.save();
         await this.eventModel.create({ organizationId: record.organizationId, recordId: record._id.toString(), type: 'breached', metadata: {} });
       } catch (err) {
+        reportJobFailure(err, 'sla_breach', record.organizationId);
         this.logger.error(`Breach marking failed for SLA record ${record._id.toString()}: ${(err as Error).message}`);
       }
     }
@@ -81,6 +84,7 @@ export class EmailSlaEscalationService {
       try {
         await this.tryEscalate(record, now);
       } catch (err) {
+        reportJobFailure(err, 'sla_escalation', record.organizationId);
         this.logger.error(`Escalation check failed for SLA record ${record._id.toString()}: ${(err as Error).message}`);
       }
     }

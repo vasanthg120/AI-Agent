@@ -13,6 +13,7 @@
 // Usage (from backend/):
 //   node scripts/create-admin.js <email> <password> ["Display Name"]
 // or:
+
 //   npm run create-admin -- <email> <password> ["Display Name"]
 
 const { MongoClient } = require('mongodb');

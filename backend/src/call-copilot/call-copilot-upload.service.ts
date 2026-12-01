@@ -339,7 +339,12 @@ export class CallCopilotUploadService {
   }
 
   private async createTranscribeJob(session: CallSessionDocument, audioBuffer: Buffer, languageCode: string): Promise<string> {
-    const token = this.bridgeToken(session.userId, session.organizationId);
+    // Names the call the transcription belongs to, for its usage record.
+    // Speech to text is never billed to the hold.
+    const token = this.jwt.sign(
+      { sub: session.userId, organizationId: session.organizationId, callCopilotUsage: { executionId: session.creditRequestId, billable: false } },
+      { expiresIn: '10m' },
+    );
     const form = new FormData();
     form.append('audio', audioBuffer, { filename: session.originalFilename ?? 'recording', contentType: 'application/octet-stream' });
     form.append('languageCode', languageCode);

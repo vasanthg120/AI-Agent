@@ -12,6 +12,7 @@ import { ReservationService } from '../billing/reservation.service';
 import { CallSession, CallSessionDocument } from './schemas/call-session.schema';
 import { sessionRangeEnd, sessionRangeStart } from './session-date-range';
 import { AI_REPORT_TIMEOUT_MS, COACHING_ABANDONED_AFTER_MS, describeCoachingFailure } from './processing-failure';
+import { scrubSecrets } from '../common/security/redact';
 
 const AUDIO_BUCKET = 'call_recordings';
 
@@ -35,6 +36,12 @@ export function coachingInProgress(
   if (!started || session.coachingError) return false;
   if (session.coachingGeneratedAt && session.coachingGeneratedAt.getTime() >= started) return false;
   return now - started < COACHING_ABANDONED_AFTER_MS;
+}
+
+/** python-agent reads this from the bridge token (app/billing/attribution.py). */
+export interface CallCopilotUsageClaim {
+  executionId: string;
+  billable: boolean;
 }
 
 export interface AnalyzeResult {
@@ -66,8 +73,35 @@ export class CallCopilotService {
     this.pythonAgentUrl = this.config.get<string>('pythonAgentUrl') ?? 'http://localhost:8000';
   }
 
-  private bridgeToken(userId: string, organizationId: string): string {
-    return this.jwt.sign({ sub: userId, organizationId }, { expiresIn: '10m' });
+  private bridgeToken(userId: string, organizationId: string, usage?: CallCopilotUsageClaim): string {
+    return this.jwt.sign({ sub: userId, organizationId, ...(usage ? { callCopilotUsage: usage } : {}) }, { expiresIn: '10m' });
+  }
+
+  /** Whether this deployment charges for the call's analysis and summary. */
+  private get meteringEnabled(): boolean {
+    return this.config.get<boolean>('billing.callCopilotMeteringEnabled') === true;
+  }
+
+  /** A bridge token whose model usage is filed under this session's own credit
+   * hold. `inHold` marks the work the hold was made for (analysis and the
+   * summary, both before it is settled): billable when metering is on.
+   * Everything else is only referenced, never charged. The claim is signed
+   * here, so no request body can point usage at someone else's hold. */
+  usageToken(session: Pick<CallSession, 'userId' | 'organizationId' | 'creditRequestId'>, inHold = false): string {
+    const usage = session.creditRequestId ? { executionId: session.creditRequestId, billable: inHold && this.meteringEnabled } : undefined;
+    return this.bridgeToken(session.userId, session.organizationId, usage);
+  }
+
+  /** With metering on, the hold has to outlive the call: the 5-minute sweep
+   * would otherwise release it 10 minutes in, and settle() would then charge
+   * nothing. With metering off the hold behaves as it always has. */
+  private async keepHold(session: CallSessionDocument): Promise<void> {
+    if (!this.meteringEnabled) return;
+    try {
+      await this.reservations.touch(session.creditRequestId);
+    } catch (err) {
+      this.logger.warn(`Call copilot billing hold not extended for session ${session._id}: ${(err as Error).message}`);
+    }
   }
 
   async getSession(organizationId: string, userId: string, sessionId: string): Promise<CallSessionDocument | null> {
@@ -323,10 +357,15 @@ export class CallCopilotService {
       sequence,
     });
 
+    // A segment arrives every few seconds for as long as the call is live,
+    // quiet stretches included. A dropped call stops sending, so its hold
+    // still expires and is released.
+    await this.keepHold(session);
+
     let transcript = '';
     let transcribeFailed = false;
     try {
-      const token = this.bridgeToken(session.userId, session.organizationId);
+      const token = this.usageToken(session);
       const form = new FormData();
       form.append('audio', audioBuffer, { filename: `segment.${extension}`, contentType: mimeType });
       form.append('languageCode', languageCode);
@@ -384,7 +423,7 @@ export class CallCopilotService {
     }
 
     try {
-      const token = this.bridgeToken(session.userId, session.organizationId);
+      const token = this.usageToken(session, true);
       const { data } = await firstValueFrom(
         this.http.post<AnalyzeResult>(
           `${this.pythonAgentUrl}/call-copilot/analyze`,
@@ -457,8 +496,10 @@ export class CallCopilotService {
    * below) covers both flows with no duplicated call site. */
   async endSession(session: CallSessionDocument): Promise<CallSessionDocument> {
     let fullTranscript = '';
+    // The summary can take minutes, after the last audio segment.
+    await this.keepHold(session);
     try {
-      const token = this.bridgeToken(session.userId, session.organizationId);
+      const token = this.usageToken(session, true);
       fullTranscript = session.transcript
         .map((s) => s.text)
         .filter(Boolean)
@@ -590,7 +631,8 @@ export class CallCopilotService {
    * session in words the coach panel can show. */
   private async runCoaching(session: CallSessionDocument, fullTranscript: string): Promise<CallSessionDocument> {
     try {
-      const token = this.bridgeToken(session.userId, session.organizationId);
+      // Runs after the hold is settled, so it is never billed to it.
+      const token = this.usageToken(session);
       const summaryText = [session.headline, ...session.summaryPoints, ...session.keyTakeaways].filter(Boolean).join('\n');
       const { data } = await firstValueFrom(
         this.http.post<{
@@ -664,7 +706,7 @@ export class CallCopilotService {
     const cached = session.voiceScripts.find((v) => v.languageCode === languageCode);
     if (cached) return cached.script;
 
-    const token = this.bridgeToken(session.userId, session.organizationId);
+    const token = this.usageToken(session);
     const { data } = await firstValueFrom(
       this.http.post<{ languageCode: string; voiceScript: string }>(
         `${this.pythonAgentUrl}/call-copilot/voice-script`,
@@ -694,7 +736,7 @@ export class CallCopilotService {
    * forever — same reasoning as chat's release() on a failed turn. */
   async errorSession(session: CallSessionDocument, message: string, options: { retryable?: boolean } = {}): Promise<void> {
     session.status = 'error';
-    session.errorMessage = message;
+    session.errorMessage = scrubSecrets(message);
     if (options.retryable !== undefined) session.retryable = options.retryable;
     session.endedAt = new Date();
     await session.save();

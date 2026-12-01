@@ -9,5 +9,7 @@ import { LangfuseConfig, LangfuseConfigSchema } from './schemas/langfuse-config.
   imports: [MongooseModule.forFeature([{ name: LangfuseConfig.name, schema: LangfuseConfigSchema }]), HttpModule.register({ timeout: 10_000 })],
   controllers: [LangfuseAdminController],
   providers: [LangfuseConfigService],
+  // agent-monitoring shows the safe part of these settings.
+  exports: [LangfuseConfigService],
 })
 export class LangfuseModule {}

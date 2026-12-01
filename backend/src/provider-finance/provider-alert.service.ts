@@ -12,6 +12,7 @@ import { startOfDayIst } from './reporting-timezone';
 import { ProviderAlertLog, ProviderAlertLogDocument } from './schemas/provider-alert-log.schema';
 import { ProviderAccount, ProviderAccountDocument } from './schemas/provider-account.schema';
 import { ProviderPayment, ProviderPaymentDocument } from './schemas/provider-payment.schema';
+import { ReportsJobFailures, reportJobFailure } from '../agent-monitoring/ingest/failure-reporter';
 
 const BUDGET_TIERS = [50, 80, 100];
 const SPEND_SPIKE_MULTIPLIER = 3;
@@ -63,11 +64,13 @@ export class ProviderAlertService {
   }
 
   @Cron(CronExpression.EVERY_HOUR)
+  @ReportsJobFailures('provider_thresholds')
   async checkThresholds(): Promise<void> {
     for (const provider of FINANCE_TRACKED_PROVIDERS) {
       try {
         await this.checkOneProvider(provider);
       } catch (err) {
+        reportJobFailure(err, 'provider_thresholds');
         this.logger.error(`Threshold check failed for ${provider}: ${(err as Error).message}`);
       }
     }
@@ -202,6 +205,7 @@ export class ProviderAlertService {
   // ---- 13: payment overdue heuristic ----------------------------------------
 
   @Cron(CronExpression.EVERY_DAY_AT_8AM)
+  @ReportsJobFailures('provider_overdue_payments')
   async checkOverduePayments(): Promise<void> {
     try {
       const dashboard = await this.finance.getFinanceDashboard(1);
@@ -217,6 +221,7 @@ export class ProviderAlertService {
       await Promise.all(admins.map((a) => this.mail.sendNotificationEmail(a.email, title, message)));
       await this.alertLogModel.create({ provider: 'platform', alertType: 'payment_overdue', title, message });
     } catch (err) {
+      reportJobFailure(err, 'provider_overdue_payments');
       this.logger.error(`Overdue-payment check failed: ${(err as Error).message}`);
     }
   }
@@ -234,6 +239,7 @@ export class ProviderAlertService {
   // Reuses getFinanceDashboard() directly rather than a second aggregation,
   // so this email can never disagree with what the dashboard itself shows.
   @Cron(CronExpression.EVERY_DAY_AT_8AM)
+  @ReportsJobFailures('provider_daily_summary')
   async sendDailySummary(): Promise<void> {
     try {
       const dashboard = await this.finance.getFinanceDashboard(1);
@@ -255,6 +261,7 @@ export class ProviderAlertService {
         await this.send(doc, 'capability_needs_configuration', `${account.provider}: some finance capabilities need configuration`, `Provider: ${account.provider}\n${needsConfig.detail}`);
       }
     } catch (err) {
+      reportJobFailure(err, 'provider_daily_summary');
       this.logger.error(`Daily provider-spend summary failed: ${(err as Error).message}`);
     }
   }

@@ -1,0 +1,37 @@
+[
+  {
+    "id": "simple-fact",
+    "expect_decompose": false,
+    "prompt": "In two sentences, what is the difference between gross margin and markup?"
+  },
+  {
+    "id": "simple-draft",
+    "expect_decompose": false,
+    "prompt": "Draft a short, polite reminder to a customer whose invoice is seven days overdue. Do not send anything."
+  },
+  {
+    "id": "simple-calculation",
+    "expect_decompose": false,
+    "prompt": "A product costs 640 and sells at a 36 percent gross margin. What is the selling price? Show the one line of working."
+  },
+  {
+    "id": "independent-parts",
+    "expect_decompose": true,
+    "prompt": "For a fictional furniture showroom, do three separate pieces of work: (1) propose a weekly sales review agenda, (2) write a checklist for onboarding a new sales consultant, and (3) list the main risks of offering 60-day payment terms, with a mitigation for each."
+  },
+  {
+    "id": "dependent-parts",
+    "expect_decompose": true,
+    "prompt": "A fictional showroom had these monthly sales: January 42, February 38, March 51, April 33, May 47, June 29. First analyse the trend and volatility, and separately list plausible causes of seasonal dips in furniture retail. Then, using both, write a three-point recovery plan."
+  },
+  {
+    "id": "conflicting-evidence",
+    "expect_decompose": true,
+    "prompt": "Two fictional reports disagree: report A says June revenue was 29 units because of low footfall; report B says footfall rose 12 percent in June. Independently assess each report's claim, then reconcile them and state clearly what cannot be concluded."
+  },
+  {
+    "id": "unavailable-data",
+    "expect_decompose": false,
+    "prompt": "What was our revenue yesterday? If you cannot look it up, say so."
+  }
+]

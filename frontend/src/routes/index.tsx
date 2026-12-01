@@ -127,6 +127,9 @@ const RoyaltyRulesSettings = lazy(() =>
 const EmailSlaSettings = lazy(() =>
   import('@/features/settings/tabs/EmailSlaSettings').then((m) => ({ default: m.EmailSlaSettings })),
 );
+const AgentGovernanceSettings = lazy(() =>
+  import('@/features/settings/tabs/AgentGovernanceSettings').then((m) => ({ default: m.AgentGovernanceSettings })),
+);
 
 const HelpSupportPage = lazy(() =>
   import('@/features/help/HelpSupportPage').then((m) => ({ default: m.HelpSupportPage })),
@@ -254,6 +257,9 @@ export function AppRoutes() {
                 <Route path="notifications" element={<NotificationSettings />} />
                 <Route path="voice" element={<VoiceSettings />} />
                 <Route path="security" element={<SecuritySettings />} />
+                {/* No role gate here: everyone follows their own approval requests,
+                    and the server decides what else each person may see or do. */}
+                <Route path="agent-governance" element={<AgentGovernanceSettings />} />
                 <Route element={<RequireModule module="ai_roles" />}>
                   <Route path="agent-roles" element={<AgentRolesSettings />} />
                 </Route>

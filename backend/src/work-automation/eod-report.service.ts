@@ -12,6 +12,7 @@ import { EodAssessment } from './schemas/eod-report.schema';
 import { EodReport, EodReportDocument } from './schemas/eod-report.schema';
 import { WorkSyncRun, WorkSyncRunDocument } from './schemas/work-sync.schema';
 import { TaskQueryService } from './task-query.service';
+import { scrubSecrets } from '../common/security/redact';
 
 /** A report stuck in "generating" this long is treated as abandoned (the process died) and may be retaken. */
 const STALE_GENERATING_MS = 15 * 60 * 1000;
@@ -114,7 +115,7 @@ export class EodReportService {
         .exec();
       return { report: done, created: !!done, status: 'generated' };
     } catch (err) {
-      const message = (err as Error).message;
+      const message = scrubSecrets((err as Error).message);
       this.logger.error(`EOD generation failed for ${userId} on ${date}: ${message}`);
       await this.reports.updateOne({ _id: report._id, status: 'generating' }, { $set: { status: 'failed', error: message.slice(0, 500) } }).exec();
       return { report: null, created: false, status: 'failed' };

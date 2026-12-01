@@ -9,6 +9,7 @@ degrades to a cache miss, never an error) — this module inherits that
 behavior for free, so it's safe to use even where Redis isn't running.
 """
 
+from app.agent.governance import config as governance_config
 from app.cache.cache import cache_key, get_json, set_json
 from app.tools.registry import execute_tool
 
@@ -71,8 +72,21 @@ def cached_execute_tool(
     )
     cached = get_json(key)
     if cached is not None:
-        return cached
+        return _governed_cached(name, tool_input, context, cached)
 
     result = execute_tool(name, tool_input, context, allowed_tools=allowed_tools)
-    set_json(key, result, TOOL_RESULT_TTL_SECONDS)
+    # A refusal by governance isn't kept: a permission granted a moment later
+    # must not be answered with it.
+    if not (governance_config.ENABLED and result.startswith(f"Tool '{name}' is not permitted")):
+        set_json(key, result, TOOL_RESULT_TTL_SECONDS)
     return result
+
+
+def _governed_cached(name: str, tool_input: dict, context: dict, cached: str) -> str:
+    """A cached result never reaches execute_tool, so a permission revoked since
+    it was cached is checked here."""
+    if not governance_config.ENABLED:
+        return cached
+    from app.agent.governance import gate
+
+    return gate.check_cached_read(name, tool_input, context) or cached

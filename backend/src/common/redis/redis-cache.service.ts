@@ -1,11 +1,18 @@
-import { Injectable, Logger } from '@nestjs/common';
+import { Injectable, Logger, OnModuleDestroy } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import Redis from 'ioredis';
+import { reportFailure } from '../../agent-monitoring/ingest/failure-reporter';
+
+// How long a clean QUIT may take at shutdown before the socket is just closed.
+const QUIT_TIMEOUT_MS = 2000;
 
 @Injectable()
-export class RedisCacheService {
+export class RedisCacheService implements OnModuleDestroy {
   private readonly logger = new Logger(RedisCacheService.name);
   private readonly client: Redis;
+  // After shutdown a command would wait for a connection that never comes:
+  // disconnecting between two reconnect attempts leaves ioredis queueing.
+  private closed = false;
 
   constructor(config: ConfigService) {
     this.client = new Redis(config.get<string>('redisUrl')!, {
@@ -18,31 +25,69 @@ export class RedisCacheService {
     // ioredis emits 'error' on every failed connection attempt — an
     // unhandled 'error' event on a Node EventEmitter crashes the process,
     // so this listener is required even though get/set already catch.
-    this.client.on('error', (err) => this.logger.warn(`Redis cache connection issue: ${err.message}`));
+    this.client.on('error', (err) => {
+      this.report(err);
+      this.logger.warn(`Redis cache connection issue: ${err.message}`);
+    });
+  }
+
+  /** For agent monitoring only: does nothing with it off, and never throws. */
+  private report(err: unknown): void {
+    if (!this.closed) reportFailure(err, { source: 'redis', category: 'redis', forceCategory: true });
+  }
+
+  /** Closes the connection for good. Without this ioredis keeps its socket, or
+   * its reconnect timer when Redis is down, and the process can't exit. */
+  async onModuleDestroy(): Promise<void> {
+    this.closed = true;
+    if (this.client.status === 'end') return;
+    if (this.client.status === 'ready') {
+      let timer: NodeJS.Timeout | undefined;
+      try {
+        // Lets replies still on their way arrive first.
+        await Promise.race([
+          this.client.quit(),
+          new Promise((resolve) => {
+            timer = setTimeout(resolve, QUIT_TIMEOUT_MS);
+          }),
+        ]);
+      } catch {
+        // the disconnect below closes it anyway
+      } finally {
+        clearTimeout(timer);
+      }
+    }
+    // Not connected, QUIT would wait in the offline queue: this cancels the
+    // reconnect timer instead. Harmless after a successful QUIT.
+    this.client.disconnect();
   }
 
   async get<T>(key: string): Promise<T | null> {
+    if (this.closed) return null;
     try {
       const raw = await this.client.get(key);
       return raw ? (JSON.parse(raw) as T) : null;
-    } catch {
+    } catch (err) {
+      this.report(err);
       return null; // fail open — a cache error must never break a read
     }
   }
 
   async set(key: string, value: unknown, ttlSeconds: number): Promise<void> {
+    if (this.closed) return;
     try {
       await this.client.set(key, JSON.stringify(value), 'EX', ttlSeconds);
-    } catch {
-      // non-fatal
+    } catch (err) {
+      this.report(err); // non-fatal
     }
   }
 
   async del(...keys: string[]): Promise<void> {
+    if (this.closed) return;
     try {
       if (keys.length) await this.client.del(keys);
-    } catch {
-      // non-fatal
+    } catch (err) {
+      this.report(err); // non-fatal
     }
   }
 }

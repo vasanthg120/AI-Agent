@@ -8,6 +8,7 @@ import { WorkSyncRun, WorkSyncRunDocument, WorkSyncState, WorkSyncStateDocument,
 import { WorkTaskEvent, WorkTaskEventDocument, TaskEventType } from './schemas/work-task-event.schema';
 import { WorkTask, WorkTaskDocument } from './schemas/work-task.schema';
 import { SourceTask } from './task-types';
+import { scrubSecrets } from '../common/security/redact';
 
 export interface ApplyCounts {
   fetched: number;
@@ -126,7 +127,7 @@ export class TaskSyncService {
         out.push({ adapterId: adapter.id, status, counts });
       } catch (err) {
         // One failing integration must not stop the others; the failure is visible on the admin monitor.
-        const message = (err as Error).message;
+        const message = scrubSecrets((err as Error).message);
         this.logger.error(`Sync "${adapter.id}" failed for org ${args.organizationId}: ${message}`);
         await this.recordRun(args, adapter.id, 'failed', startedAt, undefined, message).catch(() => undefined);
         out.push({ adapterId: adapter.id, status: 'failed', error: message });

@@ -1,8 +1,8 @@
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
 
 from app.security import get_current_user
-from app.workflows.engine import list_workflows, run_workflow
+from app.workflows.engine import WorkflowNotPermitted, list_workflows, run_workflow
 
 router = APIRouter()
 
@@ -18,12 +18,13 @@ class RunWorkflowRequest(BaseModel):
 
 @router.post("/workflows/{name}/run")
 def run(name: str, payload: RunWorkflowRequest, user: dict = Depends(get_current_user)):
-    # user_id/organization_id default from whoever/whichever org triggered
-    # this run — workflows that notify (app.notifications.client) need a
-    # real recipient, and any that touch the CRM (Phase 7) need the right
-    # org's credentials; explicit context still wins (e.g. app.events.bus's
-    # document.uploaded payload already names the uploader, and NestJS's
-    # workflow queue passes organization_id explicitly too — this default
-    # only matters for direct/manual HTTP calls that omit it).
-    context = {"user_id": user.get("sub"), "organization_id": user.get("organizationId"), **payload.context}
-    return run_workflow(name, context)
+    # Who is asking and for which organization come from the signed token only,
+    # applied last: a request body must never run a workflow as another user or
+    # against another organization's data. The in-process document.uploaded
+    # event doesn't pass through here, and nothing in the backend calls this
+    # route with a different identity.
+    context = {**payload.context, "user_id": user.get("sub"), "organization_id": user.get("organizationId")}
+    try:
+        return run_workflow(name, context)
+    except WorkflowNotPermitted as exc:
+        raise HTTPException(403, detail={"code": "WORKFLOW_NOT_PERMITTED", "message": str(exc)}) from exc

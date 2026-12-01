@@ -61,6 +61,7 @@ _current_org_id: contextvars.ContextVar[str | None] = contextvars.ContextVar("mc
 _current_allowed_tools: contextvars.ContextVar[list[str] | None] = contextvars.ContextVar(
     "mcp_allowed_tools", default=None
 )
+_current_agent_id: contextvars.ContextVar[str | None] = contextvars.ContextVar("mcp_agent_id", default=None)
 
 
 @_server.list_tools()
@@ -79,6 +80,8 @@ async def _call_tool(name: str, arguments: dict) -> list[types.TextContent]:
         "user_id": _current_user_id.get(),
         "organization_id": _current_org_id.get(),
         "conversation_id": "mcp",
+        # So agent permission rules apply over MCP too (governance only).
+        "governance_agent_id": _current_agent_id.get(),
     }
     # allowed_tools is execute_tool's own hard permission check (see its
     # docstring) — enforced there regardless of what _list_tools advertised,
@@ -86,6 +89,15 @@ async def _call_tool(name: str, arguments: dict) -> list[types.TextContent]:
     # discovery) is refused exactly the same way.
     result = execute_tool(name, arguments, context, allowed_tools=_current_allowed_tools.get())
     return [types.TextContent(type="text", text=result)]
+
+
+def _locked_agent_id(payload: dict) -> str | None:
+    """The one persona an 'agent_user' account is locked to, else None (the
+    default assistant)."""
+    roles = payload.get("roles") or []
+    if "agent_user" not in roles or "admin" in roles:
+        return None
+    return payload.get("assignedAgentId")
 
 
 def _resolve_allowed_tools(payload: dict, organization_id: str | None) -> list[str] | None:
@@ -126,6 +138,7 @@ async def _handle_sse(request):
     organization_id = payload.get("organizationId")
     org_token = _current_org_id.set(organization_id)
     tools_token = _current_allowed_tools.set(_resolve_allowed_tools(payload, organization_id))
+    agent_token = _current_agent_id.set(_locked_agent_id(payload))
     try:
         async with _sse.connect_sse(request.scope, request.receive, request._send) as (read_stream, write_stream):
             await _server.run(read_stream, write_stream, _server.create_initialization_options())
@@ -133,6 +146,7 @@ async def _handle_sse(request):
         _current_user_id.reset(user_token)
         _current_org_id.reset(org_token)
         _current_allowed_tools.reset(tools_token)
+        _current_agent_id.reset(agent_token)
     return Response()
 
 

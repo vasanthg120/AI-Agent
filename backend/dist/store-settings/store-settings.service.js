@@ -22,6 +22,7 @@ const notifications_service_1 = require("../notifications/notifications.service"
 const timeline_service_1 = require("../timeline/timeline.service");
 const organizations_service_1 = require("../organizations/organizations.service");
 const users_service_1 = require("../users/users.service");
+const failure_reporter_1 = require("../agent-monitoring/ingest/failure-reporter");
 const MORNING_AGENT_ID = 'store_manager';
 const MORNING_PROMPT = "Generate today's to-do list: analyze CRM and Outlook, identify new enquiries and any that haven't received a follow-up, and list concrete priorities for today.";
 const EOD_AGENT_ID = 'store_manager';
@@ -111,6 +112,7 @@ let StoreSettingsService = StoreSettingsService_1 = class StoreSettingsService {
         const result = await this.dashboardService
             .recordDailyReport({ organizationId, storeId, agentId, reportType, date, promptText, title, userId: userIds[0], wasMissed, userIds })
             .catch((err) => {
+            (0, failure_reporter_1.reportJobFailure)(err, 'store_report', organizationId);
             this.logger.error(`Failed to generate ${reportType} report: ${err.message}`);
             return null;
         });
@@ -179,6 +181,7 @@ let StoreSettingsService = StoreSettingsService_1 = class StoreSettingsService {
 exports.StoreSettingsService = StoreSettingsService;
 __decorate([
     (0, schedule_1.Cron)(schedule_1.CronExpression.EVERY_10_MINUTES),
+    (0, failure_reporter_1.ReportsJobFailures)('store_daily_reports'),
     __metadata("design:type", Function),
     __metadata("design:paramtypes", []),
     __metadata("design:returntype", Promise)

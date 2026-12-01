@@ -7,6 +7,10 @@ load_dotenv()
 
 class Settings:
     jwt_secret: str = os.environ["JWT_SECRET"]
+    # Optional: a secret of its own for the token that authorizes a delegated
+    # execution's billing hold (app/service_token.py). At least 32 characters and
+    # the same value as the backend's. Unset, both derive it from JWT_SECRET.
+    internal_execution_secret: str = os.environ.get("INTERNAL_EXECUTION_SECRET", "")
     # Must match backend/.env's ENCRYPTION_KEY exactly (see
     # backend/src/common/encryption/encryption.service.ts) — falls back to
     # jwt_secret when unset, same fallback the Node side uses, so the two
@@ -178,6 +182,14 @@ class Settings:
     dynamic_agents_max_tool_calls: int = int(os.environ.get("DYNAMIC_AGENTS_MAX_TOOL_CALLS", "60"))
     dynamic_agents_max_tokens: int = int(os.environ.get("DYNAMIC_AGENTS_MAX_TOKENS", "500000"))
     dynamic_agents_max_cost_usd: float = float(os.environ.get("DYNAMIC_AGENTS_MAX_COST_USD", "2.00"))
+    # Phase 2.9 (app/agent/dynamic/spend_ledger.py). The most one sub-agent's
+    # own model calls may cost; 0 = no limit tighter than the request's.
+    dynamic_agents_max_cost_per_agent_usd: float = float(os.environ.get("DYNAMIC_AGENTS_MAX_COST_PER_AGENT_USD", "0"))
+    # Share of the request's cost and token limits that only the final answer
+    # may use, so sub-agents can't spend what reporting their results needs.
+    dynamic_agents_final_answer_reserve_pct: float = float(
+        os.environ.get("DYNAMIC_AGENTS_FINAL_ANSWER_RESERVE_PCT", "15")
+    )
 
     # Was a hardcoded default (limit=20) in conversation_store.get_recent_messages.
     # Same default kept — raising this grows every prompt's size regardless

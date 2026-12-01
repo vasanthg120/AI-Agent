@@ -84,11 +84,11 @@ describe('chat stream — dynamic-agent events (socket contract)', () => {
       ['onStatus', 'Planning…'],
       ['onStatus', 'Checking CRM lookup, Checking Copy [redacted]…'],
       ['onStatus', "Couldn't finish Copy [redacted], continuing…"],
-      ['onStatus', 'Planning…'],
       ['onStatus', 'Working on CRM lookup…'],
       ['onStatus', 'Retrying CRM lookup…'],
       ['onStatus', 'Working on CRM lookup…'],
       ['onProgress', 'crm_deal'],
+      ['onStatus', 'Checking the results…'],
       ['onComplete', 'final answer'],
     ]);
   });

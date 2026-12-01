@@ -58,6 +58,10 @@ import { StatusDefinitionsModule } from './status-definitions/status-definitions
 import { BusinessIntelligenceModule } from './business-intelligence/business-intelligence.module';
 import { MailModule } from './mail/mail.module';
 import { WorkAutomationModule } from './work-automation/work-automation.module';
+import { AgentWorkflowsModule } from './agent-workflows/agent-workflows.module';
+import { AgentGovernanceModule } from './agent-governance/agent-governance.module';
+import { AgentMonitoringModule } from './agent-monitoring/agent-monitoring.module';
+import { FailureIngestModule } from './agent-monitoring/ingest/failure-ingest.module';
 import { EncryptionModule } from './common/encryption/encryption.module';
 import { PaymentEventsModule } from './common/payments/payment-events';
 import { SessionsModule } from './sessions/sessions.module';
@@ -145,6 +149,10 @@ import { ModulePermissionInterceptor } from './common/permissions/module-permiss
     SessionsModule,
     ApiTokensModule,
     WorkAutomationModule,
+    AgentWorkflowsModule,
+    AgentGovernanceModule,
+    AgentMonitoringModule,
+    FailureIngestModule,
   ],
   controllers: [HealthController],
   providers: [

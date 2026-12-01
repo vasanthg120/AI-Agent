@@ -62,3 +62,6 @@ class AgentState(TypedDict):
     # caller, which is then not limited here. Must be declared: LangGraph
     # drops state keys it doesn't know.
     usage_limiter: object | None
+    # True for unattended research (app.agent.todo_eod): no tool may write.
+    # Missing for every other caller. Declared for the same reason as above.
+    read_only: bool

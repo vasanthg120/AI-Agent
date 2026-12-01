@@ -4,6 +4,7 @@ import { IntegrationsService } from '../integrations/integrations.service';
 import { SquarePaymentLike, SquarePaymentMatchingService } from './square-payment-matching.service';
 import { SquareInvoiceRef } from './square-payment-details';
 import { SquareService } from './square.service';
+import { ReportsJobFailures, reportJobFailure } from '../agent-monitoring/ingest/failure-reporter';
 
 // Background reconciliation — the webhook controller's own safety net, not
 // an optional add-on (per the approved plan: "don't silently drop a
@@ -36,12 +37,14 @@ export class SquareReconciliationService {
   ) {}
 
   @Cron(CronExpression.EVERY_30_MINUTES)
+  @ReportsJobFailures('square_reconciliation')
   async reconcileAll(): Promise<void> {
     const organizationIds = await this.integrations.listConnectedOrganizationIds('square');
     for (const organizationId of organizationIds) {
       try {
         await this.reconcileOrganization(organizationId);
       } catch (err) {
+        reportJobFailure(err, 'square_reconciliation', organizationId);
         this.logger.error(`Square reconciliation failed for org ${organizationId}: ${(err as Error).message}`);
       }
     }

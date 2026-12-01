@@ -11,6 +11,7 @@ import { JwtPayload } from '../auth/jwt-payload.interface';
 import { OrganizationsService } from '../organizations/organizations.service';
 import { StoreDocument } from '../organizations/schemas/store.schema';
 import { UsersService } from '../users/users.service';
+import { ReportsJobFailures, reportJobFailure } from '../agent-monitoring/ingest/failure-reporter';
 
 const MORNING_AGENT_ID = 'store_manager';
 const MORNING_PROMPT =
@@ -120,6 +121,7 @@ export class StoreSettingsService {
   // pretending it ran on time. Iterates every store across every tenant —
   // each store evaluates its own opening/closing window independently.
   @Cron(CronExpression.EVERY_10_MINUTES)
+  @ReportsJobFailures('store_daily_reports')
   async checkAndRunDailyJobs() {
     const stores = await this.organizationsService.listAllStores();
     const now = new Date();
@@ -185,6 +187,7 @@ export class StoreSettingsService {
     const result = await this.dashboardService
       .recordDailyReport({ organizationId, storeId, agentId, reportType, date, promptText, title, userId: userIds[0], wasMissed, userIds })
       .catch((err: Error) => {
+        reportJobFailure(err, 'store_report', organizationId);
         this.logger.error(`Failed to generate ${reportType} report: ${err.message}`);
         return null;
       });

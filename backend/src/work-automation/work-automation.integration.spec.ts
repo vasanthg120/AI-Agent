@@ -9,6 +9,7 @@
 import { INestApplication } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import { Connection, Types } from 'mongoose';
+import { mongoReachable } from '../../test/mongo-reachable';
 
 const TEST_DB = `haive_workauto_it_${process.pid}`;
 const baseUri = (process.env.MONGO_URI ?? 'mongodb://localhost:27017/agent').replace(/\/[^/?]*(\?.*)?$/, '');
@@ -25,7 +26,10 @@ async function mongoUp(): Promise<boolean> {
   }
 }
 
-describe('work-automation (integration, real MongoDB)', () => {
+// With no server the tests show as SKIPPED, never as passed.
+const suite = mongoReachable(baseUri) ? describe : describe.skip;
+
+suite('work-automation (integration, real MongoDB)', () => {
   let app: INestApplication | undefined;
   let conn: Connection;
   let skip = false;

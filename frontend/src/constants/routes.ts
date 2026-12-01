@@ -62,6 +62,7 @@ export const ROUTES = {
   settingsRoyaltyRules: '/settings/royalty-rules',
   settingsEmailSla: '/settings/email-sla',
   settingsWorkAutomation: '/settings/work-automation',
+  settingsAgentGovernance: '/settings/agent-governance',
   settingsIntegrations: '/settings/integrations',
   settingsSubAccounts: '/settings/sub-accounts',
 
@@ -97,6 +98,7 @@ export const ADMIN_ROUTES = {
   invoices: '/Admin-haive/invoices',
   analytics: '/Admin-haive/analytics',
   aiUsage: '/Admin-haive/ai-usage',
+  agentMonitoring: '/Admin-haive/agent-monitoring',
   // Hierarchical AI usage drill-down (Platform -> Organisation -> User ->
   // Request) — nested under the existing aiUsage page, same pattern
   // organizationDetail already uses, not a new top-level page.

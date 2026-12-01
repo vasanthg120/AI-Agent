@@ -141,8 +141,26 @@ export interface OrganizationDynamicAgentsSettings {
   maxToolCalls?: number;
   maxTokens?: number;
   maxCostUsd?: number;
+  maxCostPerAgentUsd?: number;
+  // Specialist and capability ids turned off here (python-agent's registries).
+  disabledSpecialists?: string[];
+  disabledCapabilities?: string[];
+  // Phase 5 workflow preferences (python-agent's app/agent/autonomy/config.py).
+  workflow?: OrganizationWorkflowSettings;
   updatedBy?: string;
   updatedAt?: Date;
+}
+
+export interface OrganizationWorkflowSettings {
+  // Whether approved writes (email, CRM task) may be executed. Absent = no.
+  actionsEnabled?: boolean;
+  historyLearning?: boolean;
+  requirePlanReview?: boolean;
+  retentionDays?: number;
+  maxParallelSteps?: number;
+  preferredSpecialists?: string[];
+  // All of one workflow's runs together, in provider USD. Can only lower the platform's.
+  maxCostUsd?: number;
 }
 
 export const OrganizationSchema = SchemaFactory.createForClass(Organization);

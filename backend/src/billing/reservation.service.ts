@@ -1,20 +1,48 @@
+import { randomUUID } from 'crypto';
 import { Cron, CronExpression } from '@nestjs/schedule';
-import { HttpException, HttpStatus, Injectable, Logger } from '@nestjs/common';
+import { HttpException, HttpStatus, Injectable, Logger, Optional } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { InjectModel } from '@nestjs/mongoose';
 import { Model, Types, isValidObjectId } from 'mongoose';
+import { BudgetGovernanceService, SettledGroup } from '../agent-governance/budget-governance.service';
+import { governanceEnabled } from '../agent-governance/governance.constants';
+import { isOrganizationBlocked } from '../organizations/schemas/organization.schema';
 import { hasLiveSubscription, subscriptionRequired } from '../sub-accounts/subscription-access';
+import { ExecutionModelRate } from './execution-model-rates';
 import { AgentExecution, AgentExecutionDocument } from '../command-center/schemas/agent-execution.schema';
 import { AutoPayService } from './autopay.service';
 import { PricingService } from './pricing.service';
 import { WalletService } from './wallet.service';
 import { CreditReservation, CreditReservationDocument } from './schemas/credit-reservation.schema';
 import { ProviderPricing, ProviderPricingDocument } from './schemas/provider-pricing.schema';
+import { ReportsJobFailures, reportJobFailure } from '../agent-monitoring/ingest/failure-reporter';
 
 export interface ReserveResult {
   reservationId: string;
   estimatedCredits: number;
   availableCredits: number;
+}
+
+export interface ExecutionBudgetResult {
+  /** The provider cost, in USD at the execution rates, the hold covers. */
+  affordableProviderCostUsd: number;
+  heldCredits: number;
+}
+
+/** Who an execution budget is for, taken from the authenticated service token. */
+export interface ExecutionOwner {
+  /** The wallet key (see resolveTenantKey). */
+  tenantKey: string;
+  organizationId: string;
+  userId: string;
+}
+
+/** What governance budgets need to know about a reservation, beyond the wallet. */
+export interface ReservationGovernance {
+  /** The real organization, where the wallet key may be a user id. */
+  organizationId?: string;
+  agentId?: string;
+  workflowId?: string;
 }
 
 export interface SettleResult {
@@ -44,6 +72,8 @@ interface UsageGroup {
  */
 // Below this a wallet counts as empty.
 const MIN_AVAILABLE_CREDITS = 0.01;
+// python-agent's own default for DYNAMIC_AGENTS_MAX_COST_USD (app/config.py).
+const DEFAULT_EXECUTION_COST_CEILING_USD = 2;
 
 @Injectable()
 export class ReservationService {
@@ -57,6 +87,9 @@ export class ReservationService {
     private pricing: PricingService,
     private autoPay: AutoPayService,
     private config: ConfigService,
+    // Organization spending limits (6.3). Inert unless governance is on. They
+    // never change what is priced, held on the wallet or charged.
+    @Optional() private budgets?: BudgetGovernanceService,
   ) {}
 
   /** Same per-user/per-org toggle as BillingController's private
@@ -84,11 +117,18 @@ export class ReservationService {
     return this.config.get<boolean>('billing.orgScopingEnabled') ? organizationId : userId;
   }
 
-  async reserve(organizationId: string, userId: string, requestId: string, conversationId: string): Promise<ReserveResult> {
+  async reserve(
+    organizationId: string,
+    userId: string,
+    requestId: string,
+    conversationId: string,
+    governance: ReservationGovernance = {},
+  ): Promise<ReserveResult> {
     await this.assertSubscribedIfSubAccount(organizationId);
     const existing = await this.reservationModel.findOne({ requestId });
     if (existing) {
       // Idempotent retry (e.g. a lost response): don't double-reserve.
+      this.assertSameWallet(existing, organizationId);
       const summary = await this.wallet.getSummary(organizationId, this.defaultThreshold());
       return { reservationId: existing._id.toString(), estimatedCredits: existing.estimatedCredits, availableCredits: summary.availableCredits };
     }
@@ -135,20 +175,66 @@ export class ReservationService {
       );
     }
 
+    // The same hold must also fit every spending limit that applies. Refused:
+    // the wallet hold is freed and nothing runs.
+    try {
+      await this.budgets?.admit(
+        requestId,
+        {
+          organizationId: governance.organizationId ?? (await this.budgetOrganization(organizationId, userId)),
+          userId,
+          agentId: governance.agentId,
+          workflowId: governance.workflowId,
+        },
+        held,
+      );
+    } catch (err) {
+      await this.wallet.releaseReservedAmount(walletId, held);
+      throw err;
+    }
+
     const timeoutMinutes = this.config.get<number>('billing.reservationTimeoutMinutes') ?? 10;
-    const reservation = await this.reservationModel.create({
-      organizationId,
-      walletId,
-      requestId,
-      conversationId,
-      userId,
-      estimatedCredits: held,
-      status: 'pending',
-      expiresAt: new Date(Date.now() + timeoutMinutes * 60_000),
-    });
+    let reservation: CreditReservationDocument;
+    try {
+      reservation = await this.reservationModel.create({
+        organizationId,
+        walletId,
+        requestId,
+        conversationId,
+        userId,
+        estimatedCredits: held,
+        status: 'pending',
+        expiresAt: new Date(Date.now() + timeoutMinutes * 60_000),
+      });
+    } catch (err) {
+      // No reservation row means nothing would ever free this hold.
+      await this.wallet.releaseReservedAmount(walletId, held);
+      // A concurrent reserve() for the same requestId wrote its row first.
+      const winner = (err as { code?: number }).code === 11000 ? await this.reservationModel.findOne({ requestId }) : null;
+      if (!winner) {
+        // Budget holds are per requestId: with a winner they are its own.
+        await this.budgets?.release(requestId);
+        throw err;
+      }
+      this.assertSameWallet(winner, organizationId);
+      const summary = await this.wallet.getSummary(organizationId, this.defaultThreshold());
+      return { reservationId: winner._id.toString(), estimatedCredits: winner.estimatedCredits, availableCredits: summary.availableCredits };
+    }
 
     const postReserveSummary = await this.wallet.getSummary(organizationId, this.defaultThreshold());
     return { reservationId: reservation._id.toString(), estimatedCredits: held, availableCredits: postReserveSummary.availableCredits };
+  }
+
+  /** Whose spending limits apply. With per-user wallets the wallet key is the
+   * user's id, which names no organization: taken as one, every limit would be
+   * skipped. The user's own record says which it is. A read failure throws, and
+   * reserve() then frees the hold. Never changes which wallet pays. */
+  private async budgetOrganization(tenantKey: string, userId: string): Promise<string> {
+    if (!this.budgets || !governanceEnabled() || tenantKey !== userId || !isValidObjectId(userId)) return tenantKey;
+    const user = await this.reservationModel.db
+      .collection('users')
+      .findOne({ _id: new Types.ObjectId(userId) }, { projection: { organizationId: 1 } });
+    return user?.organizationId ? String(user.organizationId) : tenantKey;
   }
 
   /** Holds min(ceiling, what is available) and returns the amount held — 0
@@ -162,6 +248,202 @@ export class ReservationService {
       if (await this.wallet.tryReserve(walletId, amount)) return amount;
     }
     return 0;
+  }
+
+  /** A reservation belongs to the wallet it holds credits on. For the routes a
+   * signed-in caller reaches: another tenant's requestId reads as unknown. A
+   * requestId with no reservation is left to settle()/release() to answer. */
+  async assertOwnedBy(requestId: string, tenantKey: string): Promise<void> {
+    const reservation = await this.reservationModel.findOne({ requestId });
+    if (reservation && reservation.organizationId !== tenantKey) throw this.noReservation(requestId);
+  }
+
+  /** A requestId already used by another wallet is never handed to this one. */
+  private assertSameWallet(reservation: CreditReservationDocument, organizationId: string): void {
+    if (reservation.organizationId !== organizationId) {
+      throw new HttpException('This requestId can’t be used', HttpStatus.CONFLICT);
+    }
+  }
+
+  private noReservation(requestId: string): HttpException {
+    return new HttpException(`No reservation found for requestId ${requestId}`, HttpStatus.NOT_FOUND);
+  }
+
+  /** Before a delegated execution: enlarges this turn's hold toward what the
+   * execution's cost limit would be charged, and returns the cost the hold
+   * actually covers. python-agent caps the execution at that figure, so its
+   * settlement stays within credits already held for it and can't take the
+   * wallet below zero. Pricing and the wallet rules are the existing ones; this
+   * only holds more. It never triggers Auto Recharge.
+   *
+   * `rates` must come from execution-model-rates.ts, never from a request. The
+   * reservation must be the owner's own, still open and unexpired, and the cost
+   * limit is lowered to what the organization and platform allow.
+   *
+   * Idempotent per requestId: the first call enlarges the hold, repeats of the
+   * same request get the same answer, and a different one is refused. */
+  async authorizeExecutionBudget(
+    owner: ExecutionOwner,
+    requestId: string,
+    maxProviderCostUsd: number,
+    rates: ExecutionModelRate[],
+  ): Promise<ExecutionBudgetResult> {
+    const reservation = await this.reservationModel.findOne({ requestId });
+    if (!reservation || reservation.organizationId !== owner.tenantKey || reservation.userId !== owner.userId) {
+      throw this.noReservation(requestId);
+    }
+    await this.assertOwnExecutionRecords(owner, requestId);
+    if (reservation.status !== 'pending') {
+      throw new HttpException(`Reservation ${requestId} is already ${reservation.status}`, HttpStatus.CONFLICT);
+    }
+    // Past its expiry it is the sweep's to free, even if it hasn't run yet.
+    if (reservation.expiresAt.getTime() <= Date.now()) {
+      throw new HttpException(`Reservation ${requestId} has expired`, HttpStatus.CONFLICT);
+    }
+    const ceiling = await this.executionCostCeiling(owner);
+    const models = rates.map((rate) => `${rate.provider}/${rate.model}`).sort();
+    if (reservation.executionBudgetAuthorizedAt) return this.repeatedBudget(reservation, maxProviderCostUsd, models);
+
+    const allowedCostUsd = Math.min(maxProviderCostUsd, ceiling);
+    const creditsPerUsd = await this.creditsPerEstimatedUsd(rates);
+    // Settlement rounds each provider/model group to 2 decimals on its own.
+    const rounding = 0.01 * rates.length;
+    const wanted = Math.ceil(allowedCostUsd * creditsPerUsd * 100) / 100 + rounding;
+    const shortfall = Math.round((wanted - reservation.estimatedCredits) * 100) / 100;
+    // Spending limits first: the wallet is only asked for what they have room
+    // for, so a delegated run is capped inside every budget too.
+    const allowed = shortfall > 0 && this.budgets ? await this.budgets.extend(requestId, shortfall) : shortfall;
+    const extra = allowed > 0 ? await this.holdUpTo(reservation.walletId, allowed) : 0;
+    if (shortfall > 0 && allowed - extra > 0.001) await this.budgets?.shrink(requestId, allowed - extra);
+    const held = Math.round((reservation.estimatedCredits + extra) * 100) / 100;
+    const timeoutMinutes = this.config.get<number>('billing.reservationTimeoutMinutes') ?? 10;
+    const budget = {
+      requestedMaxCostUsd: maxProviderCostUsd,
+      models,
+      affordableProviderCostUsd: this.coveredCost(held, allowedCostUsd, creditsPerUsd, rounding),
+      attemptId: randomUUID(),
+    };
+    let applied = false;
+    try {
+      // Matching the old estimate means a concurrent authorization, settle or
+      // release can't be overwritten, and settle() sees the whole hold.
+      const result = await this.reservationModel.updateOne(
+        {
+          _id: reservation._id,
+          status: 'pending',
+          executionBudgetAuthorizedAt: null,
+          estimatedCredits: reservation.estimatedCredits,
+          expiresAt: { $gt: new Date() },
+        },
+        {
+          $set: {
+            estimatedCredits: held,
+            executionBudget: budget,
+            executionBudgetAuthorizedAt: new Date(),
+            expiresAt: new Date(Date.now() + timeoutMinutes * 60_000),
+          },
+        },
+      );
+      applied = result.modifiedCount > 0;
+    } catch (err) {
+      // The write may have landed with its answer lost. Then the row holds the
+      // extra, and whoever closes it frees it: freeing it here too would free it
+      // twice. If the row can't be read either, leave the hold alone.
+      const stored = await this.reservationModel.findOne({ requestId }).catch(() => undefined);
+      if (stored === undefined) {
+        this.logger.error(`CRITICAL: could not tell whether ${extra} extra credits were recorded on reservation ${requestId} (wallet ${reservation.walletId}) — check its estimatedCredits against the wallet's reservedCredits`);
+      } else if (stored?.executionBudget?.attemptId !== budget.attemptId && extra > 0) {
+        await this.wallet.releaseReservedAmount(reservation.walletId, extra);
+        await this.budgets?.shrink(requestId, extra);
+      }
+      throw err;
+    }
+    if (applied) return { affordableProviderCostUsd: budget.affordableProviderCostUsd, heldCredits: held };
+    if (extra > 0) {
+      await this.wallet.releaseReservedAmount(reservation.walletId, extra);
+      await this.budgets?.shrink(requestId, extra);
+    }
+
+    const current = await this.reservationModel.findOne({ requestId });
+    if (current?.status === 'pending' && current.executionBudgetAuthorizedAt) {
+      return this.repeatedBudget(current, maxProviderCostUsd, models);
+    }
+    throw new HttpException(`Reservation ${requestId} changed while its budget was being authorized`, HttpStatus.CONFLICT);
+  }
+
+  /** The stored answer, for a repeat of the request that was authorized. */
+  private repeatedBudget(reservation: CreditReservationDocument, maxProviderCostUsd: number, models: string[]): ExecutionBudgetResult {
+    const budget = reservation.executionBudget;
+    if (!budget || budget.requestedMaxCostUsd !== maxProviderCostUsd || budget.models.join() !== models.join()) {
+      throw new HttpException(`Reservation ${reservation.requestId} already has a different execution budget`, HttpStatus.CONFLICT);
+    }
+    return { affordableProviderCostUsd: budget.affordableProviderCostUsd, heldCredits: reservation.estimatedCredits };
+  }
+
+  private coveredCost(held: number, maxCostUsd: number, creditsPerUsd: number, rounding: number): number {
+    const covered = creditsPerUsd > 0 ? Math.max(held - rounding, 0) / creditsPerUsd : maxCostUsd;
+    return Math.floor(Math.min(covered, maxCostUsd) * 1e6) / 1e6;
+  }
+
+  /** The model calls and delegated-execution record already filed under this
+   * requestId (python-agent writes them) must all be the owner's own. A blank
+   * organization or user on a call row is a call that didn't record one. */
+  private async assertOwnExecutionRecords(owner: ExecutionOwner, requestId: string): Promise<void> {
+    const foreign = (id: string) => ({ $nin: [null, '', id] });
+    const filter = { requestId, $or: [{ organizationId: foreign(owner.organizationId) }, { userId: foreign(owner.userId) }] };
+    const [call, execution] = await Promise.all([
+      this.executionModel.exists(filter),
+      this.reservationModel.db.collection('delegated_executions').findOne(filter, { projection: { _id: 1 } }),
+    ]);
+    if (call || execution) throw this.noReservation(requestId);
+  }
+
+  /** The most one delegated execution of this organization may cost, from the
+   * database and the server's own configuration. Refuses an organization that
+   * hasn't turned delegation on, and a user who isn't an active member of it.
+   * python-agent applies the same limits (app/agent/dynamic/org_limits.py);
+   * this doesn't depend on it having done so. */
+  private async executionCostCeiling(owner: ExecutionOwner): Promise<number> {
+    const refused = () => new HttpException('Delegated execution isn’t available for this account', HttpStatus.FORBIDDEN);
+    if (!isValidObjectId(owner.organizationId) || !isValidObjectId(owner.userId)) throw refused();
+    await this.assertSubscribedIfSubAccount(owner.organizationId);
+
+    const connection = this.reservationModel.db;
+    const [org, member] = await Promise.all([
+      connection.collection('organizations').findOne(
+        { _id: new Types.ObjectId(owner.organizationId) },
+        { projection: { status: 1, dynamicAgentsSettings: 1 } },
+      ),
+      connection.collection('users').findOne(
+        { _id: new Types.ObjectId(owner.userId), organizationId: owner.organizationId, active: { $ne: false } },
+        { projection: { _id: 1 } },
+      ),
+    ]);
+    if (!org || !member || isOrganizationBlocked(org.status) || org.dynamicAgentsSettings?.enabled !== true) throw refused();
+
+    // A blank setting is an unset one (Number('') would be 0).
+    const configured = Number(process.env.DYNAMIC_AGENTS_MAX_COST_USD?.trim() || NaN);
+    const platform = Number.isFinite(configured) && configured >= 0 ? configured : DEFAULT_EXECUTION_COST_CEILING_USD;
+    const own: unknown = org.dynamicAgentsSettings.maxCostUsd;
+    return typeof own === 'number' && own >= 0.01 ? Math.min(own, platform) : platform;
+  }
+
+  /** The most credits settlement can charge for one USD of cost as python-agent
+   * estimates it, across the models it will use. A ProviderPricing row can
+   * price a model above that estimate, or set its own margin. */
+  private async creditsPerEstimatedUsd(rates: ExecutionModelRate[]): Promise<number> {
+    const sample = 1000; // large enough that rounding to 2 decimals doesn't matter
+    let worst = 0;
+    for (const rate of rates) {
+      const row = await this.resolvePricing(rate.provider, rate.model);
+      const priceFactor = row
+        ? Math.max(1, row.inputCostPerMTokUsd / rate.inputCostPerMTokUsd, row.outputCostPerMTokUsd / rate.outputCostPerMTokUsd)
+        : 1;
+      const margin = row?.marginOverridePct !== undefined ? row.marginOverridePct / 100 : undefined;
+      const credits = await this.pricing.providerCostToCustomerCredits(sample, margin);
+      worst = Math.max(worst, (credits / sample) * priceFactor);
+    }
+    return worst;
   }
 
   /** Extends a still-pending reservation's expiresAt — for a job whose real
@@ -216,9 +498,15 @@ export class ReservationService {
       return this.waitForConcurrentSettlement(requestId, reservation.organizationId, concurrentRetryDepth);
     }
 
+    // The hold as it stood at the claim: it may have been enlarged since the
+    // first read (authorizeExecutionBudget).
+    const heldCredits = claimed.estimatedCredits ?? reservation.estimatedCredits;
+
     let creditsCharged: number;
     let walletDoc: Awaited<ReturnType<WalletService['settleUsage']>>;
     let groups: UsageGroup[];
+    // Each provider's share of the charge, for the spending limits.
+    const settledGroups: SettledGroup[] = [];
     try {
       // --- Phase 1: compute the charge and debit the wallet. Nothing here
       // is irreversible until wallet.settleUsage() returns successfully —
@@ -235,11 +523,13 @@ export class ReservationService {
       let computed = 0;
       for (const group of groups) {
         const marginFraction = group.marginOverridePct !== undefined ? group.marginOverridePct / 100 : undefined;
-        computed += await this.pricing.providerCostToCustomerCredits(group.costUsd, marginFraction);
+        const groupCredits = await this.pricing.providerCostToCustomerCredits(group.costUsd, marginFraction);
+        computed += groupCredits;
+        settledGroups.push({ provider: group.provider, credits: groupCredits, tokens: group.inputTokens + group.outputTokens });
       }
       creditsCharged = Math.round(computed * 100) / 100;
 
-      walletDoc = await this.wallet.settleUsage(reservation.walletId, reservation.estimatedCredits, creditsCharged);
+      walletDoc = await this.wallet.settleUsage(reservation.walletId, heldCredits, creditsCharged);
     } catch (err) {
       // Phase 1 failed before any debit happened — revert the claim so a
       // retry (by this caller or python-agent's own retry logic) redoes
@@ -265,6 +555,13 @@ export class ReservationService {
       this.logger.error(
         `CRITICAL: wallet ${reservation.walletId} debited ${creditsCharged} credits for requestId ${requestId} (org ${reservation.organizationId}) but the reservation's own status update failed — it will remain stuck at 'settling' until manually repaired: ${(err as Error).message}`,
       );
+    }
+
+    try {
+      await this.budgets?.settle(requestId, creditsCharged, settledGroups);
+    } catch (err) {
+      // The sweep reconciles a hold left behind.
+      this.logger.error(`Spending limits weren't updated for requestId ${requestId}: ${(err as Error).message}`);
     }
 
     try {
@@ -346,15 +643,54 @@ export class ReservationService {
   }
 
   async release(requestId: string): Promise<{ released: boolean }> {
-    const reservation = await this.reservationModel.findOne({ requestId });
-    if (!reservation) return { released: false };
-    if (reservation.status !== 'pending') return { released: false };
+    return { released: await this.claimAndRelease({ requestId, status: 'pending' }) };
+  }
 
-    await this.wallet.releaseReservedAmount(reservation.walletId, reservation.estimatedCredits);
-    reservation.status = 'released';
-    reservation.releasedAt = new Date();
-    await reservation.save();
-    return { released: true };
+  /** Frees a pending hold exactly once. The status change is the claim (the same
+   * idiom as settle()'s), made before the wallet is touched: of any number of
+   * concurrent release(), sweep and settle() calls, one acts on the hold. If
+   * freeing it fails, the reservation goes back to pending to be retried. */
+  private async claimAndRelease(filter: Record<string, unknown>): Promise<boolean> {
+    const claimed = await this.reservationModel.findOneAndUpdate(filter, { $set: { status: 'released', releasedAt: new Date() } });
+    if (!claimed) return false;
+    try {
+      await this.wallet.releaseReservedAmount(claimed.walletId, claimed.estimatedCredits);
+    } catch (err) {
+      await this.reservationModel.updateOne({ _id: claimed._id, status: 'released' }, { $set: { status: 'pending' }, $unset: { releasedAt: '' } });
+      throw err;
+    }
+    try {
+      await this.budgets?.release(claimed.requestId);
+    } catch (err) {
+      this.logger.error(`Spending limits weren't released for requestId ${claimed.requestId}: ${(err as Error).message}`);
+    }
+    return true;
+  }
+
+  /** Budget holds whose reservation has already ended, or never got written (a
+   * crash in between), brought in line with it. */
+  private async reconcileBudgetHolds(): Promise<void> {
+    const ids = (await this.budgets?.staleHoldRequestIds(new Date(Date.now() - 15 * 60_000))) ?? [];
+    for (const requestId of ids) {
+      try {
+        const reservation = await this.reservationModel.findOne({ requestId });
+        if (!reservation || reservation.status === 'released') {
+          await this.budgets!.release(requestId);
+        } else if (reservation.status === 'settled') {
+          const usage = await this.summarizeUsage(requestId);
+          const total = usage.reduce((sum, g) => sum + g.costUsd, 0);
+          const charged = reservation.settledCredits ?? 0;
+          await this.budgets!.settle(requestId, charged, usage.map((g) => ({
+            provider: g.provider,
+            // The recorded charge, split by each provider's share of the cost.
+            credits: total > 0 ? Math.round((charged * g.costUsd * 100) / total) / 100 : 0,
+            tokens: g.inputTokens + g.outputTokens,
+          })));
+        }
+      } catch (err) {
+        this.logger.error(`Could not reconcile spending limits for ${requestId}: ${(err as Error).message}`);
+      }
+    }
   }
 
   /** Sums this turn's agent_executions rows by (provider, model), pricing
@@ -370,7 +706,10 @@ export class ReservationService {
             _id: { provider: '$provider', model: '$model' },
             inputTokens: { $sum: { $ifNull: ['$inputTokens', 0] } },
             outputTokens: { $sum: { $ifNull: ['$outputTokens', 0] } },
-            costUsd: { $sum: { $ifNull: ['$costUsd', 0] } },
+            // The charge basis for the no-pricing-row fallback. It is costUsd
+            // unless python-agent kept an earlier rate for charging (see
+            // python-agent/app/observability/cost.py).
+            costUsd: { $sum: { $ifNull: ['$settlementCostUsd', { $ifNull: ['$costUsd', 0] }] } },
           },
         },
       ])
@@ -413,15 +752,21 @@ export class ReservationService {
    * settle or release, this reclaims the held reservedCredits instead of
    * leaving them stuck forever. */
   @Cron(CronExpression.EVERY_5_MINUTES)
+  @ReportsJobFailures('reservation_sweep')
   async sweepExpiredReservations(): Promise<void> {
     const expired = await this.reservationModel.find({ status: 'pending', expiresAt: { $lt: new Date() } }).limit(500).exec();
     for (const reservation of expired) {
-      await this.wallet.releaseReservedAmount(reservation.walletId, reservation.estimatedCredits);
-      reservation.status = 'released';
-      reservation.releasedAt = new Date();
-      await reservation.save();
-      this.logger.warn(`Swept expired reservation ${reservation.requestId} (org ${reservation.organizationId})`);
+      try {
+        // Still expired at the claim: it may have been extended or settled since.
+        const released = await this.claimAndRelease({ requestId: reservation.requestId, status: 'pending', expiresAt: { $lt: new Date() } });
+        if (released) this.logger.warn(`Swept expired reservation ${reservation.requestId} (org ${reservation.organizationId})`);
+      } catch (err) {
+        reportJobFailure(err, 'reservation_sweep', reservation.organizationId);
+        this.logger.error(`Could not sweep expired reservation ${reservation.requestId}: ${(err as Error).message}`);
+      }
     }
+
+    await this.reconcileBudgetHolds();
 
     // Observability only, deliberately never auto-mutated here: settle()'s
     // own try/catch already reverts 'settling' back to 'pending' for any

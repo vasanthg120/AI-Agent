@@ -1,4 +1,4 @@
-import { BadRequestException, Logger } from '@nestjs/common';
+import { BadRequestException, HttpException, Logger } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
 import {
   ConnectedSocket,
@@ -10,6 +10,7 @@ import {
   WebSocketServer,
 } from '@nestjs/websockets';
 import { Server, Socket } from 'socket.io';
+import { reportFailure } from '../agent-monitoring/ingest/failure-reporter';
 import { JwtPayload } from '../auth/jwt-payload.interface';
 import { AI_ROLE_UNAVAILABLE_MESSAGE, UsersService } from '../users/users.service';
 import { ChatService } from './chat.service';
@@ -147,6 +148,7 @@ export class ChatGateway implements OnGatewayConnection, OnGatewayDisconnect {
     const attachmentIds =
       Array.isArray(body.attachmentIds) && body.attachmentIds.every((id) => typeof id === 'string') ? body.attachmentIds.slice(0, 10) : undefined;
 
+    const turnStartedAt = new Date();
     client.emit('typing', { typing: true });
     // Wrapped end-to-end: an unhandled rejection anywhere in this call
     // (Mongoose validation, python-agent unreachable, anything) used to die
@@ -168,19 +170,32 @@ export class ChatGateway implements OnGatewayConnection, OnGatewayDisconnect {
           if (event.type === 'delta') {
             client.emit('chunk', { conversationId, delta: event.text });
           } else if (event.type === 'progress') {
-            client.emit('progress', { conversationId, tool: event.tool });
+            // agent_id is only present for a dynamic sub-agent's tool call.
+            client.emit('progress', { conversationId, tool: event.tool, ...(event.agent_id && { agent_id: event.agent_id }) });
           } else if (event.type === 'reasoning') {
             client.emit('reasoning', { conversationId, text: event.text });
           } else if (event.type === 'plan') {
             client.emit('plan', { conversationId, agents: event.agents });
           } else if (event.type === 'agent_done') {
-            client.emit('agentDone', { conversationId, agent: event.agent });
+            client.emit('agentDone', { conversationId, agent: event.agent, ...(event.agent_id && { agent_id: event.agent_id }) });
           } else if (event.type === 'reflecting') {
             client.emit('reflecting', { conversationId, reason: event.reason });
-          } else if (event.type === 'agent_created' || event.type === 'agent_progress' || event.type === 'validation') {
-            // Dynamic-agent lifecycle, one socket event for all three. The
+          } else if (
+            event.type === 'agent_created' ||
+            event.type === 'agent_progress' ||
+            event.type === 'validation' ||
+            event.type === 'agent_collaboration' ||
+            event.type === 'agent_stage' ||
+            event.type === 'agent_verification' ||
+            event.type === 'agent_budget' ||
+            event.type === 'agent_catalog'
+          ) {
+            // Dynamic-agent lifecycle, one socket event for all of them. The
             // fields are already limited to safe ones by toStreamEvent.
             client.emit('agentActivity', { conversationId, ...event });
+          } else if (event.type === 'agent_report') {
+            // `agents` on the socket, as the frontend reads it.
+            client.emit('agentActivity', { conversationId, type: event.type, agents: event.report });
           }
         },
         agentId,
@@ -193,6 +208,17 @@ export class ChatGateway implements OnGatewayConnection, OnGatewayDisconnect {
       client.emit('typing', { typing: false });
       client.emit('message', result);
     } catch (err) {
+      // A refused request (an HTTP error below 500) isn't a failure of the service.
+      if (!(err instanceof HttpException && err.getStatus() < 500)) {
+        reportFailure(err, {
+          source: 'chat_gateway',
+          category: 'internal',
+          organizationId: user.organizationId,
+          userId: user.sub,
+          conversationId,
+          since: turnStartedAt,
+        });
+      }
       this.logger.error(`onMessage failed for conversation ${conversationId}: ${(err as Error).message}`);
       client.emit('typing', { typing: false });
       // A refused attachment (expired, too many, not the caller's) explains itself; anything else stays generic.

@@ -10,7 +10,7 @@ The feature stays off unless `DYNAMIC_AGENTS_ENABLED` is set **and** the organiz
 | Tools | Root: the selected agent's tools that the policy permits. Child: what its parent assigned, limited to the parent's own set. An empty list means no tools. |
 | Context | Sub-agents get the selected agent's instructions, memories and attached context, its model tier and the conversation history. |
 | Tool policy | Every tool is classified in `python-agent/app/agent/dynamic/tool_policy.py`; an unclassified tool is refused. `remember` is blocked. Zapier only previews. |
-| Reflection | The corrective round after delegation follows the same tool scope and policy. |
+| Reflection | The corrective round after delegation follows the same tool scope and policy. Since Phase 2.8, every other corrective round, normal chat included, also keeps the selected role's tool limit; a role with no limit keeps all tools. |
 | Retries | Only failures `retry_policy.py` recognises as transient. At most `MAX_RETRIES`, with 2s, 4s, 8s (max 10s) backoff. Cancellation and deadline are checked before and after each wait. |
 | Streaming | Contract in `stream_events.py`. NestJS emits `agentActivity` for creation, progress and validation; other events keep their existing socket names. |
 
@@ -31,6 +31,9 @@ Recommendation before relying on tokens or cost as a hard ceiling: reserve a wor
 before making it, and reconcile when it returns.
 
 ## Billing follow-ups (separate issues, not changed in this phase)
+
+> Phase 2.9 addressed these for **delegated** requests only, and made tokens and cost enforced limits. Normal chat
+> behaves as described below. See [dynamic-agents-phase-2.9.md](dynamic-agents-phase-2.9.md).
 
 Billing is still one reservation per request, one settlement over all of the request's usage rows, and no
 per-sub-agent charge. These three risks are in the shared billing and chat code and affect normal chat too:

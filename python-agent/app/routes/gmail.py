@@ -4,6 +4,7 @@ from requests import HTTPError
 
 from app.integrations import google_mail
 from app.memory import gmail_store
+from app.observability.redaction import for_client
 from app.security import get_current_user
 
 router = APIRouter()
@@ -34,7 +35,7 @@ def send_reply(payload: SendReplyRequest, user: dict = Depends(get_current_user)
         # account, or a message id that no longer exists) — never silently
         # treated as success.
         status = exc.response.status_code if exc.response is not None else 502
-        detail = exc.response.text if exc.response is not None else str(exc)
+        detail = for_client(exc.response.text if exc.response is not None else exc)
         raise HTTPException(status, f"Failed to send reply via Gmail: {detail}") from exc
 
     return {"sent": True}

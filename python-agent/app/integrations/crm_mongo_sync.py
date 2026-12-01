@@ -53,6 +53,7 @@ from pymongo import ReturnDocument, UpdateOne
 
 from app.integrations.crm_adapters import AdapterError, adapter_for, field_paths, map_status, to_canonical
 from app.memory.mongo_client import get_db
+from app.observability import monitoring, redaction
 
 logger = logging.getLogger(__name__)
 
@@ -748,8 +749,10 @@ def describe_failure(exc: Exception) -> dict:
     """A failed sync as three things: what to tell a person (never a raw
     exception), what kind of problem it is (so the screen can offer the right
     next step), and the technical detail for whoever has to debug it."""
-    detail = f"{exc.__class__.__name__}: {exc}"[:800]
-    text = detail.lower()
+    raw = f"{exc.__class__.__name__}: {exc}"[:8000]
+    text = raw[:800].lower()
+    # The kind is judged on the error as raised; what is stored is redacted.
+    detail = redaction.scrub(raw, 800)
     if any(k in text for k in ("401", "403", "unauthor", "forbidden", "expired", "not connected", "no credentials", "invalid token", "rejected")):
         kind, message = "auth", "HaiVE couldn't sign in to this CRM. The connection may have expired or been revoked — reconnect it."
     elif "429" in text or "rate limit" in text or "too many requests" in text:
@@ -960,6 +963,8 @@ def sync_source(source: dict, modules: tuple[str, ...] | None = None, trigger: s
             elif module == "accounts":
                 counts["accounts"] = _sync_simple(source, adapter, "accounts", "crm_accounts", seen[module])
     except Exception as exc:  # recorded on the source, never raised into the scheduler
+        # The organization is the data source's own. Does nothing with monitoring off.
+        monitoring.job_failure("crm_sync", exc, organization_id=source.get("organizationId"))
         failure = describe_failure(exc)
         logger.warning("CRM sync of %s (org %s) failed: %s", source.get("label"), source.get("organizationId"), failure["detail"])
         db.crm_data_sources.update_one(
@@ -1114,6 +1119,13 @@ def discover_source_by_id(organization_id: str, data_source_id: str) -> dict:
 def sync_org(organization_id: str) -> dict:
     """Every connected CRM of one organization, now (after connecting a CRM)."""
     return {str(s["_id"]): sync_source(s) for s in _syncable_sources(organization_id)}
+
+
+def sync_due_for_org(organization_id: str) -> dict:
+    """sync_all_due for one organization's own sources."""
+    if not organization_id:
+        return {}
+    return {str(s["_id"]): sync_source(s) for s in _syncable_sources(organization_id) if _due(s)}
 
 
 def sync_all_due() -> dict:

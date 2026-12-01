@@ -43,10 +43,10 @@ _LIST_DEFAULT_FIELDS = [
 ]
 
 
-def _fetch_raw_deals(*, page=1, offset=0, page_limit=25, search="", pipeline_id=None, fields=None, organization_id=None) -> dict:
+def _fetch_raw_deals(*, page=1, offset=0, page_limit=25, search="", pipeline_id=None, fields=None, organization_id=None, credentials=None) -> dict:
     """Parsed {"total", "deal"} from /deal/getDealsByBusinessId — used by
     run() and by the RAG business sync job."""
-    base_url, api_key = prospectconnect.resolve_credentials(organization_id)
+    base_url, api_key = credentials or prospectconnect.resolve_credentials(organization_id)
     if not base_url or not api_key:
         return {"total": 0, "deal": []}
     payload = {

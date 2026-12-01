@@ -39,10 +39,21 @@ def record_llm_execution(
     agent_instance_id: str | None = None,
     parent_agent_id: str | None = None,
     delegation_depth: int | None = None,
+    settlement_cost_usd: float | None = None,
+    execution_ref: str = "",
 ) -> None:
     now = datetime.now(timezone.utc)
+    # Written only where the customer-charge fallback differs from the provider
+    # cost (see app.observability.cost.settlement_fallback_cost). The backend
+    # falls back to costUsd when it is absent.
+    charge_basis = {} if settlement_cost_usd is None else {"settlementCostUsd": settlement_cost_usd}
+    # The execution a call belongs to when it is NOT billed to it. Settlement
+    # reads requestId only (see app.billing.attribution).
+    reference = {"executionRef": execution_ref} if execution_ref else {}
     get_db().agent_executions.insert_one(
         {
+            **charge_basis,
+            **reference,
             "organizationId": organization_id,
             "userId": user_id,
             "conversationId": conversation_id,

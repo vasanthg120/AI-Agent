@@ -20,17 +20,24 @@ the CRM/Outlook lookup as a plain Python call sidesteps that broken path
 entirely while fetching the same context the old single-agent flow did.
 """
 
+import logging
+
 import requests
+from bson import ObjectId
 
 from app.agent.anthropic_client import _resolve_api_key
+from app.agent.governance import config as governance_config
 from app.agent.personas import STORE_MANAGER_PROMPT
 from app.config import settings
 from app.memory import outlook_store
+from app.memory.mongo_client import get_db
 from app.observability.tracing import traced_llm_call
 from app.service_token import mint_service_token
 from app.tools import business_search_tool, calendar_tool
 from app.tools.registry import execute_tool
 from crewai import Agent, Crew, LLM, Process, Task
+
+logger = logging.getLogger(__name__)
 
 _ACTIVITY_TIMEOUT_SECONDS = 10
 
@@ -46,7 +53,13 @@ REPORT_PROMPTS = {
 }
 
 
-def _fetch_research_context(report_type: str, organization_id: str | None) -> str:
+# The agent scheduled reports run as (the backend files them under it too).
+REPORT_AGENT_ID = "store_manager"
+
+
+def _fetch_research_context(
+    report_type: str, organization_id: str | None, governance_organization_id: str | None = None
+) -> str:
     # user_id="*" matches how CRM/Outlook records (shared, no single owner)
     # are already tagged in the vector store (see business_search_tool.py).
     # organization_id is forwarded (previously omitted) so the org-scoped
@@ -64,11 +77,54 @@ def _fetch_research_context(report_type: str, organization_id: str | None) -> st
         # preserve a deal/quote id in its prose, which the later
         # extract_report_structure pass can then attach to a task.
         "include_record_ids": True,
+        "governance_organization_id": governance_organization_id,
+        "governance_agent_id": REPORT_AGENT_ID,
     }
     return execute_tool("search_business_context", {"query": query}, context)
 
 
-def _fetch_meetings_context(user_ids: list[str]) -> str:
+def _roster_of(user_ids: list[str], organization_id: str | None, caller_id: str) -> list[str]:
+    """The ids that really are people of this report's organization, by their
+    own account records. The list arrives in the request, and it decides whose
+    calendar and activity are read, so it is never taken on trust. With no
+    organization to check against, only the caller's own id is kept; if the
+    records can't be read, none are."""
+    if not user_ids:
+        return []
+    try:
+        users = get_db().users
+        if not organization_id:
+            own = users.find_one({"_id": ObjectId(caller_id)}, {"organizationId": 1}) if ObjectId.is_valid(caller_id) else None
+            organization_id = str((own or {}).get("organizationId") or "")
+        if not organization_id:
+            return [u for u in user_ids if u == caller_id]
+        ids = [ObjectId(u) for u in user_ids if ObjectId.is_valid(u)]
+        rows = users.find({"_id": {"$in": ids}, "organizationId": organization_id}, {"_id": 1})
+        members = {str(row["_id"]) for row in rows}
+    except Exception as exc:
+        logger.error("Could not check the report roster: %s", type(exc).__name__)
+        return []
+    kept = [u for u in user_ids if u in members]
+    if len(kept) != len(user_ids):
+        logger.warning("Left %d id(s) out of a report: not people of its organization", len(user_ids) - len(kept))
+    return kept
+
+
+def _calendar_ticket(organization_id: str | None):
+    """The organization's policy on a scheduled calendar read, which doesn't go
+    through execute_tool. None with governance off."""
+    if not governance_config.ENABLED:
+        return None
+    from app.agent.governance import gate
+
+    return gate.authorize_tool(
+        "calendar_tool",
+        {"action": "list_events"},
+        {"user_id": "*", "organization_id": organization_id, "governance_agent_id": REPORT_AGENT_ID},
+    )
+
+
+def _fetch_meetings_context(user_ids: list[str], organization_id: str | None = None) -> str:
     """Best-effort calendar snapshot — reuses the existing calendar_tool.py
     (live Outlook Calendar via MS Graph) exactly as the interactive chat path
     already does, never a second calendar integration. Silently skips any
@@ -90,7 +146,12 @@ def _fetch_meetings_context(user_ids: list[str]) -> str:
         try:
             if not outlook_store.get_valid_access_token(user_id):
                 continue
+            ticket = _calendar_ticket(organization_id)
+            if ticket is not None and ticket.refusal is not None:
+                break  # the same answer for everyone
             events = calendar_tool.run({"action": "list_events"}, {"user_id": user_id})
+            if ticket is not None:
+                ticket.finished(True)
         except Exception:
             continue
         if events and "No upcoming events found." not in events:
@@ -159,6 +220,7 @@ def run_report_crew(
     user_id: str = "",
     request_id: str = "",
     user_ids: list[str] | None = None,
+    governance_organization_id: str | None = None,
 ) -> str:
     """Runs the prioritize -> write crew synchronously (mirrors the existing
     synchronous /chat route - no new async pattern needed) over pre-fetched
@@ -186,9 +248,10 @@ def run_report_crew(
     if report_type not in REPORT_PROMPTS:
         raise ValueError(f"Unknown report_type: {report_type}")
 
-    research_context = _fetch_research_context(report_type, organization_id)
-    research_context += _fetch_meetings_context(user_ids or [])
-    research_context += _fetch_recent_activity_context(user_ids or [], organization_id)
+    roster = _roster_of(user_ids or [], organization_id, user_id)
+    research_context = _fetch_research_context(report_type, organization_id, governance_organization_id)
+    research_context += _fetch_meetings_context(roster, organization_id or governance_organization_id)
+    research_context += _fetch_recent_activity_context(roster, organization_id)
     llm = _make_llm()
 
     prioritizer = Agent(

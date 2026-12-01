@@ -1,0 +1,9 @@
+[
+  { "model": "claude-sonnet-4-6", "inputCostPerMTokUsd": 3, "outputCostPerMTokUsd": 15 },
+  { "model": "claude-haiku-4-5", "inputCostPerMTokUsd": 1, "outputCostPerMTokUsd": 5 },
+  { "model": "claude-haiku-4-5-20251001", "inputCostPerMTokUsd": 1, "outputCostPerMTokUsd": 5 },
+  { "model": "claude-opus-unlisted", "inputCostPerMTokUsd": 15, "outputCostPerMTokUsd": 75 },
+  { "model": "claude-haiku-unlisted", "inputCostPerMTokUsd": 1, "outputCostPerMTokUsd": 5 },
+  { "model": "claude-sonnet-unlisted", "inputCostPerMTokUsd": 3, "outputCostPerMTokUsd": 15 },
+  { "model": "claude-mystery-1", "inputCostPerMTokUsd": 3, "outputCostPerMTokUsd": 15 }
+]

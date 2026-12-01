@@ -5,6 +5,7 @@ import { FilterQuery, Model, Types } from 'mongoose';
 import { AgentExecution, AgentExecutionDocument } from '../command-center/schemas/agent-execution.schema';
 import { UsageAggregationCursor, UsageAggregationCursorDocument } from './schemas/usage-aggregation-cursor.schema';
 import { UsageRecord, UsageRecordDocument } from './schemas/usage-record.schema';
+import { ReportsJobFailures, reportJobFailure } from '../agent-monitoring/ingest/failure-reporter';
 
 // The single feature bucket every aggregated row lands under today — see
 // usage-record.schema.ts's scoping note for why.
@@ -30,11 +31,13 @@ export class EntitlementsUsageAggregationService {
   ) {}
 
   @Cron(CronExpression.EVERY_HOUR)
+  @ReportsJobFailures('usage_aggregation')
   async aggregatePending(): Promise<void> {
     try {
       const processed = await this.run();
       if (processed > 0) this.logger.log(`Aggregated ${processed} agent_executions row(s) into usage_records.`);
     } catch (err) {
+      reportJobFailure(err, 'usage_aggregation');
       this.logger.error(`Usage aggregation run failed: ${(err as Error).message}`);
     }
   }

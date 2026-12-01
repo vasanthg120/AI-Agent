@@ -25,9 +25,10 @@ _CACHEABLE_PATHS = {
 
 
 def resolve_credentials(organization_id: str | None = None, user_id: str = "") -> tuple[str, str]:
-    """Returns (api_root, api_key) for wherever this org's CRM data lives.
+    """Returns (api_root, api_key) for wherever this org's CRM data lives, or
+    ("", "") without an organization: there is no CRM to fall back to.
 
-    Four tiers, in order:
+    Three tiers, in order:
     1. An external CRM connected via the frontend's Integrations page for
        this specific org, classic apiKey+baseUrl shape (Mongo-backed, can
        change at runtime) — the old dedicated "Connect CRM" card.
@@ -48,10 +49,7 @@ def resolve_credentials(organization_id: str | None = None, user_id: str = "") -
        module's single {"Authorization": api_key} header convention can't
        represent, so those fall through to the next tier rather than
        silently sending a wrong header.
-    3. The static .env global fallback (pre-multi-tenancy behavior,
-       preserved for callers with no organization_id — e.g. the scheduled
-       report context).
-    4. **Native fallback**: if organization_id is known and none of the
+    3. **Native fallback**: if organization_id is known and none of the
        above is configured, target this app's own backend at
        `{backend_url}/crm`, authenticating with a short-lived self-signed
        JWT (see app.service_token.mint_service_token) instead of a static api_key — every org
@@ -64,23 +62,35 @@ def resolve_credentials(organization_id: str | None = None, user_id: str = "") -
     api_root is normalized to the bare scheme+host for every tier — resource
     paths (/contact/..., /deal/..., /note/..., ...) are appended by each
     tool, regardless of whether the stored base URL includes a sub-path.
+
+    The static CRM_BASE_URL/CRM_API_KEY of the deployment is not one of the
+    tiers. It belongs to one business (see deployment_crm_credentials).
     """
+    if not organization_id:
+        return "", ""
+
     external = resolve_external_credentials(organization_id)
     if external:
         return external
 
-    # Tier 3 — the static .env CRM — is only for callers with no organization
-    # (as documented above). Using it for an organization that simply hasn't
-    # connected a CRM would show that organization another company's CRM data.
-    if not organization_id and settings.crm_base_url and settings.crm_api_key:
+    token = mint_service_token(user_id, organization_id)
+    return f"{settings.backend_url}/crm", f"Bearer {token}"
+
+
+def deployment_crm_credentials(organization_id: str | None) -> tuple[str, str] | None:
+    """For the AI search index sync only: the CRM of the one business named by
+    CRM_RAG_ORGANIZATION_ID, which is that business's own connection or else
+    the deployment's CRM_BASE_URL/CRM_API_KEY. None for any other caller, so
+    the deployment's CRM is never read on another organization's behalf."""
+    if not organization_id or organization_id != settings.crm_rag_organization_id:
+        return None
+    external = resolve_external_credentials(organization_id)
+    if external:
+        return external
+    if settings.crm_base_url and settings.crm_api_key:
         parsed = urlparse(settings.crm_base_url)
         return f"{parsed.scheme}://{parsed.netloc}", settings.crm_api_key
-
-    if organization_id:
-        token = mint_service_token(user_id, organization_id)
-        return f"{settings.backend_url}/crm", f"Bearer {token}"
-
-    return "", ""
+    return None
 
 
 def resolve_external_credentials(organization_id: str | None) -> tuple[str, str] | None:

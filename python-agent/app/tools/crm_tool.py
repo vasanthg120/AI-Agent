@@ -62,13 +62,13 @@ SPEC = {
 _LIST_DEFAULT_FIELDS = ["name", "first_name", "last_name", "email", "phone", "tags", "stage_id", "date_created"]
 
 
-def _fetch_raw_contacts(*, search_after=0, limit=50, search_text="", fields=None, organization_id=None) -> dict:
+def _fetch_raw_contacts(*, search_after=0, limit=50, search_text="", fields=None, organization_id=None, credentials=None) -> dict:
     """Parsed {"count", "data"} from /contact/search/contact — used by run()
     (list action) and by the RAG business sync job, which needs individual
     contact records rather than a pre-stringified blob. organization_id is
     None for the sync job (not yet org-scoped), matching the .env-fallback
     behavior it always had."""
-    base_url, api_key = prospectconnect.resolve_credentials(organization_id)
+    base_url, api_key = credentials or prospectconnect.resolve_credentials(organization_id)
     if not base_url or not api_key:
         return {"count": 0, "data": []}
     payload = {

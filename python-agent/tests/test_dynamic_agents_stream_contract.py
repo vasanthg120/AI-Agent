@@ -24,7 +24,7 @@ from app.agent.dynamic import master_agent, stream_events  # noqa: E402
 FIXTURE = Path(__file__).parent / "fixtures" / "dynamic_stream_contract.json"
 M = "app.agent.dynamic.master_agent"
 SECRET = "sk-ant-abcdefghijklmnopqrstuvwxyz012345"
-PRIVATE = ("PRIVATE-REASONING", "PRIVATE-RESULT", "PRIVATE-TASK", "PRIVATE-ARGUMENT", "PRIVATE-ERROR", SECRET)
+PRIVATE = ("PRIVATE-FINDING", "PRIVATE-REASONING", "PRIVATE-RESULT", "PRIVATE-TASK", "PRIVATE-ARGUMENT", "PRIVATE-ERROR", SECRET)
 
 
 def _produce_events() -> tuple[list[dict], list[dict]]:
@@ -40,7 +40,10 @@ def _produce_events() -> tuple[list[dict], list[dict]]:
             "decompose": True,
             "reasoning": "PRIVATE-REASONING",
             "sub_agents": [
-                {"name": "CRM lookup", "task_description": "PRIVATE-TASK", "tools": ["crm_deal"], "output_schema": schema},
+                {
+                    "name": "CRM lookup", "task_description": "PRIVATE-TASK", "tools": ["crm_deal"],
+                    "output_schema": schema, "summary": f"Reviews the pipeline {SECRET}",
+                },
                 {"name": f"Copy {SECRET}", "task_description": "PRIVATE-TASK", "tools": []},
             ],
         }
@@ -66,10 +69,14 @@ def _produce_events() -> tuple[list[dict], list[dict]]:
 
     with patch(f"{M}.anthropic_client.plan_dynamic_delegation", side_effect=plan), patch(f"{M}.get_graph") as graph, patch(
         f"{M}.usage_tracker.current_usage", return_value=(0, 0.0)
-    ), patch(f"{M}.time.sleep"):
+    ), patch(f"{M}.time.sleep"), patch(
+        f"{M}.anthropic_client.verify_delegation_results",
+        return_value={"objective_met": True, "contradictions": ["PRIVATE-FINDING"], "retry": []},
+    ):
         graph.return_value.invoke.side_effect = invoke
         master_agent.run_task(
-            "root", organization_id=None, user_id="u1", conversation_id="c1", request_id="r1", on_event=on_event
+            "root", organization_id=None, user_id="u1", conversation_id="c1", request_id="r1", on_event=on_event,
+            verify=True,
         )
     return internal, sent
 
@@ -101,7 +108,7 @@ class StreamContractTests(unittest.TestCase):
         for expected in [
             ("plan", None), ("reasoning", None), ("progress", None), ("agent_done", None), ("agent_created", None),
             ("agent_progress", "running"), ("agent_progress", "retrying"), ("agent_progress", "failed"),
-            ("validation", "passed"),
+            ("validation", "passed"), ("agent_stage", None), ("agent_verification", None),
         ]:
             self.assertIn(expected, seen)
 

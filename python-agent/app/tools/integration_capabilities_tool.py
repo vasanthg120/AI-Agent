@@ -1,3 +1,4 @@
+from app.agent.governance import config as governance_config
 from app.integrations import integration_executor, zapier_mcp
 from app.tools import crm_source_records_tool
 
@@ -25,12 +26,23 @@ SPEC = {
 }
 
 
-def _connected_overview(organization_id: str) -> list[str]:
+def _may_list_crm_sources(context: dict) -> bool:
+    """CRM source names are read without going through execute_tool, so the
+    organization's policy on that read is checked here."""
+    if not governance_config.ENABLED:
+        return True
+    from app.agent.governance import gate
+
+    return gate.check_cached_read("crm_source_records", {"action": "sources"}, context, cached=False) is None
+
+
+def _connected_overview(organization_id: str, context: dict | None = None) -> list[str]:
     """CRM data sources and Zapier apps — the "what's connected and what can I
     access" answer, each clearly separated by source."""
     lines: list[str] = []
     try:
-        lines.append(crm_source_records_tool.run({"action": "sources"}, {"organization_id": organization_id}))
+        if _may_list_crm_sources(context or {"organization_id": organization_id}):
+            lines.append(crm_source_records_tool.run({"action": "sources"}, {"organization_id": organization_id}))
     except Exception:  # noqa: BLE001 - overview is best-effort
         pass
     catalog = zapier_mcp.catalog_for(organization_id)
@@ -53,7 +65,7 @@ def run(tool_input: dict, context: dict) -> str:
     if not organization_id:
         return "No organization context available."
 
-    overview = [] if tool_input.get("provider") else _connected_overview(organization_id)
+    overview = [] if tool_input.get("provider") else _connected_overview(organization_id, context)
     try:
         capabilities = integration_executor.get_capabilities(
             organization_id, context.get("user_id", ""), tool_input.get("provider")

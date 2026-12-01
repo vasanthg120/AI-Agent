@@ -33,10 +33,11 @@ from opentelemetry import trace
 from opentelemetry.sdk.resources import Resource
 from opentelemetry.sdk.trace import TracerProvider
 from opentelemetry.sdk.trace.export import BatchSpanProcessor, ConsoleSpanExporter, SimpleSpanProcessor
+from opentelemetry.trace import Status, StatusCode
 
 from app.core import langfuse_config, provider_account_status
-from app.observability import execution_store
-from app.observability.cost import estimate_cost
+from app.observability import execution_store, monitoring, redaction
+from app.observability.cost import estimate_cost, settlement_fallback_cost
 
 _provider = TracerProvider(resource=Resource.create({"service.name": "python-agent"}))
 
@@ -131,6 +132,7 @@ def traced_llm_call(
     agent_instance_id: str | None = None,
     parent_agent_id: str | None = None,
     delegation_depth: int | None = None,
+    execution_ref: str = "",
     **attributes,
 ):
     """Wraps one LLM API call. Usage: `with traced_llm_call("classify",
@@ -149,7 +151,11 @@ def traced_llm_call(
     don't thread it (yet), which is fine — settle() just won't find rows.
     """
     start = time.monotonic()
-    with tracer.start_as_current_span(f"llm.{name}") as span:
+    # OpenTelemetry would otherwise copy a raised error's message and traceback,
+    # unredacted, onto the exported span. Its status is set below instead.
+    with tracer.start_as_current_span(
+        f"llm.{name}", record_exception=False, set_status_on_exception=False
+    ) as span:
         span.set_attribute("provider", provider)
         if model:
             span.set_attribute("model", model)
@@ -164,11 +170,16 @@ def traced_llm_call(
         usage: dict = {}
         success = True
         error: str | None = None
+        raised: Exception | None = None
         try:
             yield usage
         except Exception as exc:
             success = False
-            error = str(exc)[:500]
+            raised = exc
+            # Redacted here, before it is stored or sent anywhere, with
+            # monitoring on or off. The exception raised on is untouched.
+            error = redaction.scrub(exc, 500)
+            span.set_status(Status(StatusCode.ERROR, type(exc).__name__))
             try:
                 _mark_provider_exhausted_if_confirmed(provider, exc)
             except Exception:
@@ -224,6 +235,7 @@ def traced_llm_call(
                     error=error,
                     input_data=usage.get("input"),
                     output_data=usage.get("output"),
+                    **({"agent_instance_id": agent_instance_id} if monitoring.enabled() else {}),
                 )
             except Exception:
                 pass  # observability must never break the actual LLM call
@@ -241,6 +253,18 @@ def traced_llm_call(
                     cache_read_input_tokens=cache_read_input_tokens,
                     reasoning_tokens=reasoning_tokens,
                     cost_usd=cost_usd,
+                    settlement_cost_usd=(
+                        settlement_fallback_cost(
+                            input_tokens,
+                            output_tokens,
+                            provider,
+                            model,
+                            cache_creation_input_tokens,
+                            cache_read_input_tokens,
+                        )
+                        if usage
+                        else None
+                    ),
                     latency_ms=latency_ms,
                     success=success,
                     error=error,
@@ -250,9 +274,28 @@ def traced_llm_call(
                     delegation_depth=delegation_depth,
                     langfuse_trace_id=langfuse_trace_id,
                     langfuse_trace_url=langfuse_trace_url,
+                    **({"execution_ref": execution_ref} if execution_ref else {}),
                 )
             except Exception:
                 pass  # persistence must never break the actual LLM call
+            # Does nothing unless agent monitoring is on; never raises, and
+            # writes on its own thread.
+            monitoring.llm_call(
+                organization_id,
+                request_id,
+                name=name,
+                provider=provider,
+                model=model,
+                success=success,
+                error=raised,
+                latency_ms=latency_ms,
+                input_tokens=input_tokens,
+                output_tokens=output_tokens,
+                agent_instance_id=agent_instance_id,
+                delegation_depth=delegation_depth,
+                trace_id=langfuse_trace_id,
+                trace_url=langfuse_trace_url,
+            )
 
 
 @contextmanager
@@ -265,9 +308,14 @@ def traced_tool_call(
     agent_instance_id: str | None = None,
     parent_agent_id: str | None = None,
     delegation_depth: int | None = None,
+    request_id: str = "",
 ):
+    """request_id attaches the call to its execution for monitoring only. It is
+    deliberately not written to the tool's agent_executions row."""
     start = time.monotonic()
-    with tracer.start_as_current_span(f"tool.{name}") as span:
+    with tracer.start_as_current_span(
+        f"tool.{name}", record_exception=False, set_status_on_exception=False
+    ) as span:
         span.set_attribute("tool.name", name)
         span.set_attribute("user_id", user_id)
         if agent_instance_id:
@@ -279,6 +327,9 @@ def traced_tool_call(
         outcome: dict = {}
         try:
             yield outcome
+        except BaseException as exc:
+            span.set_status(Status(StatusCode.ERROR, type(exc).__name__))
+            raise
         finally:
             latency_ms = (time.monotonic() - start) * 1000
             success = outcome.get("success", True)
@@ -295,6 +346,10 @@ def traced_tool_call(
                     user_id=user_id,
                     conversation_id=conversation_id,
                     success=success,
+                    **(
+                        {"request_id": request_id, "agent_instance_id": agent_instance_id}
+                        if monitoring.enabled() else {}
+                    ),
                 )
             except Exception:
                 pass  # observability must never break the actual tool call
@@ -314,3 +369,15 @@ def traced_tool_call(
                 )
             except Exception:
                 pass  # persistence must never break the actual tool call
+            monitoring.tool_call(
+                organization_id,
+                request_id,
+                name=name,
+                success=success,
+                blocked=blocked,
+                block_reason=outcome.get("monitor_reason") or block_reason,
+                error=outcome.get("error"),
+                latency_ms=latency_ms,
+                agent_instance_id=agent_instance_id,
+                delegation_depth=delegation_depth,
+            )

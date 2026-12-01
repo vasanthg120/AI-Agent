@@ -237,11 +237,19 @@ class DynamicReflectionScopeTests(unittest.TestCase):
         self.assertEqual(state["allowed_tools"], ["crm_deal"])
         self.assertTrue(state["agent_instance_id"].startswith("dyn-review-"))
 
-    def test_normal_chat_reflection_is_unchanged(self):
+    def test_normal_chat_reflection_keeps_a_restricted_roles_tool_limit(self):
         base = {"messages": [{"role": "user", "content": "q"}], "allowed_tools": ["crm_deal"]}
         state = self._corrective_state(lambda o: o._reflect(base, _reply()["messages"], []))
-        self.assertIsNone(state["allowed_tools"])
+        self.assertEqual(state["allowed_tools"], ["crm_deal"])
         self.assertNotIn("agent_instance_id", state)
+
+    def test_unrestricted_chat_reflection_keeps_full_tool_access(self):
+        for extra in ({}, {"allowed_tools": None}, {"allowed_tools": []}):
+            with self.subTest(extra=extra):
+                base = {"messages": [{"role": "user", "content": "q"}], **extra}
+                state = self._corrective_state(lambda o: o._reflect(base, _reply()["messages"], []))
+                self.assertIsNone(state["allowed_tools"])
+                self.assertNotIn("agent_instance_id", state)
 
 
 class ToolClassificationTests(unittest.TestCase):
@@ -520,7 +528,9 @@ class AtomicLimitTests(_Base):
         agents, _, tool_runs = self._run_parallel(max_tool_calls=10, tools_per_round=4)
         self.assertEqual(tool_runs, 10)
         self.assertEqual(sum(len(a.tools_used) for a in agents), 10)
-        self.assertTrue(all(a.status == "done" for a in agents))  # they finish with what they have
+        # They finish with what they have, and say it wasn't everything.
+        self.assertTrue(all(a.status == "partial" for a in agents))
+        self.assertTrue(all("some lookups were not run" in " ".join(a.unresolved) for a in agents))
 
     def test_within_limits_parallel_delegation_is_unaffected(self):
         agents, llm_calls, tool_runs = self._run_parallel(rounds=2)

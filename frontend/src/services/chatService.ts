@@ -1,10 +1,12 @@
 import { axiosClient } from '@/api/axiosClient';
 import { getSocket } from '@/api/socketClient';
 import { agentActivityStatus, planStatus } from '@/features/chat/agentLabels';
+import { applyExecutionEvent, EMPTY_EXECUTION, hasExecution } from '@/features/chat/executionView';
 import { useAuthStore } from '@/stores/authStore';
 import { generateId } from '@/utils/id';
 import { commandCenterService } from './commandCenterService';
-import type { ChatAgent, ChatMessage, Conversation, ConversationDetails, MessageAttachment } from '@/types';
+import { reportStreamDisconnect } from './streamTelemetry';
+import type { ChatAgent, ChatMessage, Conversation, ConversationDetails, ExecutionView, MessageAttachment } from '@/types';
 
 interface BackendConversationSummary {
   _id: string;
@@ -109,6 +111,8 @@ export interface StreamCallbacks {
    * — see agentLabels.ts) shown in place of the tool-level progress label
    * while it's the most recent thing that's happened. */
   onStatus?: (status: string) => void;
+  /** The agent tree of a delegated request, each time it changes. */
+  onExecution?: (execution: ExecutionView) => void;
   onComplete: (message: ChatMessage, conversationId: string) => void;
   onError: (error: Error) => void;
 }
@@ -220,9 +224,23 @@ export const chatService = {
       callbacks.onChunk(accumulated);
     };
 
+    let execution = EMPTY_EXECUTION;
+    const track = (event: string, payload: unknown) => {
+      const next = applyExecutionEvent(execution, event, payload);
+      if (next === execution) return;
+      execution = next;
+      if (hasExecution(execution)) callbacks.onExecution?.(execution);
+    };
+
     const onProgress = (payload: { tool: string }) => {
       if (settled) return;
       callbacks.onProgress?.(payload.tool);
+      track('progress', payload);
+    };
+
+    const onAgentDone = (payload: unknown) => {
+      if (settled) return;
+      track('agentDone', payload);
     };
 
     const onReasoning = () => {
@@ -239,6 +257,43 @@ export const chatService = {
       if (settled) return;
       const status = agentActivityStatus(payload);
       if (status) callbacks.onStatus?.(status);
+      track('agentActivity', payload);
+    };
+
+    // Events sent while the socket is down are lost, so the panel says its
+    // picture may be incomplete. The reply's own handling is unchanged.
+    const onDisconnect = (reason?: unknown) => {
+      if (settled) return;
+      reportStreamDisconnect(reason, resolvedConversationId);
+      if (!hasExecution(execution)) return;
+      execution = { ...execution, connectionLost: true };
+      callbacks.onExecution?.(execution);
+    };
+
+    const interrupt = () => {
+      execution = { ...execution, interrupted: true };
+      callbacks.onExecution?.(execution);
+    };
+
+    // The gateway keeps no state across connections: after a drop, the reply
+    // would be sent to the old socket, so on this one it can never arrive. A
+    // delegated reply is ended here rather than left looking like it still runs.
+    const onReconnect = () => {
+      if (settled || !execution.connectionLost) return;
+      settled = true;
+      cleanup();
+      interrupt();
+      callbacks.onComplete(
+        {
+          id: generateId('msg'),
+          conversationId: resolvedConversationId,
+          role: 'assistant',
+          content: accumulated || 'The connection dropped before this reply arrived. Reload this conversation to see whether it finished.',
+          status: 'error',
+          createdAt: new Date().toISOString(),
+        },
+        resolvedConversationId,
+      );
     };
 
     const onReflecting = () => {
@@ -270,6 +325,7 @@ export const chatService = {
       if (settled) return;
       settled = true;
       cleanup();
+      if (hasExecution(execution)) interrupt();
       callbacks.onError(new Error(payload.message || 'The chat service returned an error.'));
     };
 
@@ -280,9 +336,12 @@ export const chatService = {
       socket.off('plan', onPlan);
       socket.off('reflecting', onReflecting);
       socket.off('agentActivity', onAgentActivity);
+      socket.off('agentDone', onAgentDone);
       socket.off('conversationId', onConversationId);
       socket.off('message', onMessage);
       socket.off('error', onError);
+      socket.off('disconnect', onDisconnect);
+      socket.off('connect', onReconnect);
     }
 
     socket.on('chunk', onChunk);
@@ -291,9 +350,12 @@ export const chatService = {
     socket.on('plan', onPlan);
     socket.on('reflecting', onReflecting);
     socket.on('agentActivity', onAgentActivity);
+    socket.on('agentDone', onAgentDone);
     socket.on('conversationId', onConversationId);
     socket.on('message', onMessage);
     socket.on('error', onError);
+    socket.on('disconnect', onDisconnect);
+    socket.on('connect', onReconnect);
     socket.emit('message', {
       message: prompt,
       conversationId: isNewConversation ? undefined : conversationId,

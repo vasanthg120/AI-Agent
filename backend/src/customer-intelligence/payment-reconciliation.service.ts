@@ -9,6 +9,7 @@ import { SquareReconciliationService } from '../square/square-reconciliation.ser
 import { SquareService } from '../square/square.service';
 import { CustomerDirectoryService } from './customer-directory.service';
 import { QuotePaymentSummary } from './quote-payment-status';
+import { ReportsJobFailures, reportJobFailure } from '../agent-monitoring/ingest/failure-reporter';
 
 /** What is stored on a quote (crm_quotes.paymentReconciliation) and read by the SalesBoard. A compact, display-ready
  * copy of the ONE calculation (quote-payment-status.ts) — never a second one. */
@@ -123,18 +124,23 @@ export class PaymentReconciliationService implements OnModuleInit {
     if (this.pending.has(organizationId)) return;
     const timer = setTimeout(() => {
       this.pending.delete(organizationId);
-      this.reconcileOrganization(organizationId).catch((err) => this.logger.error(`Payment reconciliation failed for org ${organizationId}: ${(err as Error).message}`));
+      this.reconcileOrganization(organizationId).catch((err) => {
+        reportJobFailure(err, 'payment_reconciliation', organizationId);
+        this.logger.error(`Payment reconciliation failed for org ${organizationId}: ${(err as Error).message}`);
+      });
     }, PaymentReconciliationService.DEBOUNCE_MS);
     timer.unref?.();
     this.pending.set(organizationId, timer);
   }
 
   @Cron(CronExpression.EVERY_30_MINUTES)
+  @ReportsJobFailures('payment_reconciliation')
   async reconcileAll(): Promise<void> {
     let organizationIds: string[] = [];
     try {
       organizationIds = (await this.connection.collection('crm_quotes').distinct('organizationId')).filter((id): id is string => typeof id === 'string' && !!id);
     } catch (err) {
+      reportJobFailure(err, 'payment_reconciliation');
       this.logger.error(`Could not list organizations for payment reconciliation: ${(err as Error).message}`);
       return;
     }
@@ -142,6 +148,7 @@ export class PaymentReconciliationService implements OnModuleInit {
       try {
         await this.reconcileOrganization(organizationId);
       } catch (err) {
+        reportJobFailure(err, 'payment_reconciliation', organizationId);
         this.logger.error(`Payment reconciliation failed for org ${organizationId}: ${(err as Error).message}`);
       }
     }
