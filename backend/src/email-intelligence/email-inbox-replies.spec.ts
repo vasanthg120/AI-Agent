@@ -76,13 +76,18 @@ describe('AI Email Inbox — replies and drafts (real Mongo)', () => {
       release: jest.fn(async () => undefined),
       resolveTenantKey: (org) => org,
     };
-    const users = { findById: async (id: string) => (id === userId ? { organizationId: orgId, name: 'Vasanth' } : null), findAll: async () => [] };
+    // A real user document has an _id; the post-send steps (manager notice, follow-up reminder,
+    // draft quote) run after every send, so their stand-ins answer like the real ones.
+    const users = {
+      findById: async (id: string) => (id === userId ? { _id: userId, organizationId: orgId, name: 'Vasanth' } : null),
+      findAll: async () => [],
+    };
     service = new EmailIntelligenceService(
       items,
-      {} as never, // followUpModel
+      { findOne: () => ({ exec: async () => null }), create: jest.fn(async () => undefined) } as never, // followUpModel
       { create: jest.fn(async () => undefined) } as never, // notifications
       {} as never, // customerActivity
-      {} as never, // quotes
+      { createDraftQuote: jest.fn(async () => undefined) } as never, // quotes
       users as never,
       { post: httpPost, get: jest.fn() } as never,
       { sign: () => 'token' } as never,

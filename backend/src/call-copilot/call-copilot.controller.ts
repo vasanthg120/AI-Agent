@@ -222,7 +222,10 @@ export class CallCopilotController {
     return this.discussions.ask(user, await this.viewableSession(user, id), dto.question);
   }
 
+  // Call Copilot has no 'delete' action (only view and create), so a DELETE would ask for a
+  // permission nobody can be given. Starting over is part of asking: the same 'create' as the POST.
   @Delete('sessions/:id/discussion')
+  @Permission('call_copilot', 'create')
   async clearDiscussion(@CurrentUser() user: JwtPayload, @Param('id') id: string) {
     return this.discussions.clear(user, await this.viewableSession(user, id));
   }

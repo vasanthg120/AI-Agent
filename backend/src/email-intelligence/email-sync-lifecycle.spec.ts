@@ -207,7 +207,7 @@ describe('AI Email Inbox — Outlook sync to response state (real Mongo)', () =>
       reminders,
       notifications as never,
       customerActivity as never,
-      {} as never,
+      { createDraftQuote: jest.fn(async () => undefined) } as never, // quotes: a quotation request that is sent gets a draft quote
       users as never,
       http as never,
       jwt as never,
