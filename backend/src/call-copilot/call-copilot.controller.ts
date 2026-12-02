@@ -38,7 +38,7 @@ import { FeatureGuard } from '../common/guards/feature.guard';
 import { Permission } from '../common/permissions/permission.decorator';
 import { CallRecordingService } from './recording/call-recording.service';
 import { CallDiscussionService } from './call-discussion.service';
-import { AskAboutCallDto } from './dto/ask-about-call.dto';
+import { AskAboutCallDto, StartCoachingDto } from './dto/ask-about-call.dto';
 
 // Covers exactly the formats UploadRecordingModal.tsx's file input accepts
 // ("audio/*,video/mp4,.m4a") — a small local map rather than pulling in the
@@ -219,7 +219,15 @@ export class CallCopilotController {
   @Post('sessions/:id/discussion')
   @Throttle({ default: { limit: 20, ttl: 60_000 } })
   async askAboutCall(@CurrentUser() user: JwtPayload, @Param('id') id: string, @Body() dto: AskAboutCallDto) {
-    return this.discussions.ask(user, await this.viewableSession(user, id), dto.question);
+    return this.discussions.ask(user, await this.viewableSession(user, id), dto.question, { byVoice: dto.byVoice, language: dto.language });
+  }
+
+  // "Coach me": the AI Coach's opening on this call (one or two points that matter most).
+  // Given once per conversation; asking again replays it without another AI call.
+  @Post('sessions/:id/discussion/opening')
+  @Throttle({ default: { limit: 20, ttl: 60_000 } })
+  async startCoaching(@CurrentUser() user: JwtPayload, @Param('id') id: string, @Body() dto: StartCoachingDto) {
+    return this.discussions.opening(user, await this.viewableSession(user, id), dto.language);
   }
 
   // Call Copilot has no 'delete' action (only view and create), so a DELETE would ask for a

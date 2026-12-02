@@ -228,6 +228,14 @@ export function CallSummaryModal({
                 readOnly={readOnly}
                 ownerName={ownerName}
                 onSeek={hasRecording && hasTranscript ? playFrom : undefined}
+                onOpenConversation={
+                  hasTranscript && sessionId
+                    ? () => {
+                        setSeekTo(null);
+                        setTab('ask');
+                      }
+                    : undefined
+                }
               />
             )}
 

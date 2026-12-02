@@ -524,6 +524,22 @@ export interface DiscussionCitation {
   speaker: string;
 }
 
+export type CoachIntent =
+  | 'opening'
+  | 'quick'
+  | 'explain'
+  | 'improve'
+  | 'moment'
+  | 'challenge'
+  | 'roleplay'
+  | 'full_review'
+  | 'skill'
+  | 'progress'
+  | 'praise'
+  | 'score'
+  | 'draft'
+  | 'general';
+
 export interface DiscussionMessage {
   role: 'user' | 'assistant';
   text: string;
@@ -532,13 +548,31 @@ export interface DiscussionMessage {
   followUps?: string[];
   warnings?: string[];
   grounded?: string;
+  /** What the coach says aloud: a few plain sentences, never the lists on screen. */
+  spoken?: string;
+  intent?: CoachIntent;
+  /** The coach asked something back and is waiting for the answer. */
+  awaitsReply?: boolean;
+  roleplay?: 'none' | 'start' | 'continue' | 'end';
+  byVoice?: boolean;
+  // An opening: the language it is in, and its format (2 = what you missed / what to change / what to do next).
+  language?: string;
+  format?: number;
 }
 
-/** "Ask Haive about this call": the person's own conversation about one call. */
+/** The AI Coach conversation about one call ("Coach me" and Ask Haive): the person's own. */
 export interface CallDiscussion {
   sessionId: string;
   messages: DiscussionMessage[];
   starters: string[];
+  state?: { roleplayActive: boolean; hasOpening: boolean };
+}
+
+/** The coach's opening on a call in this language (three lines: what you missed, what to change, what to do next), if given. */
+export function openingOf(thread: CallDiscussion | undefined, language = 'en'): DiscussionMessage | undefined {
+  return [...(thread?.messages ?? [])]
+    .reverse()
+    .find((m) => m.role === 'assistant' && m.intent === 'opening' && (m.format ?? 1) >= 2 && (m.language ?? 'en') === language);
 }
 
 export const callCopilotService = {
@@ -547,8 +581,20 @@ export const callCopilotService = {
     return data;
   },
 
-  async askAboutCall(sessionId: string, question: string): Promise<CallDiscussion> {
-    const { data } = await axiosClient.post<CallDiscussion>(`/call-copilot/sessions/${sessionId}/discussion`, { question }, { timeout: 120_000 });
+  async askAboutCall(sessionId: string, question: string, opts: { byVoice?: boolean; language?: string } = {}): Promise<CallDiscussion> {
+    const { data } = await axiosClient.post<CallDiscussion>(
+      `/call-copilot/sessions/${sessionId}/discussion`,
+      { question, ...(opts.byVoice ? { byVoice: true } : {}), ...(opts.language ? { language: opts.language } : {}) },
+      { timeout: 120_000 },
+    );
+    return data;
+  },
+
+  /** "Coach me": the opening coaching (given once; asking again replays it at no cost). */
+  async startCoaching(sessionId: string, language?: string): Promise<CallDiscussion> {
+    const { data } = await axiosClient.post<CallDiscussion>(`/call-copilot/sessions/${sessionId}/discussion/opening`, language ? { language } : {}, {
+      timeout: 120_000,
+    });
     return data;
   },
 

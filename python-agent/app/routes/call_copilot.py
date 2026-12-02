@@ -340,33 +340,53 @@ def evaluate(body: EvaluateRequest, user: dict = Depends(get_current_user)) -> d
 class DiscussTurn(BaseModel):
     role: Literal["user", "assistant"]
     text: str = Field(max_length=8000)
+    # The coach's earlier replies: what kind of reply each was, and whether it was a role-play line.
+    intent: str | None = None
+    roleplay: str | None = None
 
 
 class DiscussRequest(BaseModel):
     sessionId: str
-    question: str = Field(min_length=1, max_length=2000)
+    # Empty only for the opening coaching (mode="opening").
+    question: str = Field("", max_length=2000)
+    mode: Literal["opening"] | None = None
+    language: str | None = None
+    byVoice: bool = False
     lines: list[EvaluateLine]
-    # The saved Call Intelligence report (the parts worth discussing) and the call's facts.
+    # The ranked coaching brief NestJS builds from the saved review (backend coaching-brief.ts), and the call's facts.
+    brief: dict = {}
+    # A raw saved report, for a caller that sends no brief.
     report: dict = {}
     meta: dict = {}
-    # The same salesperson's earlier reviewed calls: date, score (/10), headline.
-    previous: list[dict] = []
+    # Who is asking (the salesperson, or a manager about their call).
+    asker: dict = {}
+    # The salesperson's earlier reviewed calls, worked out from saved reviews (coachingHistory).
+    longitudinal: dict = {}
+    # What this conversation has covered so far (coachState).
+    state: dict = {}
     history: list[DiscussTurn] = []
     request_id: str = ""
 
 
 @router.post("/call-copilot/discuss")
 def discuss(body: DiscussRequest, user: dict = Depends(get_current_user)) -> dict:
-    """One answer in a conversation about one reviewed call, grounded in its transcript
-    and report, with every quote checked against the transcript (app.agent.call_discussion)."""
+    """One reply from the AI Coach in a conversation about one reviewed call: the kind of
+    reply the person needs, from the call's own transcript and review, with every quote
+    checked against the transcript (app.agent.call_discussion)."""
     try:
         return discuss_call(
             body.question,
             [line.model_dump() for line in body.lines],
-            body.report,
+            body.brief,
             body.meta,
-            body.previous,
             [t.model_dump() for t in body.history],
+            state=body.state,
+            longitudinal=body.longitudinal,
+            mode=body.mode,
+            language=body.language,
+            by_voice=body.byVoice,
+            asker=body.asker,
+            report=body.report or None,
             organization_id=user.get("organizationId"),
             user_id=user["sub"],
             request_id=body.request_id,

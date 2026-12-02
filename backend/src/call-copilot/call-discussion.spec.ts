@@ -4,12 +4,14 @@ import { Test } from '@nestjs/testing';
 import { Connection, Types } from 'mongoose';
 import { of, throwError } from 'rxjs';
 import { JwtPayload } from '../auth/jwt-payload.interface';
-import { CALL_DISCUSSIONS, CallDiscussionService, discussionReport, starterQuestions } from './call-discussion.service';
+import { CALL_DISCUSSIONS, CallDiscussionService, starterQuestions } from './call-discussion.service';
 
-// "Ask Haive about this call": what is sent with each question (the call's own
-// transcript lines, the saved report, earlier scores, the conversation so far),
-// one thread per person per call, and billing that is settled only for an
-// answer (released when python-agent fails). python-agent is stood in.
+// The AI Coach as a conversation about one call: what is sent with each
+// question (the call's transcript lines, the ranked coaching brief, earlier
+// calls BEFORE this one, what the conversation already covered), the opening
+// coaching given once (asking again costs nothing), one thread per person per
+// call, and billing settled only for an answer (released when python-agent
+// fails). python-agent is stood in.
 
 const V2 = {
   version: 2,
@@ -28,23 +30,20 @@ const V2 = {
   conclusion: { verdict: 'Lost the price conversation.', strengths: [{ text: 'Friendly opening' }], weaknesses: [], nextActions: [] },
 };
 
-describe('discussionReport and starterQuestions', () => {
-  it('sends the report’s marks, reasons and findings, with the score out of 10', () => {
-    const r = discussionReport({ overallScore: 4.2, evaluation: V2 }) as Record<string, any>;
-    expect(r.scoreOutOf10).toBe(4.2);
-    expect(r.categories[0]).toMatchObject({ category: 'Objection Handling', markOutOf10: 3, reason: 'Price objection left unanswered.' });
-    expect(r.objections[0]).toMatchObject({ objection: 'Too expensive', handling: 'not_handled' });
-    expect(r.verdict).toBe('Lost the price conversation.');
+describe('starterQuestions', () => {
+  it('offers the salesperson coaching questions about what the review found, not their score', () => {
+    expect(starterQuestions({ overallScore: 4.2, evaluation: V2 }, 'Priya', true)).toEqual([
+      'How should I have handled “Too expensive”?',
+      'What did I do well?',
+      'Practise it with me — you be the customer.',
+      'Give me the complete review.',
+      'Draft a follow-up email to the customer.',
+    ]);
   });
 
-  it('falls back to the older AI Coach fields for a call reviewed before Call Intelligence', () => {
-    const r = discussionReport({ overallScore: 6.5, categoryScores: [{ category: 'Rapport', score: 7, rationale: 'Warm' }], whatToImprove: ['Ask for the order'] }) as Record<string, any>;
-    expect(r).toMatchObject({ scoreOutOf10: 6.5, whatToImprove: ['Ask for the order'] });
-    expect(r.categories[0]).toEqual({ category: 'Rapport', markOutOf10: 7, reason: 'Warm' });
-  });
-
-  it('offers questions from what the report found', () => {
-    expect(starterQuestions({ overallScore: 4.2, evaluation: V2 }, 'Priya').slice(0, 2)).toEqual([
+  it('offers a manager questions about the salesperson, by name', () => {
+    expect(starterQuestions({ overallScore: 4.2, evaluation: V2 }, 'Priya', false).slice(0, 3)).toEqual([
+      'What should Priya work on first?',
       'Why did Priya get 4.2/10?',
       'How should the objection have been handled? Give me the exact words.',
     ]);
@@ -92,7 +91,12 @@ describe('CallDiscussionService (real Mongo)', () => {
       { describeOwner: async () => ({ ownerName: 'Priya', businessName: 'Spec' }) } as never,
     );
     await service.onModuleInit();
-    await connection.collection('call_sessions').insertOne({ organizationId: org, userId: owner, overallScore: 6.5, headline: 'Earlier call', createdAt: new Date('2026-11-20T10:00:00Z') });
+    await connection.collection('call_sessions').insertMany([
+      // call_sessions has a unique creditRequestId index: each test call needs its own.
+      { organizationId: org, userId: owner, overallScore: 6.5, headline: 'Earlier call', createdAt: new Date('2026-11-20T10:00:00Z'), creditRequestId: `spec-${org}-1` },
+      // Made after this call: not "previous performance" for it.
+      { organizationId: org, userId: owner, overallScore: 9.1, headline: 'Later call', createdAt: new Date('2026-11-29T10:00:00Z'), creditRequestId: `spec-${org}-2` },
+    ]);
   });
   beforeEach(async () => {
     jest.clearAllMocks();
@@ -104,11 +108,11 @@ describe('CallDiscussionService (real Mongo)', () => {
     await connection.close();
   });
 
-  it('sends the numbered transcript, the report, earlier scores and the conversation, and keeps the thread', async () => {
-    post.mockReturnValue(of({ data: reply }));
+  it('sends the transcript, the coaching brief, earlier calls, what is covered and the conversation, and keeps the thread', async () => {
+    post.mockReturnValue(of({ data: { ...reply, intent: 'explain', insightIds: ['o1'], skills: ['objection_handling'], mentionsScore: true, spoken: 'The price objection cost the deal.' } }));
     await service.ask(as(manager), session as never, 'What went wrong?');
-    post.mockReturnValue(of({ data: { ...reply, answer: 'Acknowledge the price, then explain the bulk value.' } }));
-    const thread = await service.ask(as(manager), session as never, 'How could she have handled it better?');
+    post.mockReturnValue(of({ data: { ...reply, answer: 'Acknowledge the price, then explain the bulk value.', intent: 'improve' } }));
+    const thread = await service.ask(as(manager), session as never, 'How could she have handled it better?', { byVoice: true });
 
     const body = post.mock.calls[1][1];
     expect(post.mock.calls[1][0]).toBe('http://python/call-copilot/discuss');
@@ -116,17 +120,74 @@ describe('CallDiscussionService (real Mongo)', () => {
       { id: 'L1', at: 6, speaker: '1', text: 'We need 200 polo shirts for the 14th.' },
       { id: 'L2', at: 22, speaker: '1', text: "That's too expensive." },
     ]);
-    expect(body.report.scoreOutOf10).toBe(4.2);
-    expect(body.previous).toEqual([{ date: '2026-11-20', score: 6.5, headline: 'Earlier call' }]);
+    // The ranked brief, not the raw report.
+    expect(body.report).toBeUndefined();
+    expect(body.brief).toMatchObject({ scoreOutOf10: 4.2, assessable: true });
+    expect(body.brief.insights[0]).toMatchObject({ id: 'o1', skill: 'objection_handling' });
+    // Only calls made before this one — and one is too few to compare with.
+    expect(body.longitudinal).toMatchObject({ reliable: false, earlierCalls: 1, earlierScores: [{ date: '2026-11-20', score: 6.5 }] });
+    expect(body.state).toMatchObject({ covered: ['o1'], scoreSaid: true, roleplayActive: false, hasOpening: false });
     expect(body.history).toEqual([
       { role: 'user', text: 'What went wrong?' },
-      { role: 'assistant', text: 'The price objection at 00:22 was not handled.' },
+      { role: 'assistant', text: 'The price objection at 00:22 was not handled.', intent: 'explain' },
     ]);
+    expect(body.byVoice).toBe(true);
+    expect(body.asker).toEqual({ isSalesperson: false });
     expect(body.meta).toMatchObject({ category: 'upload', employeeName: 'Priya', speakersSeparated: false });
     expect(thread.messages.map((m) => m.role)).toEqual(['user', 'assistant', 'user', 'assistant']);
+    expect(thread.messages[1]).toMatchObject({ spoken: 'The price objection cost the deal.', intent: 'explain', insightIds: ['o1'], skills: ['objection_handling'] });
+    expect(thread.messages[2]).toMatchObject({ byVoice: true });
     expect(thread.messages[1].citations?.[0]).toMatchObject({ lineId: 'L2', at: 22 });
     expect(reservations.reserve).toHaveBeenCalledWith('tenant', manager, expect.any(String), 'call-discussion');
     expect(reservations.settle).toHaveBeenCalledTimes(2);
+  });
+
+  it('gives the opening coaching once: asking again replays it without another AI call', async () => {
+    post.mockReturnValue(of({ data: { ...reply, answer: 'You opened warmly. Next time, handle the price objection before moving on.', intent: 'opening', insightIds: ['s1', 'o1'] } }));
+    const first = await service.opening(as(owner), session as never, 'ta');
+    expect(post.mock.calls[0][1]).toMatchObject({ mode: 'opening', language: 'ta', question: '', asker: { isSalesperson: true } });
+    expect(first.messages).toHaveLength(1);
+    expect(first.messages[0]).toMatchObject({ role: 'assistant', intent: 'opening' });
+    expect(first.state).toEqual({ roleplayActive: false, hasOpening: true });
+
+    const again = await service.opening(as(owner), session as never, 'ta');
+    expect(post).toHaveBeenCalledTimes(1);
+    expect(reservations.reserve).toHaveBeenCalledTimes(1);
+    expect(again.messages).toHaveLength(1);
+    expect(again.messages[0]).toMatchObject({ language: 'ta', format: 2 });
+  });
+
+  it('another language gets its own opening, written in that language; an older-format opening is written afresh', async () => {
+    post.mockReturnValue(of({ data: { ...reply, answer: 'What you missed: …', intent: 'opening' } }));
+    await service.opening(as(owner), session as never, 'en');
+    const hindi = await service.opening(as(owner), session as never, 'hi');
+    expect(post).toHaveBeenCalledTimes(2);
+    expect(post.mock.calls[1][1]).toMatchObject({ mode: 'opening', language: 'hi' });
+    expect(hindi.messages.map((m) => m.language)).toEqual(['en', 'hi']);
+    // English again: replayed, no third call.
+    await service.opening(as(owner), session as never, 'en');
+    expect(post).toHaveBeenCalledTimes(2);
+    // An opening saved before the three-part format (no format) is not replayed.
+    await connection.collection(CALL_DISCUSSIONS).updateOne({ sessionId: sessionId.toString(), userId: owner }, { $unset: { 'messages.$[].format': '' } });
+    await service.opening(as(owner), session as never, 'en');
+    expect(post).toHaveBeenCalledTimes(3);
+  });
+
+  it('a question is answered in the language picked for the AI Coach', async () => {
+    post.mockReturnValue(of({ data: reply }));
+    await service.ask(as(owner), session as never, 'What went wrong?', { language: 'ta' });
+    expect(post.mock.calls[0][1]).toMatchObject({ question: 'What went wrong?', language: 'ta' });
+  });
+
+  it('knows when a role-play is going on and sends it with the next line', async () => {
+    post.mockReturnValue(of({ data: { ...reply, answer: 'Honestly, 650 each is a lot.', intent: 'roleplay', roleplay: 'start', awaitsReply: true } }));
+    const thread = await service.ask(as(owner), session as never, 'Let’s role-play the price objection');
+    expect(thread.state.roleplayActive).toBe(true);
+    expect(thread.messages[1]).toMatchObject({ roleplay: 'start', awaitsReply: true });
+    post.mockReturnValue(of({ data: { ...reply, answer: 'I understand.', intent: 'roleplay', roleplay: 'continue' } }));
+    await service.ask(as(owner), session as never, 'We can do a bulk rate for 200.');
+    expect(post.mock.calls[1][1].state.roleplayActive).toBe(true);
+    expect(post.mock.calls[1][1].history[1]).toMatchObject({ roleplay: 'start' });
   });
 
   it('keeps each person’s conversation about the same call apart', async () => {

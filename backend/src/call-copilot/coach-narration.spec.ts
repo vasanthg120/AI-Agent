@@ -3,14 +3,14 @@ import { BadGatewayException, BadRequestException, GatewayTimeoutException, NotF
 import { plainToInstance } from 'class-transformer';
 import { validate } from 'class-validator';
 import { of, throwError } from 'rxjs';
-import { MAX_SPOKEN_PART, buildCoachNarration, narrationKey, narrationParts, splitForSpeech, spokenTime } from './coach-narration';
+import { MAX_SPOKEN_PART, briefly, buildCoachNarration, narrationKey, narrationParts, splitForSpeech, spokenTime } from './coach-narration';
 import { CallCopilotController } from './call-copilot.controller';
 import { CallCopilotService } from './call-copilot.service';
 import { VoiceScriptDto } from './dto/voice-script.dto';
 import { VOICE_LANGUAGE_CODES } from '../voice/dto/voice-languages';
 
-// The AI Coach's spoken narration: the whole report read out, built from the
-// report saved on the call (never a fixed script), in every language the panel
+// The AI Coach's spoken summary: short and sweet (the score once, what you missed,
+// what to change, what to do next), built from the report saved on the call (never a fixed script), in every language the panel
 // offers, cached per language and report version. No database, python-agent or
 // voice provider: those are stood in for.
 
@@ -131,52 +131,48 @@ const report = (evaluation: Record<string, unknown>, extra: Record<string, unkno
 
 const all = (sections: { text: string }[]) => sections.map((s) => s.text).join(' ');
 
-describe('AI Coach narration: the whole report, from the report itself', () => {
-  it('reads every section in order: overall, well, improve, skills, concerns, coaching, next steps', () => {
+const words = (text: string) => text.split(/\s+/).filter(Boolean).length;
+
+describe('AI Coach narration: what you missed, what to change, what to do next', () => {
+  it('says the score once, then what you missed, what to change and what to do next', () => {
     const sections = buildCoachNarration(report(CALL_A));
-    expect(sections.map((s) => s.id)).toEqual(['overview', 'strengths', 'improvements', 'skills', 'concerns', 'coaching', 'next_steps']);
-    const text = all(sections);
-    // A. overall
-    expect(text).toContain('You scored 3.4 out of 10');
-    expect(text).toContain('Critical band');
-    expect(text).toContain(CALL_A.conclusion.verdict);
-    expect(text).toContain('there was no progress');
-    // B. strengths
-    expect(text).toContain('Opened politely and used the customer’s name');
-    // C. weaknesses, worst first, with impact; the unhandled objection and unanswered question
-    expect(text.indexOf('A critical issue')).toBeLessThan(text.indexOf('A minor issue'));
-    expect(text).toContain('The customer disengaged.');
-    expect(text).toContain('“Your MOQ of 500 is too high”, and it was not handled');
-    expect(text).toContain('“Can you go below 500 pieces?”, and it was not answered');
-    // D. every skill, including one that could not be judged, and why the total was held
-    expect(text).toContain('Objection Handling: 2 out of 10. The MOQ objection of 500 pieces was met with silence.');
-    expect(text).toContain('Call Closure and Next Steps: 1 out of 10.');
-    expect(text).toContain('Product and Service Knowledge: not assessable. The customer never asked about the product.');
-    expect(text).toContain('held at 3.4 because a serious concern caps the total');
-    // E. serious concern with the words and the time, missed opportunity with the better approach
-    expect(text).toContain('The customer had already bought from Acme Prints and the agent kept pitching.');
-    expect(text).toContain('At 1 minute 5 seconds into the call, the customer said: “We already got them from Acme Prints last week”.');
-    expect(text).toContain('An objection was not handled at 52 seconds');
-    expect(text).toContain('Better: Offer a 200-piece trial order at the same unit price.');
-    // F. coaching with words to try
-    expect(text).toContain('Stop and re-qualify when a customer says the need is met.');
-    expect(text).toContain('You could say: “Glad you’re sorted, Ravi. What’s your next event?”');
-    expect(text).not.toContain('?”.');
-    // G. next steps
-    expect(text).toContain('For you, high priority: Email Ravi a 200-piece MOQ option.');
-    expect(text).toContain('That is the complete AI Coach review of this call.');
+    expect(sections.map((s) => s.id)).toEqual(['overview', 'concerns', 'coaching', 'next_steps']);
+    expect(sections.map((s) => s.title)).toEqual(['Your score', 'What you missed', 'What to change', 'What to do next']);
+    expect(sections.map((s) => s.text)).toEqual([
+      'You scored 3.4 out of 10. The agent missed that the need was already met and left the MOQ objection unanswered.',
+      'What you missed: at 52 seconds, the MOQ objection could have been met with a smaller first run.',
+      'What to change: offer a 200-piece trial order at the same unit price.',
+      'What to do next: email Ravi a 200-piece MOQ option.',
+    ]);
   });
 
-  it('two different calls are narrated differently, each from its own report', () => {
+  it('never reads the whole report: no skill-by-skill marks, no lists, no intro or outro, about half a minute', () => {
+    for (const call of [CALL_A, CALL_B]) {
+      const text = all(buildCoachNarration(report(call)));
+      expect(words(text)).toBeLessThanOrEqual(75);
+      expect((text.match(/out of 10/g) ?? []).length).toBe(1);
+      expect(text).not.toMatch(/Objection Handling|skill breakdown|Here is your AI Coach review|That is the complete|First:|Second:/);
+    }
+  });
+
+  it('what you missed: a missed opportunity first, then an objection left unhandled, then a weakness', () => {
+    const noMissed = { ...CALL_A, challenge: { ...CALL_A.challenge, missedOpportunities: [] } };
+    const text = all(buildCoachNarration(report(noMissed)));
+    expect(text).toContain('What you missed: at 52 seconds, when the customer said “Your MOQ of 500 is too high”, it was not handled.');
+    // With no better approach from a missed opportunity, what to change comes from the coaching, with words to say.
+    expect(text).toContain('What to change: stop and re-qualify when a customer says the need is met — try saying “Glad you’re sorted, Ravi. What’s your next event?”');
+  });
+
+  it('two different calls are summed up differently, each from its own report', () => {
     const a = all(buildCoachNarration(report(CALL_A)));
     const b = all(buildCoachNarration(report(CALL_B)));
-    expect(b).toContain('You scored 7.3 out of 10, which puts this call in the Good band.');
-    expect(b).toContain('a next step was agreed');
-    expect(b).toContain('The customer committed at 2 minutes 20 seconds: Will give a final decision tomorrow by 11 am.');
-    expect(b).toContain('Call tomorrow at 11 am for the decision');
+    expect(b).toContain('You scored 7.3 out of 10. A confident call against a price comparison, with a firm decision date.');
+    expect(b).toContain('What you missed: did not confirm the budget.');
+    expect(b).toContain('What to change: confirm the budget before quoting — try saying “What range are you working with?”');
+    expect(b).not.toContain('?”.');
+    expect(b).toContain('What to do next: call tomorrow at 11 am for the decision.');
     expect(b).not.toContain('Acme Prints');
-    expect(b).not.toContain('3.4 out of 10');
-    expect(a).not.toContain('decision tomorrow');
+    expect(a).not.toContain('decision');
     expect(narrationKey(buildCoachNarration(report(CALL_A)))).not.toBe(narrationKey(buildCoachNarration(report(CALL_B))));
   });
 
@@ -191,21 +187,23 @@ describe('AI Coach narration: the whole report, from the report itself', () => {
       report({ version: 2, assessable: false, notAssessableReason: 'Only 12 words were spoken.', score: null, bandLabel: 'Not assessable', categories: [] }),
     );
     expect(sections).toHaveLength(1);
-    expect(sections[0].text).toContain('This call could not be scored. Only 12 words were spoken.');
+    expect(sections[0].text).toBe('This call could not be scored. Only 12 words were spoken.');
   });
 
-  it('an incomplete report (sections missing) is still read without failing', () => {
+  it('an incomplete report says only what it has, without failing', () => {
     const sections = buildCoachNarration(report({ version: 2, assessable: true, score: 55, bandLabel: 'Poor', categories: [category('closure', 'Call Closure & Next Steps', 5, 'Vague close.')] }));
-    const text = all(sections);
-    expect(text).toContain('You scored 5.5 out of 10');
-    expect(text).toContain('nothing in this call stood out enough');
-    expect(text).toContain('Call Closure and Next Steps: 5 out of 10. Vague close.');
-    expect(text).toContain('the report lists no next actions');
-    expect(sections.map((s) => s.id)).not.toContain('concerns');
+    expect(sections.map((s) => s.text)).toEqual(['You scored 5.5 out of 10.']);
   });
 
-  it('an earlier AI Coach report (before Call Intelligence) is read from its own fields', () => {
-    const createdAt = new Date('2026-10-01T10:00:00Z');
+  it('a long verdict is cut to its first sentence and a sensible length', () => {
+    const verdict = `${Array.from({ length: 40 }, (_, i) => `word${i}`).join(' ')}. And a second sentence.`;
+    const text = all(buildCoachNarration(report({ ...CALL_B, conclusion: { ...CALL_B.conclusion, verdict } })));
+    expect(text).not.toContain('second sentence');
+    expect(text).not.toContain('word30');
+    expect(briefly('Scored 7.5 out of 10 overall. Then more.')).toBe('Scored 7.5 out of 10 overall.');
+  });
+
+  it('an earlier AI Coach report (before Call Intelligence) is summed up from its own fields', () => {
     const text = all(
       buildCoachNarration({
         overallScore: 6.5,
@@ -214,15 +212,12 @@ describe('AI Coach narration: the whole report, from the report itself', () => {
         whatToImprove: ['Ask for the order'],
         whatWouldHaveDoneDifferently: ['Proposed a delivery date'],
         nextCallFocus: ['Close with a date'],
-        keyMoments: [{ momentType: 'missed_opportunity', text: 'Price question left hanging', recommendation: 'Answer it', occurredAt: new Date(createdAt.getTime() + 95_000) }],
         coachingSummary: 'Solid but no close.',
-        createdAt,
       }),
     );
-    expect(text).toContain('You scored 6.5 out of 10, which is rated Fair.');
-    expect(text).toContain('Opening and rapport: 7 out of 10. Warm opening.');
-    expect(text).toContain('A missed opportunity at 1 minute 35 seconds: Price question left hanging.');
-    expect(text).toContain('Close with a date.');
+    expect(text).toBe(
+      'You scored 6.5 out of 10. Solid but no close. What you missed: ask for the order. What to change: proposed a delivery date. What to do next: close with a date.',
+    );
   });
 
   it('says times the way a person would', () => {
@@ -320,10 +315,11 @@ describe('CallCopilotService.getCoachNarration', () => {
     const n = await service.getCoachNarration(makeSession() as never, 'en');
     expect(http.post).not.toHaveBeenCalled();
     expect(n.languageCode).toBe('en');
-    expect(n.sections.map((s) => s.id)).toEqual(['overview', 'strengths', 'improvements', 'skills', 'concerns', 'coaching', 'next_steps']);
+    expect(n.sections.map((s) => s.id)).toEqual(['overview', 'concerns', 'coaching', 'next_steps']);
     expect(n.parts.length).toBeGreaterThanOrEqual(n.sections.length);
     expect(n.voiceScript).toContain('3.4 out of 10');
-    expect(n.voiceScript).toContain('Acme Prints');
+    expect(n.voiceScript).toContain('What you missed:');
+    expect(n.voiceScript).toContain('What to do next:');
   });
 
   it('Tamil sends every English section to be rewritten, returns all of them, and caches them for this report', async () => {
@@ -375,7 +371,7 @@ describe('CallCopilotService.getCoachNarration', () => {
     const n = await service.getCoachNarration(makeSession() as never, code);
     expect(http.post.mock.calls[0][1].languageCode).toBe(code);
     expect(n.languageCode).toBe(code);
-    expect(n.sections).toHaveLength(7);
+    expect(n.sections).toHaveLength(4);
     expect(n.sections.every((s) => s.text.startsWith(`[${code}] `))).toBe(true);
   });
 

@@ -15,11 +15,11 @@ function clock(seconds: number): string {
   return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
 }
 
-// AI Coach Voice Feedback: the complete report of THIS call read aloud in the
-// language picked here — overall score, what went well, what to improve, every
-// skill, serious concerns, coaching and next steps. The speaker icon and Speak
-// Now are the same control on the same player (useCoachNarration): there is one
-// narration and one voice, never two.
+// The AI Coach's spoken summary of THIS call in the language picked here — short
+// and sweet: the score once, what worked, the one thing to fix first and what to
+// do instead, the next step (about half a minute; the full report stays on
+// screen). The speaker icon and the button are the same control on the same
+// player (useCoachNarration): one summary, one voice, never two.
 export function CoachVoicePanel({
   sessionId,
   languageCode,
@@ -41,23 +41,23 @@ export function CoachVoicePanel({
     case 'preparing':
       line =
         languageCode === 'en'
-          ? 'Preparing the full report…'
-          : `Preparing the full report in ${language}… the first time in a language can take up to a minute.`;
+          ? 'Preparing the summary…'
+          : `Preparing the summary in ${language}… the first time in a language takes a few seconds.`;
       break;
     case 'playing':
-      line = `Playing: Complete AI Coach Report${where ? ` — ${where}` : ''}${buffering ? ' · getting the next part ready…' : ''}`;
+      line = `Playing the summary${where ? ` — ${where}` : ''}${buffering ? ' · getting the next part ready…' : ''}`;
       break;
     case 'paused':
-      line = `Paused: Complete AI Coach Report${where ? ` — ${where}` : ''}`;
+      line = `Paused${where ? ` — ${where}` : ''}`;
       break;
     case 'completed':
-      line = 'Finished: you have heard the complete AI Coach report.';
+      line = 'Done.';
       break;
     case 'error':
-      line = where ? `Stopped at ${where}.` : 'The report could not be read out.';
+      line = where ? `Stopped at ${where}.` : 'The summary could not be played.';
       break;
     default:
-      line = `Hear the complete report in ${language}: your score, strengths, what to improve, every skill, concerns, coaching and next steps.`;
+      line = `A 30-second summary in ${language}: your score, what worked, the one thing to fix and the next step.`;
   }
 
   const busy = status === 'preparing';
@@ -65,46 +65,40 @@ export function CoachVoicePanel({
   // The speaker icon: the same play / pause as the buttons beside it.
   const speaker =
     status === 'playing'
-      ? { icon: <FiPause />, label: 'Pause the AI Coach report', onClick: narration.pause }
+      ? { icon: <FiPause />, label: 'Pause the AI Coach summary', onClick: narration.pause }
       : status === 'paused'
-        ? { icon: <FiPlay />, label: 'Resume the AI Coach report', onClick: narration.resume }
-        : { icon: <FiVolume2 />, label: `Listen to the full AI Coach report in ${language}`, onClick: narration.start };
+        ? { icon: <FiPlay />, label: 'Resume the AI Coach summary', onClick: narration.resume }
+        : { icon: <FiVolume2 />, label: `Hear the AI Coach summary in ${language}`, onClick: narration.start };
   const showTime = status === 'playing' || status === 'paused' || status === 'completed';
 
   return (
-    <section className={styles.voicePanel} aria-label="AI Coach Voice Feedback">
+    <section className={styles.voicePanel} aria-label="The AI Coach summary, read aloud">
       <div className={styles.voiceHead}>
-        <span className={styles.voiceTitle}>
-          <FiHeadphones aria-hidden /> AI Coach Voice Feedback
-        </span>
-        <label className={styles.voiceLanguage}>
-          <span>Language</span>
-          <select
-            className={styles.languageSelect}
-            value={languageCode}
-            onChange={(e) => onLanguageChange(e.target.value)}
-            aria-label="Language for the spoken AI Coach report"
-          >
-            {VOICE_LANGUAGES.map((l) => (
-              <option key={l.code} value={l.code}>
-                {l.label}
-              </option>
-            ))}
-          </select>
-        </label>
-        <IconButton icon={speaker.icon} label={speaker.label} onClick={speaker.onClick} disabled={busy} size="sm" active={status === 'playing'} />
-      </div>
+          <span className={styles.voiceTitle}>
+            <FiHeadphones aria-hidden /> AI Coach summary
+          </span>
+          <label className={styles.voiceLanguage}>
+            <span>Language</span>
+            <select
+              className={styles.languageSelect}
+              value={languageCode}
+              onChange={(e) => onLanguageChange(e.target.value)}
+              aria-label="Language for the spoken AI Coach summary"
+            >
+              {VOICE_LANGUAGES.map((l) => (
+                <option key={l.code} value={l.code}>
+                  {l.label}
+                </option>
+              ))}
+            </select>
+          </label>
+          <IconButton icon={speaker.icon} label={speaker.label} onClick={speaker.onClick} disabled={busy} size="sm" active={status === 'playing'} />
+        </div>
 
       <div className={styles.voiceButtons}>
         {(status === 'idle' || status === 'error') && (
           <Button type="button" size="sm" leftIcon={<FiPlay />} onClick={narration.start}>
-            {status === 'error' ? (
-              'Try again'
-            ) : (
-              <span>
-                Speak Now<span className={styles.speakLong}> – Listen to Full AI Coach Report</span>
-              </span>
-            )}
+            {status === 'error' ? 'Try again' : 'Hear the summary'}
           </Button>
         )}
         {busy && (
@@ -147,7 +141,7 @@ export function CoachVoicePanel({
           <span
             className={styles.voiceTrack}
             role="progressbar"
-            aria-label="How much of the report has been read"
+            aria-label="How much of the summary has played"
             aria-valuemin={0}
             aria-valuemax={100}
             aria-valuenow={Math.round(progress * 100)}

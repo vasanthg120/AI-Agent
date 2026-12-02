@@ -25,10 +25,11 @@ import {
   type CallScoreCategory,
   type CoachingReport,
 } from '@/services/callCopilotService';
-import { VOICE_LANGUAGES } from '@/services/voiceService';
 import { EASE_OUT, FADE_UP, ROW_IN, SPRING_SOFT, staggerChildren } from '../motion';
 import { ScoreRing, scoreBand, scoreTone } from './ScoreRing';
 import { CoachVoicePanel } from './CoachVoicePanel';
+import { CoachKickoff } from './CoachKickoff';
+import { readCoachLanguage, storeCoachLanguage } from '../coachVoice';
 import { CallIntelligenceReport } from './CallIntelligenceReport';
 import styles from './AiCoachPanel.module.css';
 
@@ -65,21 +66,6 @@ const BAND_TEXT: Record<'success' | 'warning' | 'danger', string> = {
   danger: 'Plenty to build on. The notes below show exactly where to start.',
 };
 
-const COACH_LANGUAGE_STORAGE_KEY = 'haive-ai-coach-voice-language';
-
-// The coach's spoken language is its own remembered choice (not the language
-// the call itself was transcribed in) — a sales rep may run a Tamil call but
-// want the feedback in English, or the reverse. Defaults to English.
-function readStoredCoachLanguage(): string {
-  try {
-    const stored = localStorage.getItem(COACH_LANGUAGE_STORAGE_KEY);
-    if (stored && VOICE_LANGUAGES.some((l) => l.code === stored)) return stored;
-  } catch {
-    // localStorage can throw in a locked-down browser context — fall back silently.
-  }
-  return 'en';
-}
-
 function formatElapsed(occurredAt: string | undefined, createdAt: string | undefined): string | null {
   if (!occurredAt || !createdAt) return null;
   const seconds = Math.max(0, Math.round((new Date(occurredAt).getTime() - new Date(createdAt).getTime()) / 1000));
@@ -104,20 +90,18 @@ export interface AiCoachPanelProps {
   ownerName?: string;
   // Play the call's recording from a moment the report points to (its quote times become buttons).
   onSeek?: (seconds: number) => void;
+  // Opens the conversation with the coach (Ask Haive). Given when the call has a transcript to talk about.
+  onOpenConversation?: () => void;
 }
 
-export function AiCoachPanel({ sessionId, createdAt, pending, coaching, onGenerated, readOnly, ownerName, onSeek }: AiCoachPanelProps) {
+export function AiCoachPanel({ sessionId, createdAt, pending, coaching, onGenerated, readOnly, ownerName, onSeek, onOpenConversation }: AiCoachPanelProps) {
   const [generating, setGenerating] = useState(false);
-  const [voiceLanguage, setVoiceLanguage] = useState(readStoredCoachLanguage);
+  const [voiceLanguage, setVoiceLanguage] = useState(readCoachLanguage);
   const [openCategory, setOpenCategory] = useState<CallScoreCategory | null>(null);
 
   const changeVoiceLanguage = (code: string) => {
     setVoiceLanguage(code);
-    try {
-      localStorage.setItem(COACH_LANGUAGE_STORAGE_KEY, code);
-    } catch {
-      // Non-fatal — the selection still works for this session.
-    }
+    storeCoachLanguage(code);
   };
   const hasCoaching = coaching?.overallScore !== undefined;
 
@@ -186,9 +170,23 @@ export function AiCoachPanel({ sessionId, createdAt, pending, coaching, onGenera
   const notScored = report.categoryScores.length > 0 && report.categoryScores.every((c) => c.score === 0);
   const tone = scoreTone(overall);
 
-  // The whole report read aloud, in the picked language, for the person whose call it is.
+  // For the person whose call it is: the coach's opening ("Coach me" — the one thing that matters,
+  // never the report read out). A call with nothing to talk about (no transcript) gets the
+  // 30-second spoken summary instead.
   const voiceRow =
-    sessionId && !readOnly ? <CoachVoicePanel sessionId={sessionId} languageCode={voiceLanguage} onLanguageChange={changeVoiceLanguage} /> : null;
+    sessionId && !readOnly ? (
+      onOpenConversation ? (
+        <CoachKickoff
+          sessionId={sessionId}
+          languageCode={voiceLanguage}
+          onLanguageChange={changeVoiceLanguage}
+          onOpenConversation={onOpenConversation}
+          onSeek={onSeek}
+        />
+      ) : (
+        <CoachVoicePanel sessionId={sessionId} languageCode={voiceLanguage} onLanguageChange={changeVoiceLanguage} />
+      )
+    ) : null;
 
   // Call Intelligence: the full, evidence-checked report (every call reviewed from 2026-11).
   if (report.evaluation && report.evaluation.version >= 2) {
