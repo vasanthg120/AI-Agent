@@ -12,7 +12,6 @@ import {
   FiInbox,
   FiMessageSquare,
   FiMic,
-  FiList,
   FiPieChart,
   FiShield,
   FiSun,
@@ -191,21 +190,9 @@ export const NAV_GROUPS: NavGroup[] = [
         hint: "Today's tasks, generated before opening",
       },
       { id: 'eod', label: 'EOD Report', path: ROUTES.eod, icon: FiSun, hint: 'End-of-day summary of how the day went' },
-      {
-        id: 'my-work',
-        label: 'My Work',
-        path: ROUTES.myWork,
-        icon: FiList,
-        hint: 'Everything assigned to you across your connected platforms, collected automatically',
-      },
-      {
-        id: 'team-work',
-        label: 'Team Work',
-        path: ROUTES.teamWork,
-        icon: FiUsers,
-        hint: "Your team's task status and daily EOD reports",
-        hideForRoles: ['agent_user', 'user', 'consultant'],
-      },
+      // My Work (/my-work) and Team Work (/team-work) are intentionally not
+      // in the sidebar. Their routes, pages and APIs are kept, so a direct
+      // URL still opens them under the same route guards as before.
       {
         id: 'billing',
         label: 'Billing',

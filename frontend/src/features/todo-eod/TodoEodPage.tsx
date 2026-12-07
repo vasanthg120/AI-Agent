@@ -11,12 +11,16 @@ import {
   EmptyState,
   PageHeader,
   SectionCard,
+  Skeleton,
   Switch,
   Tabs,
 } from '@/components/ui';
 import { extractErrorMessage } from '@/utils/errors';
-import { dayjs, todayUtc } from '@/utils/date';
+import { dayjs } from '@/utils/date';
+import { hasRole } from '@/utils/roles';
+import { useAuthStore } from '@/stores/authStore';
 import { todoEodService } from '@/services/todoEodService';
+import { invalidateTaskViews, useStoreToday } from './utils/useStoreToday';
 import { GivenToYou } from '@/features/team-activity/GivenToYou';
 import { Board } from './components/Board';
 import { DateStepper } from './components/DateStepper';
@@ -27,21 +31,35 @@ import { PRIORITY_VARIANT } from './components/TaskCard';
 import type { TaskSource } from './utils/taskSource';
 import styles from './TodoEodPage.module.css';
 
-// Same queryKey shape as Board.tsx's own ['tasks', params] — React Query
-// dedupes identical keys, so this is a second subscriber to the exact same
-// cached fetch, never a duplicate request. Only used to decide whether
-// today's board is empty because nothing has been generated yet (in which
-// case Board's own per-column empty state doesn't explain why, or offer
-// anything to do about it) vs. genuinely no tasks — a past date is never
-// treated this way, since "Generate Now" can't retroactively backfill it.
+// Whether today's board is empty because the morning to-do hasn't been
+// generated yet (Board's own per-column empty state doesn't explain why, or
+// offer anything to do about it) vs. genuinely no tasks for this person — a
+// past date is never treated this way, since "Generate Now" can't
+// retroactively backfill it. Decided from whether the day's morning report
+// exists, not from the board being empty: with "My tasks only" a generated
+// day can show no tasks for one person, and offering to generate it again
+// there was wrong. The tasks query shares Board.tsx's own ['tasks', params]
+// key, so it is the same cached fetch, never a second request. A failed
+// request is never read as "not generated".
 function useTodayBoardIsEmpty(params: { dateFrom: string; dateTo: string; mine?: boolean }, enabled: boolean) {
-  const { data, isLoading } = useQuery({
+  const month = params.dateFrom.slice(0, 7);
+  const tasks = useQuery({
     queryKey: ['tasks', params],
     queryFn: () => todoEodService.getTasks(params),
     enabled,
   });
-  return enabled && !isLoading && (data?.length ?? 0) === 0;
+  const morning = useQuery({
+    queryKey: ['tasks-calendar', month, 'morning'],
+    queryFn: () => todoEodService.getCalendar(month, 'morning'),
+    enabled,
+  });
+  if (!enabled || !tasks.isSuccess || !morning.isSuccess) return false;
+  const morningGenerated = morning.data.days.some((d) => d.date === params.dateFrom && d.reportCount > 0);
+  return !morningGenerated && tasks.data.length === 0;
 }
+
+// The roles the server lets see the whole shared board (mine=false).
+const MANAGING_ROLES = ['owner', 'admin', 'manager'];
 
 const VIEW_TABS = [
   { id: 'board', label: 'Board', icon: <FiColumns /> },
@@ -61,43 +79,50 @@ const SOURCE_TABS: { id: TaskSource | 'all'; label: string }[] = [
 export function TodoEodPage() {
   const [view, setView] = useState<'board' | 'calendar'>('board');
   const [sourceFilter, setSourceFilter] = useState<TaskSource | 'all'>('all');
-  // Default ON — the personal view (assigned to me + still-unassigned) is
-  // now the normal page behavior, matching the server-side default in
-  // TasksService.list()/calendarSummary() (both already default to "mine"
-  // even if this param is omitted entirely — this toggle is the explicit
-  // opt-out to the full shared board, not the thing granting the filtering).
-  const [mineOnly, setMineOnly] = useState(true);
-  const [month, setMonth] = useState(todayUtc().slice(0, 7));
+  const user = useAuthStore((state) => state.user);
+  // Only owners/admins/managers may see the whole shared board (the server
+  // enforces the same rule); everyone else always sees their own tasks plus
+  // the still-unassigned ones, so the toggle is only offered to them.
+  const canSeeWholeBoard = MANAGING_ROLES.some((role) => hasRole(user, role));
+  // Default ON — the personal view (assigned to me + still-unassigned).
+  // Sent explicitly either way: the server treats a missing value as "mine",
+  // so switching this off used to change nothing.
+  const [mineOnlyChoice, setMineOnly] = useState(true);
+  const mineOnly = mineOnlyChoice || !canSeeWholeBoard;
+  // The store's own date (reports are dated in the store's time zone). The
+  // board/month start there until the user picks another day or month.
+  const { today, ready } = useStoreToday();
+  const [pickedMonth, setMonth] = useState<string | null>(null);
+  const month = pickedMonth ?? today.slice(0, 7);
   const [selectedDate, setSelectedDate] = useState<string | null>(null);
   // The board is scoped to a single day (tasks are grouped per DailyReport,
   // which is per-day) — default to today, but let the user step back to
   // whichever day actually has a generated report, since "today" may not
-  // have one yet (morning/EOD generation runs on a schedule). Uses UTC
-  // "today" (todayUtc()), matching how the backend buckets reports — the
-  // browser's local date can be a full day behind UTC for hours at a time,
-  // which made the board default to a date with no data.
-  const [boardDate, setBoardDate] = useState(todayUtc());
+  // have one yet (morning/EOD generation runs on a schedule).
+  const [pickedBoardDate, setBoardDate] = useState<string | null>(null);
+  const boardDate = pickedBoardDate ?? today;
   const queryClient = useQueryClient();
-  const boardParams = { dateFrom: boardDate, dateTo: boardDate, mine: mineOnly || undefined };
-  const isToday = boardDate === todayUtc();
-  const todayBoardIsEmpty = useTodayBoardIsEmpty(boardParams, isToday);
+  const boardParams = { dateFrom: boardDate, dateTo: boardDate, mine: mineOnly };
+  const isToday = boardDate === today;
+  const todayBoardIsEmpty = useTodayBoardIsEmpty(boardParams, ready && isToday);
 
   const { data: calendarData } = useQuery({
-    queryKey: ['tasks-calendar', month],
-    queryFn: () => todoEodService.getCalendar(month),
-    enabled: view === 'calendar',
+    queryKey: ['tasks-calendar', month, mineOnly],
+    queryFn: () => todoEodService.getCalendar(month, undefined, mineOnly),
+    enabled: ready && view === 'calendar',
   });
 
+  const dateParams = { dateFrom: selectedDate ?? undefined, dateTo: selectedDate ?? undefined, mine: mineOnly };
   const { data: dateTasks } = useQuery({
-    queryKey: ['tasks', { dateFrom: selectedDate ?? undefined, dateTo: selectedDate ?? undefined }],
-    queryFn: () => todoEodService.getTasks({ dateFrom: selectedDate ?? undefined, dateTo: selectedDate ?? undefined }),
+    queryKey: ['tasks', dateParams],
+    queryFn: () => todoEodService.getTasks(dateParams),
     enabled: view === 'calendar' && !!selectedDate,
   });
 
   const handleDownload = async (format: 'pdf' | 'csv') => {
     try {
       const date = view === 'calendar' ? selectedDate : boardDate;
-      const params = date ? { dateFrom: date, dateTo: date } : {};
+      const params = date ? { dateFrom: date, dateTo: date, mine: mineOnly } : { mine: mineOnly };
       await todoEodService.downloadExport(format, params);
     } catch (err) {
       toast.error(extractErrorMessage(err));
@@ -148,17 +173,19 @@ export function TodoEodPage() {
                   activeId={sourceFilter}
                   onChange={(id) => setSourceFilter(id as TaskSource | 'all')}
                 />
-                <Switch label="My tasks only" checked={mineOnly} onChange={setMineOnly} />
+                {canSeeWholeBoard && <Switch label="My tasks only" checked={mineOnly} onChange={setMineOnly} />}
               </div>
             </div>
-            {!todayBoardIsEmpty && <DayProgress params={boardParams} />}
-            {todayBoardIsEmpty ? (
+            {ready && !todayBoardIsEmpty && <DayProgress params={boardParams} />}
+            {!ready ? (
+              <Skeleton height={300} />
+            ) : todayBoardIsEmpty ? (
               <Card>
                 <GenerateReportEmptyState
                   reportType="morning"
                   title="Today's to-do list hasn't been generated yet"
                   description="It runs automatically near opening time. An admin can generate it now instead of waiting."
-                  onGenerated={() => void queryClient.invalidateQueries({ queryKey: ['tasks', boardParams] })}
+                  onGenerated={() => invalidateTaskViews(queryClient)}
                 />
               </Card>
             ) : (

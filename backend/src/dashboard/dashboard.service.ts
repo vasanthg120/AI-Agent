@@ -13,6 +13,7 @@ import { Deal, DealDocument } from '../crm/schemas/deal.schema';
 import { Quote, QuoteDocument } from '../crm/schemas/quote.schema';
 import { EmailIntelligenceItem, EmailIntelligenceItemDocument } from '../email-intelligence/schemas/email-intelligence-item.schema';
 import { resolveAllowedAgentIds } from './agent-scope.util';
+import { carriedStatus, compareReports } from './task-day.util';
 import { DailyReport, DailyReportDocument } from './schemas/daily-report.schema';
 
 interface GenerateReportTask {
@@ -118,7 +119,25 @@ export class DashboardService {
       throw err;
     }
 
-    const tasks = await Promise.all(data.tasks.map((task) => this.attributeTask(task, input.organizationId)));
+    const attributed = await Promise.all(data.tasks.map((task) => this.attributeTask(task, input.organizationId)));
+
+    const reportKey = {
+      organizationId: input.organizationId,
+      storeId: input.storeId,
+      agentId: input.agentId,
+      reportType: input.reportType,
+      date: input.date,
+    };
+    // Regenerating a day's report (an admin's "Generate Now", a catch-up run)
+    // replaces its whole task list. A task that comes back with the same title
+    // keeps the status people already gave it, so completed work is never
+    // reset to "To Do" by a re-run.
+    const previous = await this.reportModel.findOne(reportKey).select('tasks.title tasks.status').lean().exec();
+    const statusOf = carriedStatus(previous?.tasks);
+    const tasks = attributed.map((task) => {
+      const status = statusOf(task.title);
+      return status ? { ...task, status } : task;
+    });
 
     // Zero-LLM-cost — reuses the crew's own reply text rather than making a
     // second, independent (and previously wasted) live-agent call just to
@@ -134,13 +153,7 @@ export class DashboardService {
 
     const report = await this.reportModel
       .findOneAndUpdate(
-        {
-          organizationId: input.organizationId,
-          storeId: input.storeId,
-          agentId: input.agentId,
-          reportType: input.reportType,
-          date: input.date,
-        },
+        reportKey,
         {
           tasks,
           summary: data.summary,
@@ -196,6 +209,14 @@ export class DashboardService {
    * for — keyed on the report's own _id (already unique), so calling this
    * twice for the same report just overwrites the same status/timestamp
    * rather than creating any duplicate anything. */
+  /** Every report (morning and EOD) a store has for one day, morning first —
+   * what store-settings.service.ts's sendEodEmail reads so the EOD email
+   * reflects the statuses people set on the day's To-Do board. */
+  async findDayReports(organizationId: string, storeId: string, date: string) {
+    const reports = await this.reportModel.find({ organizationId, storeId, date }).lean().exec();
+    return reports.sort(compareReports);
+  }
+
   async markReportEmailStatus(reportId: string, status: 'sent' | 'failed', error?: string): Promise<void> {
     await this.reportModel
       .findByIdAndUpdate(reportId, { $set: { emailStatus: status, emailSentAt: status === 'sent' ? new Date() : undefined, emailError: error } })

@@ -31,9 +31,10 @@ export interface ListTasksParams {
   status?: TaskStatus;
   dateFrom?: string;
   dateTo?: string;
-  // Additive — omitted (the default) returns the same shared board as
-  // always. true narrows to tasks assigned to the caller plus any
-  // still-unassigned/shared task.
+  // Omitted or true: tasks assigned to the caller plus any still-unassigned
+  // one (the server's default). false: the whole shared board, honored only
+  // for owners/admins/managers — send it explicitly, since leaving it out
+  // means true.
   mine?: boolean;
 }
 
@@ -54,6 +55,13 @@ export interface EodSummary {
 }
 
 export const todoEodService = {
+  // The store's own "today" — reports are dated in the store's time zone, so
+  // the pages start from this rather than the browser's or UTC's date.
+  async getToday(): Promise<{ date: string; timezone: string }> {
+    const { data } = await axiosClient.get<{ date: string; timezone: string }>('/tasks/today');
+    return data;
+  },
+
   async getTasks(params: ListTasksParams = {}): Promise<TodoTask[]> {
     const { data } = await axiosClient.get<{ tasks: TodoTask[] }>('/tasks', { params });
     return data.tasks;
@@ -63,9 +71,10 @@ export const todoEodService = {
   // both morning+eod reports exactly as before; the EOD page's calendar
   // passes 'eod' so a day with only a morning report doesn't show as having
   // an EOD one.
-  async getCalendar(month: string, reportType?: 'morning' | 'eod'): Promise<{ month: string; days: CalendarDaySummary[] }> {
+  // mine: as on getTasks — omitted means the caller's own view.
+  async getCalendar(month: string, reportType?: 'morning' | 'eod', mine?: boolean): Promise<{ month: string; days: CalendarDaySummary[] }> {
     const { data } = await axiosClient.get<{ month: string; days: CalendarDaySummary[] }>('/tasks/calendar', {
-      params: { month, reportType },
+      params: { month, reportType, mine },
     });
     return data;
   },

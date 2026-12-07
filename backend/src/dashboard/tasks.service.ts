@@ -22,6 +22,7 @@ import { RELEVANT_EMAIL_INTENTS } from '../email-intelligence/email-intelligence
 import { needsResponseMatch } from '../email-intelligence/email-response-state';
 import { resolveAllowedAgentIds } from './agent-scope.util';
 import { isTaskVisibleToUser } from './task-visibility.util';
+import { canManageAllTasks, compareReports, dayRangeIn, dedupeDayTasks, storeTimeZoneFor, todayIn } from './task-day.util';
 import { DailyReport, DailyReportDocument } from './schemas/daily-report.schema';
 import { ListTasksQueryDto } from './dto/list-tasks-query.dto';
 
@@ -42,21 +43,11 @@ export interface TaskOut {
   assignedUserId?: string;
 }
 
-function todayStamp(): string {
-  return new Date().toISOString().slice(0, 10);
-}
-
-// Half-open [start, end) UTC range for a given "YYYY-MM-DD" date — matches
-// todayStamp()'s own UTC convention (and DailyReport.date's UTC-bucketed
-// "YYYY-MM-DD"), so a createdAt/updatedAt/receivedAt timestamp check here
-// never disagrees with which calendar day a DailyReport itself considers
-// that date to be. Works for any date, not just today — getEodSummary
-// reuses this for the EOD calendar view's historical dates too.
-function dayRange(date: string): { start: Date; end: Date } {
-  const start = new Date(`${date}T00:00:00.000Z`);
-  const end = new Date(start.getTime() + 24 * 60 * 60 * 1000);
-  return { start, end };
-}
+// "Today" and a day's [start, end) bounds come from task-day.util.ts, in the
+// caller's store's own time zone — the zone StoreSettingsService stamps
+// DailyReport.date in — so a createdAt/updatedAt/receivedAt check here never
+// disagrees with which calendar day a DailyReport itself belongs to (it used
+// to be UTC, which was a different day for most stores for part of each day).
 
 export interface EodSummary {
   date: string;
@@ -90,36 +81,53 @@ export class TasksService {
     private timelineService: TimelineService,
   ) {}
 
+  /** The caller's store's own "today" — the day DailyReports are stamped with
+   * (see task-day.util.ts's storeTimeZoneFor). The pages start from this
+   * rather than the browser's or the server's UTC date. */
+  async today(caller: JwtPayload): Promise<{ date: string; timezone: string }> {
+    const timezone = await this.timeZoneOf(caller);
+    return { date: todayIn(timezone), timezone };
+  }
+
+  private timeZoneOf(caller: JwtPayload): Promise<string> {
+    return storeTimeZoneFor(this.reportModel.db, caller.organizationId, caller.storeId);
+  }
+
   async list(query: ListTasksQueryDto, caller: JwtPayload): Promise<{ tasks: TaskOut[] }> {
-    const allowedAgentIds = await resolveAllowedAgentIds(this.chatService, caller);
-    const from = query.dateFrom ?? todayStamp();
-    const to = query.dateTo ?? query.dateFrom ?? todayStamp();
+    const [allowedAgentIds, timezone] = await Promise.all([resolveAllowedAgentIds(this.chatService, caller), this.timeZoneOf(caller)]);
+    return { tasks: await this.listTasks(query, caller, allowedAgentIds, timezone) };
+  }
+
+  private async listTasks(query: ListTasksQueryDto, caller: JwtPayload, allowedAgentIds: string[], timezone: string): Promise<TaskOut[]> {
+    const today = todayIn(timezone);
+    const from = query.dateFrom ?? today;
+    const to = query.dateTo ?? query.dateFrom ?? today;
 
     const reports = await this.reportModel
       .find({ organizationId: caller.organizationId, agentId: { $in: allowedAgentIds }, date: { $gte: from, $lte: to } })
       .lean()
       .exec();
+    reports.sort(compareReports);
 
-    // Default (mine omitted) is now the personal view — assigned-to-me or
+    // Default (mine omitted) is the personal view — assigned-to-me or
     // still-unassigned tasks only, enforced here server-side regardless of
-    // what the frontend sends, so a caller can never see another user's
-    // explicitly-assigned tasks just by leaving a query param off. An
-    // explicit mine=false is the only way to see the full shared board (the
-    // pre-existing behavior, still available — e.g. an owner/manager
-    // reviewing the whole store — never gated behind caller-supplied
-    // identity, only behind this one boolean).
-    const mineFilter = query.mine ?? true;
+    // what the frontend sends. An explicit mine=false shows the full shared
+    // board, but only to owners/admins/managers reviewing the whole store;
+    // for any other role it is ignored, so an employee can never list another
+    // employee's assigned tasks.
+    const mineFilter = (query.mine ?? true) || !canManageAllTasks(caller.roles);
 
     const tasks = reports.flatMap((r) =>
       r.tasks
-        .filter((t) => !query.status || t.status === query.status)
         .filter((t) => !mineFilter || isTaskVisibleToUser(t, caller.sub))
         .map((t) => ({
           id: t._id.toString(),
           title: t.title,
           priority: t.priority,
           category: t.category,
-          isOverdue: t.isOverdue,
+          // The AI flags a task overdue when it is generated; a task from an
+          // earlier day that is still not done is overdue too.
+          isOverdue: t.isOverdue || (r.date < today && t.status !== 'done'),
           status: t.status,
           agentId: r.agentId,
           reportId: r._id.toString(),
@@ -128,7 +136,9 @@ export class TasksService {
           assignedUserId: t.assignedUserId,
         })),
     );
-    return { tasks };
+    // Dedupe before the status filter, so a done copy of a task hides its
+    // untouched twin even when only open tasks are asked for.
+    return dedupeDayTasks(tasks, (t) => t.date).filter((t) => !query.status || t.status === query.status);
   }
 
   // mine defaults to true (same reasoning as list() above) — the calendar
@@ -138,8 +148,11 @@ export class TasksService {
   // counting both morning+eod reports exactly as before; the EOD page's own
   // calendar passes 'eod' so a day with only a morning report (no EOD one
   // generated yet) doesn't misleadingly show as having EOD data.
-  async calendarSummary(month: string, caller: JwtPayload, mine = true, reportType?: 'morning' | 'eod') {
+  async calendarSummary(requestedMonth: string, caller: JwtPayload, mine = true, reportType?: 'morning' | 'eod') {
     const allowedAgentIds = await resolveAllowedAgentIds(this.chatService, caller);
+    // month goes into a regex below: anything but "YYYY-MM" (a missing or
+    // malformed param) means the store's current month, never a raw pattern.
+    const month = /^\d{4}-\d{2}$/.test(requestedMonth ?? '') ? requestedMonth : todayIn(await this.timeZoneOf(caller)).slice(0, 7);
     const reports = await this.reportModel
       .find({
         organizationId: caller.organizationId,
@@ -149,17 +162,27 @@ export class TasksService {
       })
       .lean()
       .exec();
+    reports.sort(compareReports);
 
-    const byDate = new Map<string, { reportCount: number; taskCount: number; hasUrgent: boolean }>();
+    // Same rule as list(): the full board only for owners/admins/managers.
+    const mineFilter = mine || !canManageAllTasks(caller.roles);
+    const byDate = new Map<string, { reportCount: number; tasks: { title: string; status: string; priority: string }[] }>();
     for (const r of reports) {
-      const visibleTasks = mine ? r.tasks.filter((t) => isTaskVisibleToUser(t, caller.sub)) : r.tasks;
-      const cur = byDate.get(r.date) ?? { reportCount: 0, taskCount: 0, hasUrgent: false };
+      const visibleTasks = mineFilter ? r.tasks.filter((t) => isTaskVisibleToUser(t, caller.sub)) : r.tasks;
+      const cur = byDate.get(r.date) ?? { reportCount: 0, tasks: [] };
       cur.reportCount += 1;
-      cur.taskCount += visibleTasks.length;
-      cur.hasUrgent = cur.hasUrgent || visibleTasks.some((t) => t.priority === 'urgent');
+      cur.tasks.push(...visibleTasks);
       byDate.set(r.date, cur);
     }
-    return { month, days: [...byDate.entries()].map(([date, v]) => ({ date, ...v })) };
+    // Counted after the same per-day dedupe list() applies, so a day's dot
+    // shows the number of tasks the board for that day actually lists.
+    return {
+      month,
+      days: [...byDate.entries()].map(([date, v]) => {
+        const tasks = dedupeDayTasks(v.tasks, () => date);
+        return { date, reportCount: v.reportCount, taskCount: tasks.length, hasUrgent: tasks.some((t) => t.priority === 'urgent') };
+      }),
+    };
   }
 
   /** The real, non-LLM "what happened [that day]" data behind the EOD page —
@@ -175,13 +198,17 @@ export class TasksService {
    * day's EOD report the exact same way. An invalid/malformed date string
    * falls back to today rather than building a garbage Mongo range from it. */
   async getEodSummary(caller: JwtPayload, requestedDate?: string): Promise<EodSummary> {
-    const date = requestedDate && /^\d{4}-\d{2}-\d{2}$/.test(requestedDate) ? requestedDate : todayStamp();
-    const { start, end } = dayRange(date);
+    const [allowedAgentIds, timezone] = await Promise.all([resolveAllowedAgentIds(this.chatService, caller), this.timeZoneOf(caller)]);
+    const date = requestedDate && /^\d{4}-\d{2}-\d{2}$/.test(requestedDate) ? requestedDate : todayIn(timezone);
+    // The store's own calendar day (the zone its DailyReports are dated in),
+    // so email/CRM activity is counted over the same day as the tasks.
+    const { start, end } = dayRangeIn(timezone, date);
     const { organizationId, sub: userId } = caller;
 
-    const [{ tasks }, emailReceived, emailSent, emailResponded, emailPending, dealsCreated, dealsUpdated, quotesCreated, quotesUpdated, newContacts, newAccounts, eodReport] =
+    const [tasks, emailReceived, emailSent, emailResponded, emailPending, dealsCreated, dealsUpdated, quotesCreated, quotesUpdated, newContacts, newAccounts, eodReport] =
       await Promise.all([
-        this.list({ dateFrom: date, dateTo: date }, caller),
+        // Always the caller's own view (mine), whatever their role.
+        this.listTasks({ dateFrom: date, dateTo: date, mine: true }, caller, allowedAgentIds, timezone),
         this.emailModel.countDocuments({ organizationId, userId, intent: { $in: RELEVANT_EMAIL_INTENTS }, receivedAt: { $gte: start, $lt: end } }).exec(),
         this.emailModel.countDocuments({ organizationId, userId, intent: { $in: RELEVANT_EMAIL_INTENTS }, sentAt: { $gte: start, $lt: end } }).exec(),
         // "Responded" mirrors EmailIntelligenceService.getEmailProductivityStats'
@@ -212,7 +239,12 @@ export class TasksService {
         this.quoteModel.countDocuments({ organizationId, ownerUserId: userId, updatedAt: { $gte: start, $lt: end } }).exec(),
         this.contactModel.countDocuments({ organizationId, createdAt: { $gte: start, $lt: end } }).exec(),
         this.accountModel.countDocuments({ organizationId, createdAt: { $gte: start, $lt: end } }).exec(),
-        this.reportModel.findOne({ organizationId, reportType: 'eod', date }).sort({ updatedAt: -1 }).lean().exec(),
+        // Scoped to the agents the caller may see, like the tasks above.
+        this.reportModel
+          .findOne({ organizationId, agentId: { $in: allowedAgentIds }, reportType: 'eod', date })
+          .sort({ updatedAt: -1 })
+          .lean()
+          .exec(),
       ]);
 
     return {
@@ -255,6 +287,12 @@ export class TasksService {
       throw new NotFoundException('Task not found');
     }
     const task = report.tasks.find((t) => t._id.equals(taskObjectId));
+    // The same visibility rule as the board: an employee can only move their
+    // own or a still-unassigned task, never another employee's. Same 404 as
+    // a missing task, so ids can't be probed.
+    if (task && !canManageAllTasks(caller.roles) && !isTaskVisibleToUser(task, caller.sub)) {
+      throw new NotFoundException('Task not found');
+    }
     const wasAlreadyDone = task?.status === 'done';
     const wasOverdue = task?.isOverdue ?? false;
 

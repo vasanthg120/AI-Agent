@@ -25,6 +25,13 @@ export class TasksController {
     return this.tasksService.list(query, user);
   }
 
+  // The caller's store's own date — what the To-Do and EOD pages treat as
+  // "today" (DailyReports are dated in the store's time zone, not UTC).
+  @Get('today')
+  today(@CurrentUser() user: JwtPayload) {
+    return this.tasksService.today(user);
+  }
+
   @Get('calendar')
   calendar(
     @Query('month') month: string,

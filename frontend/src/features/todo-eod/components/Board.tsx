@@ -1,10 +1,12 @@
 import { useQuery, useQueryClient, useMutation } from '@tanstack/react-query';
 import { DragDropContext, type DropResult } from '@hello-pangea/dnd';
 import toast from 'react-hot-toast';
-import { Skeleton } from '@/components/ui';
+import { FiAlertTriangle } from 'react-icons/fi';
+import { Button, Card, EmptyState, Skeleton } from '@/components/ui';
 import { extractErrorMessage } from '@/utils/errors';
 import { todoEodService, type TaskStatus, type TodoTask, type ListTasksParams } from '@/services/todoEodService';
 import { classifyTaskSource, type TaskSource } from '../utils/taskSource';
+import { invalidateTaskViews } from '../utils/useStoreToday';
 import { Column } from './Column';
 import styles from './Board.module.css';
 
@@ -18,7 +20,7 @@ export function Board({ params, sourceFilter = 'all' }: { params: ListTasksParam
   const queryClient = useQueryClient();
   const queryKey = ['tasks', params];
 
-  const { data: allTasks, isLoading } = useQuery({
+  const { data: allTasks, isLoading, isError, error, refetch, isFetching } = useQuery({
     queryKey,
     queryFn: () => todoEodService.getTasks(params),
   });
@@ -33,8 +35,12 @@ export function Board({ params, sourceFilter = 'all' }: { params: ListTasksParam
     if (!result.destination || !allTasks) return;
     const taskId = result.draggableId;
     const newStatus = result.destination.droppableId as TaskStatus;
+    // Dropped back in its own column (reordering within it): nothing changed.
+    if (allTasks.find((t) => t.id === taskId)?.status === newStatus) return;
     const previous = allTasks;
 
+    // A board fetch still in flight would overwrite the optimistic move below.
+    void queryClient.cancelQueries({ queryKey });
     queryClient.setQueryData<TodoTask[]>(queryKey, (old) =>
       (old ?? []).map((t) => (t.id === taskId ? { ...t, status: newStatus } : t)),
     );
@@ -42,6 +48,9 @@ export function Board({ params, sourceFilter = 'all' }: { params: ListTasksParam
     mutation.mutate(
       { id: taskId, status: newStatus },
       {
+        // The change is saved: refresh what else shows it (EOD summary,
+        // calendars, other days) so none of them keeps a stale count.
+        onSuccess: () => invalidateTaskViews(queryClient),
         onError: (err) => {
           queryClient.setQueryData(queryKey, previous);
           toast.error(extractErrorMessage(err));
@@ -49,6 +58,23 @@ export function Board({ params, sourceFilter = 'all' }: { params: ListTasksParam
       },
     );
   };
+
+  if (isError && !allTasks) {
+    return (
+      <Card>
+        <EmptyState
+          icon={FiAlertTriangle}
+          title="Couldn't load tasks"
+          description={extractErrorMessage(error)}
+          action={
+            <Button variant="outline" loading={isFetching} onClick={() => void refetch()}>
+              Try again
+            </Button>
+          }
+        />
+      </Card>
+    );
+  }
 
   if (isLoading || !tasks) {
     return <Skeleton height={300} />;

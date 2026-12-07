@@ -269,4 +269,35 @@ describe('DashboardService.recordDailyReport — task attribution (real Mongo)',
       }),
     ).rejects.toThrow('python-agent unreachable');
   });
+
+  // Regenerating a day's report ("Generate Now", a catch-up run) replaces its
+  // task list; a task that comes back with the same title must keep the
+  // status people gave it instead of resetting to "todo".
+  it('keeps task statuses when the same report is regenerated', async () => {
+    const date = '2099-02-02';
+    const input = {
+      organizationId: ORG_ID,
+      storeId: `${TEST_PREFIX}-store-regen`,
+      agentId: AGENT_ID,
+      reportType: 'morning' as const,
+      date,
+      promptText: 'fake prompt',
+      title: 'fake title',
+      userId: OWNER_USER_ID,
+    };
+    const crewReply = (titles: string[]) =>
+      of({ data: { reply: 'r', summary: 's', tasks: titles.map((title) => ({ title, priority: 'medium', isOverdue: false })) } });
+
+    httpPost.mockReturnValueOnce(crewReply(['Call the supplier', 'Send the quote']));
+    const first = await dashboardService.recordDailyReport(input);
+    const callTask = first.report.tasks.find((t) => t.title === 'Call the supplier')!;
+    await reportModel.updateOne({ 'tasks._id': callTask._id }, { $set: { 'tasks.$.status': 'done' } });
+
+    httpPost.mockReturnValueOnce(crewReply(['call the  supplier', 'Book a site visit']));
+    const second = await dashboardService.recordDailyReport(input);
+
+    expect(second.report.tasks.find((t) => t.title === 'call the  supplier')?.status).toBe('done');
+    expect(second.report.tasks.find((t) => t.title === 'Book a site visit')?.status).toBe('todo');
+    expect(await reportModel.countDocuments({ organizationId: ORG_ID, storeId: input.storeId, date })).toBe(1);
+  });
 });

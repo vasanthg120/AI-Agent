@@ -3,6 +3,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import toast from 'react-hot-toast';
 import { motion } from 'framer-motion';
 import {
+  FiAlertTriangle,
   FiBriefcase,
   FiCalendar,
   FiCheckCircle,
@@ -27,8 +28,9 @@ import {
   Tabs,
 } from '@/components/ui';
 import { extractErrorMessage } from '@/utils/errors';
-import { dayjs, todayUtc } from '@/utils/date';
+import { dayjs } from '@/utils/date';
 import { todoEodService, type TodoTask } from '@/services/todoEodService';
+import { useStoreToday } from './utils/useStoreToday';
 import { DateStepper } from './components/DateStepper';
 import { GenerateReportEmptyState } from './components/GenerateReportEmptyState';
 import { MonthCalendar } from './components/MonthCalendar';
@@ -135,22 +137,28 @@ function TaskList({ tasks, showOverdue }: { tasks: TodoTask[]; showOverdue?: boo
 export function EodPage() {
   const queryClient = useQueryClient();
   const [view, setView] = useState<'report' | 'calendar'>('report');
-  const [month, setMonth] = useState(todayUtc().slice(0, 7));
+  // The store's own date (EOD reports are dated in the store's time zone,
+  // not UTC or the browser's zone) until the user picks another day/month.
+  const { today, ready } = useStoreToday();
+  const [pickedMonth, setMonth] = useState<string | null>(null);
+  const month = pickedMonth ?? today.slice(0, 7);
   // The report view is scoped to a single day (EOD reports are per-day) —
   // default to today, but let the user step back/forward, or jump via the
   // Calendar tab, to whichever day actually has a generated report.
-  const [eodDate, setEodDate] = useState(todayUtc());
-  const isToday = eodDate === todayUtc();
+  const [pickedDate, setEodDate] = useState<string | null>(null);
+  const eodDate = pickedDate ?? today;
+  const isToday = eodDate === today;
 
-  const { data, isLoading } = useQuery({
+  const { data, isLoading, isError, error, refetch, isFetching } = useQuery({
     queryKey: ['eod-summary', eodDate],
     queryFn: () => todoEodService.getEodSummary(eodDate),
+    enabled: ready,
   });
 
   const { data: calendarData } = useQuery({
     queryKey: ['eod-calendar', month],
     queryFn: () => todoEodService.getCalendar(month, 'eod'),
-    enabled: view === 'calendar',
+    enabled: ready && view === 'calendar',
   });
 
   const handleGenerated = () => {
@@ -172,6 +180,7 @@ export function EodPage() {
   };
 
   const totalTasks = data ? data.tasksCompleted.length + data.tasksPending.length : 0;
+  const overdueCount = data ? data.tasksPending.filter((t) => t.isOverdue).length : 0;
   const responseRate = data && data.email.received > 0 ? Math.round((data.email.responded / data.email.received) * 100) : null;
   const crmMax = data ? Math.max(1, data.crm.dealsCreated, data.crm.dealsUpdated, data.crm.quotesCreated, data.crm.quotesUpdated) : 1;
 
@@ -226,7 +235,20 @@ export function EodPage() {
               <DateStepper date={eodDate} onChange={setEodDate} />
             </div>
 
-            {isLoading || !data ? (
+            {isError && !data ? (
+              <SectionCard title="Summary" icon={FiFileText}>
+                <EmptyState
+                  icon={FiAlertTriangle}
+                  title="Couldn't load the EOD report"
+                  description={extractErrorMessage(error)}
+                  action={
+                    <Button variant="outline" loading={isFetching} onClick={() => void refetch()}>
+                      Try again
+                    </Button>
+                  }
+                />
+              </SectionCard>
+            ) : isLoading || !data ? (
               <div className={styles.loading}>
                 <Skeleton height={150} />
                 <div className={styles.statGrid}>
@@ -257,6 +279,7 @@ export function EodPage() {
                   <div className={styles.heroText}>
                     <span className={styles.heroTitle}>
                       {data.tasksCompleted.length} of {totalTasks} tasks completed
+                      {overdueCount > 0 && ` · ${overdueCount} overdue`}
                     </span>
                     <span className={styles.heroSub}>
                       {responseRate !== null

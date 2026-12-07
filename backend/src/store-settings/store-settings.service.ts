@@ -4,6 +4,7 @@ import { ChatService } from '../chat/chat.service';
 import { DashboardService } from '../dashboard/dashboard.service';
 import { DailyReportDocument } from '../dashboard/schemas/daily-report.schema';
 import { isTaskVisibleToUser } from '../dashboard/task-visibility.util';
+import { dedupeDayTasks } from '../dashboard/task-day.util';
 import { MailService } from '../mail/mail.service';
 import { NotificationsService } from '../notifications/notifications.service';
 import { TimelineService } from '../timeline/timeline.service';
@@ -282,10 +283,26 @@ export class StoreSettingsService {
       return;
     }
 
+    // The day's tasks as the To-Do board shows them: the morning report's
+    // tasks (with the statuses people set while working) plus this EOD
+    // report's own, each task once. The EOD report's tasks alone are freshly
+    // generated and all still "To Do", so the email used to report nothing
+    // completed. Falls back to this report's tasks if the day can't be read.
+    const dayTasks = await this.dashboardService
+      .findDayReports(store.organizationId, store._id.toString(), report.date)
+      .then((reports) => {
+        const all = reports.flatMap((r) => r.tasks);
+        return all.length > 0 ? dedupeDayTasks(all, () => report.date) : report.tasks;
+      })
+      .catch((err: Error) => {
+        this.logger.error(`Could not read the day's tasks for EOD report ${report._id.toString()}: ${err.message}`);
+        return report.tasks;
+      });
+
     try {
       const results = await Promise.all(
         recipients.map(({ userId, email }) => {
-          const ownTasks = report.tasks.filter((t) => isTaskVisibleToUser(t, userId));
+          const ownTasks = dayTasks.filter((t) => isTaskVisibleToUser(t, userId));
           return this.mailService.sendDailyReportEmail(email, store.name, report.reportType, report.date, ownTasks, report.summary);
         }),
       );
