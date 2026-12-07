@@ -283,8 +283,13 @@ def audit_search_index(client, collection: str, index: dict, orgs: Organizations
 
     by_record = record_holders(index)
     groups: dict = {}
+    references: dict = {}  # (source type, record id) -> [points, organizations]; ids only, never record text
     for payload in _scroll(client, collection, qmodels.Filter(must=[match("source_type", POINT_MIRRORS)])):
         organization = str(payload.get("organization_id") or "")
+        if payload.get("record_id"):
+            reference = references.setdefault((payload.get("source_type"), str(payload["record_id"])), [0, set()])
+            reference[0] += 1
+            reference[1].add(organization)
         if payload.get("user_id") != "*":
             state = "not_shared"
         elif not organization:
@@ -318,7 +323,19 @@ def audit_search_index(client, collection: str, index: dict, orgs: Organizations
             for (organization, state, source_type), group in sorted(groups.items())
         ],
         "sharedDocumentPoints": dict(shared_documents),
+        "totalPoints": client.count(collection_name=collection, exact=True).count,
+        "duplicateRecordReferences": sum(1 for points, _ in references.values() if points > 1),
+        "recordReferencesInSeveralOrganizations": sum(1 for _, orgs_of in references.values() if len(orgs_of) > 1),
     }
+
+
+def list_collections(client) -> list[dict]:
+    """Every collection on the server with its exact point count: legacy shared
+    collections show up here even though only the configured one is read."""
+    rows = []
+    for item in client.get_collections().collections:
+        rows.append({"name": item.name, "points": client.count(collection_name=item.name, exact=True).count})
+    return rows
 
 
 def proposed_actions(report: dict) -> list[dict]:
@@ -372,9 +389,11 @@ def audit(db, qdrant, collection: str, show_ids: bool = False) -> dict:
     else:
         try:
             report["searchIndex"] = audit_search_index(qdrant, collection, index, orgs)
+            report["collections"] = list_collections(qdrant)
         except Exception as exc:  # the class only: a message can carry the address and key
             report["incomplete"].append(f"search index: {type(exc).__name__}")
     report["proposedActions"] = proposed_actions(report)
+    report["auditComplete"] = not report["incomplete"]
     return report
 
 

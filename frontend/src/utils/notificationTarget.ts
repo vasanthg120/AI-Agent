@@ -17,6 +17,8 @@ const ENTITY_TARGETS: Record<NotificationEntityType, { route: string; queryParam
   task: { route: ROUTES.todoEod },
   outlookAccount: { route: ROUTES.settingsIntegrations },
   dailyReport: { route: ROUTES.todoEod },
+  // Customer Growth reminders: the Customers page opens that customer on its Intelligence tab.
+  customer: { route: ROUTES.customers, queryParam: 'openCustomerId' },
 };
 
 /** Returns the path+query string to navigate to for this notification, or

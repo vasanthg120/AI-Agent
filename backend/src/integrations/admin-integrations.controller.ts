@@ -1,7 +1,10 @@
 import { BadRequestException, Body, Controller, Delete, Get, Param, Post, UseGuards } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
 import { AdminJwtAuthGuard } from '../common/guards/admin-jwt-auth.guard';
 import { ConnectIntegrationDto } from './dto/connect-integration.dto';
 import { SaveOAuthAppCredentialsDto } from './dto/save-oauth-app-credentials.dto';
+import { SaveMicrosoftAppCredentialsDto } from './dto/save-microsoft-app-credentials.dto';
+import { isAzureClientId, MICROSOFT_APP_PROVIDER } from './microsoft-app-credentials';
 import { IntegrationsService, PLATFORM_PROVIDERS, PlatformProvider } from './integrations.service';
 import { PermissionExempt } from '../common/permissions/permission.decorator';
 
@@ -42,7 +45,10 @@ function isPlatformProvider(provider: string): provider is PlatformProvider {
 @PermissionExempt('platform')
 @Controller('integrations/admin')
 export class AdminIntegrationsController {
-  constructor(private integrationsService: IntegrationsService) {}
+  constructor(
+    private integrationsService: IntegrationsService,
+    private config: ConfigService,
+  ) {}
 
   @Post('anthropic/connect')
   connectAnthropic(@Body() dto: ConnectIntegrationDto) {
@@ -171,19 +177,54 @@ export class AdminIntegrationsController {
   // Outlook's Azure App Registration (Client ID/Secret) — same platform-wide
   // shape as Gmail/Xero/MYOB above (see outlook.service.ts's
   // resolveAppCredentials). Removes the previous hard MS_GRAPH_CLIENT_SECRET
-  // .env dependency: that env var is now only a backward-compatible fallback
-  // for a deployment that set it before this existed, never required.
+  // .env dependency entirely: Outlook and OneDrive read this saved app only.
   @Post('outlook/app-credentials')
-  saveOutlookAppCredentials(@Body() dto: SaveOAuthAppCredentialsDto) {
-    return this.integrationsService.saveOAuthAppCredentials(PLATFORM_INTEGRATION_SCOPE, 'outlook', {
-      clientId: dto.clientId.trim(),
-      clientSecret: dto.clientSecret.trim(),
+  async saveOutlookAppCredentials(@Body() dto: SaveMicrosoftAppCredentialsDto) {
+    const clientId = dto.clientId.trim();
+    const clientSecret = dto.clientSecret.trim();
+    // Azure's Application (client) ID is always a GUID. Pasting the secret
+    // Value into the ID field saves "fine" but every sign-in then fails with
+    // AADSTS700016 ("application 'ygy8Q~…' not found"), so reject it here.
+    const guid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+    if (!guid.test(clientId)) {
+      throw new BadRequestException(
+        'Application (Client) ID must be a GUID like 2c61371c-1723-433c-9c55-5484d208d513 (Azure → App registrations → Overview). The value you entered looks like a client secret — put it in the Client Secret field instead.',
+      );
+    }
+    if (guid.test(clientSecret)) {
+      throw new BadRequestException(
+        'Client Secret looks like a Secret ID (a GUID). Copy the secret "Value" column from Certificates & secrets instead.',
+      );
+    }
+    const meta: Record<string, string> = {};
+    if (dto.redirectUri?.trim()) meta.redirectUri = dto.redirectUri.trim();
+    if (dto.adminConsentRedirectUri?.trim()) meta.adminConsentRedirectUri = dto.adminConsentRedirectUri.trim();
+    // Always written (possibly empty) so clearing a field goes back to the default.
+    await this.integrationsService.saveOAuthAppCredentials(PLATFORM_INTEGRATION_SCOPE, MICROSOFT_APP_PROVIDER, {
+      clientId,
+      clientSecret,
+      meta,
     });
+    return this.getOutlookAppCredentialsStatus();
   }
 
+  /** Also says whether the saved Client ID is usable (a secret Value saved there by
+   * mistake used to show "Configured" while every sign-in failed with AADSTS700016),
+   * and which return addresses are in effect, for the admin to register in Azure. */
   @Get('outlook/app-credentials')
-  getOutlookAppCredentialsStatus() {
-    return this.integrationsService.getOAuthAppCredentialsStatus(PLATFORM_INTEGRATION_SCOPE, 'outlook');
+  async getOutlookAppCredentialsStatus() {
+    const status = await this.integrationsService.getOAuthAppCredentialsStatus(PLATFORM_INTEGRATION_SCOPE, MICROSOFT_APP_PROVIDER);
+    const defaults = {
+      redirectUri: this.config.get<string>('integrations.msGraph.redirectUri') ?? '',
+      adminConsentRedirectUri: this.config.get<string>('integrations.msGraph.adminConsentRedirectUri') ?? '',
+    };
+    return {
+      ...status,
+      clientIdValid: status.configured ? isAzureClientId(status.clientId) : undefined,
+      redirectUri: status.meta?.redirectUri || defaults.redirectUri,
+      adminConsentRedirectUri: status.meta?.adminConsentRedirectUri || defaults.adminConsentRedirectUri,
+      defaults,
+    };
   }
 
   // "Configured" (the GET .../status routes above) vs "actually reachable

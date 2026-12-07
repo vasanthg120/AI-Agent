@@ -25,6 +25,15 @@ export interface IntelligenceSettings {
   unansweredRiskDays: number;
   /** How much each part counts in the health score (relative; they need not add up to 100). */
   weights: Record<HealthComponent, number>;
+  // The follow-up plan (customer-lifecycle.ts). A plan only: it never sends a message by itself.
+  /** Days to wait for an answer before the next quotation follow-up is due. */
+  followUpAfterDays: number;
+  /** Follow-ups on one quotation before the plan stops suggesting more. */
+  maxFollowUps: number;
+  /** Days between payment reminders on an overdue balance. */
+  paymentReminderEveryDays: number;
+  /** Payment reminders before the plan suggests escalating instead. */
+  maxPaymentReminders: number;
 }
 
 export const DEFAULT_SETTINGS: IntelligenceSettings = {
@@ -34,6 +43,10 @@ export const DEFAULT_SETTINGS: IntelligenceSettings = {
   highValueTopPercent: 10,
   unansweredRiskDays: 3,
   weights: { engagement: 20, purchase: 20, payment: 15, responsiveness: 15, sentiment: 10, conversion: 10, followUp: 10 },
+  followUpAfterDays: 3,
+  maxFollowUps: 3,
+  paymentReminderEveryDays: 7,
+  maxPaymentReminders: 3,
 };
 
 const clampInt = (value: unknown, min: number, max: number, fallback: number) => {
@@ -53,6 +66,10 @@ export function resolveSettings(saved?: Partial<IntelligenceSettings> | null): I
     highValueTopPercent: clampInt(s.highValueTopPercent, 1, 50, DEFAULT_SETTINGS.highValueTopPercent),
     unansweredRiskDays: clampInt(s.unansweredRiskDays, 1, 60, DEFAULT_SETTINGS.unansweredRiskDays),
     weights,
+    followUpAfterDays: clampInt(s.followUpAfterDays, 1, 60, DEFAULT_SETTINGS.followUpAfterDays),
+    maxFollowUps: clampInt(s.maxFollowUps, 0, 10, DEFAULT_SETTINGS.maxFollowUps),
+    paymentReminderEveryDays: clampInt(s.paymentReminderEveryDays, 1, 60, DEFAULT_SETTINGS.paymentReminderEveryDays),
+    maxPaymentReminders: clampInt(s.maxPaymentReminders, 0, 10, DEFAULT_SETTINGS.maxPaymentReminders),
   };
 }
 

@@ -21,6 +21,11 @@ const socket_io_1 = require("socket.io");
 const failure_reporter_1 = require("../agent-monitoring/ingest/failure-reporter");
 const users_service_1 = require("../users/users.service");
 const chat_service_1 = require("./chat.service");
+const stream_events_1 = require("./stream-events");
+function activeTurns(client) {
+    client.data.activeTurns ??= new Map();
+    return client.data.activeTurns;
+}
 let ChatGateway = ChatGateway_1 = class ChatGateway {
     constructor(chatService, jwtService, usersService) {
         this.chatService = chatService;
@@ -83,10 +88,18 @@ let ChatGateway = ChatGateway_1 = class ChatGateway {
         let conversationId = body.conversationId;
         const attachmentIds = Array.isArray(body.attachmentIds) && body.attachmentIds.every((id) => typeof id === 'string') ? body.attachmentIds.slice(0, 10) : undefined;
         const turnStartedAt = new Date();
+        let requestId;
         client.emit('typing', { typing: true });
         try {
             const result = await this.chatService.sendMessageStreaming(user.sub, user.organizationId, token, body.message, body.conversationId, (event) => {
-                if (event.type === 'delta') {
+                if (event.type === 'request_started') {
+                    if (requestId || !event.request_id || !conversationId)
+                        return;
+                    requestId = event.request_id;
+                    activeTurns(client).set(requestId, { conversationId, userId: user.sub, organizationId: user.organizationId });
+                    client.emit('requestStarted', { conversationId, requestId });
+                }
+                else if (event.type === 'delta') {
                     client.emit('chunk', { conversationId, delta: event.text });
                 }
                 else if (event.type === 'progress') {
@@ -140,12 +153,30 @@ let ChatGateway = ChatGateway_1 = class ChatGateway {
             const message = err instanceof common_1.BadRequestException ? err.message : 'Something went wrong generating that reply. Please try again.';
             client.emit('error', { message });
         }
+        finally {
+            if (requestId)
+                activeTurns(client).delete(requestId);
+        }
     }
     async onCancel(client, body) {
         const token = client.data.token;
-        if (!token || !body.conversationId)
-            return;
-        await this.chatService.cancelAgent(body.conversationId, token);
+        const user = client.data.user;
+        const conversationId = body?.conversationId;
+        if (!token || !user || typeof conversationId !== 'string' || !conversationId)
+            return { cancelled: false };
+        if (body.requestId === undefined || body.requestId === null) {
+            return { cancelled: await this.chatService.cancelAgent(conversationId, token) };
+        }
+        const requestId = (0, stream_events_1.safeRequestId)(body.requestId);
+        const turn = requestId ? client.data.activeTurns?.get(requestId) : undefined;
+        if (!requestId ||
+            !turn ||
+            turn.conversationId !== conversationId ||
+            turn.userId !== user.sub ||
+            turn.organizationId !== user.organizationId) {
+            return { cancelled: false };
+        }
+        return { cancelled: await this.chatService.cancelAgent(conversationId, token, requestId) };
     }
 };
 exports.ChatGateway = ChatGateway;

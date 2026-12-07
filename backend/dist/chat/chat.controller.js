@@ -14,6 +14,7 @@ var __param = (this && this.__param) || function (paramIndex, decorator) {
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.ChatController = void 0;
 const common_1 = require("@nestjs/common");
+const chat_execution_history_service_1 = require("./chat-execution-history.service");
 const throttler_1 = require("@nestjs/throttler");
 const jwt_auth_guard_1 = require("../common/guards/jwt-auth.guard");
 const current_user_decorator_1 = require("../common/decorators/current-user.decorator");
@@ -25,9 +26,10 @@ const permission_decorator_1 = require("../common/permissions/permission.decorat
 const users_service_1 = require("../users/users.service");
 const CHAT_THROTTLE = { default: { limit: 20, ttl: 60_000 } };
 let ChatController = class ChatController {
-    constructor(chatService, usersService) {
+    constructor(chatService, usersService, executionHistory) {
         this.chatService = chatService;
         this.usersService = usersService;
+        this.executionHistory = executionHistory;
     }
     listAgents(user) {
         return this.chatService.listAgents(user);
@@ -37,6 +39,10 @@ let ChatController = class ChatController {
     }
     getConversation(user, id) {
         return this.chatService.getConversation(user.sub, id);
+    }
+    getExecutionHistory(user, id, limit, before) {
+        const parsed = limit === undefined ? undefined : Number(limit);
+        return this.executionHistory.list(user, id, parsed, before);
     }
     async renameConversation(user, id, dto) {
         await this.chatService.renameConversation(user.sub, id, dto.title);
@@ -89,6 +95,16 @@ __decorate([
     __metadata("design:returntype", void 0)
 ], ChatController.prototype, "getConversation", null);
 __decorate([
+    (0, common_1.Get)('conversations/:id/executions'),
+    __param(0, (0, current_user_decorator_1.CurrentUser)()),
+    __param(1, (0, common_1.Param)('id')),
+    __param(2, (0, common_1.Query)('limit')),
+    __param(3, (0, common_1.Query)('before')),
+    __metadata("design:type", Function),
+    __metadata("design:paramtypes", [Object, String, String, String]),
+    __metadata("design:returntype", void 0)
+], ChatController.prototype, "getExecutionHistory", null);
+__decorate([
     (0, common_1.Patch)('conversations/:id'),
     (0, permission_decorator_1.Permission)('ai_agent', 'view'),
     __param(0, (0, current_user_decorator_1.CurrentUser)()),
@@ -131,6 +147,7 @@ exports.ChatController = ChatController = __decorate([
     (0, permission_decorator_1.Permission)('ai_agent'),
     (0, common_1.Controller)('chat'),
     __metadata("design:paramtypes", [chat_service_1.ChatService,
-        users_service_1.UsersService])
+        users_service_1.UsersService,
+        chat_execution_history_service_1.ChatExecutionHistoryService])
 ], ChatController);
 //# sourceMappingURL=chat.controller.js.map

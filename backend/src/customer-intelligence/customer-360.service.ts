@@ -25,6 +25,7 @@ import {
 } from './customer-360';
 import { CustomerDirectoryService } from './customer-directory.service';
 import { EvidenceItem, IntelligenceReport, validateReport } from './customer-intelligence-report';
+import { communicationIntelligence, explainHealthChange, followUpPlan, lifecycle, paymentIntelligence } from './customer-lifecycle';
 import { CustomerWorkspaceService } from './customer-workspace.service';
 
 type Doc = Record<string, any>;
@@ -385,6 +386,56 @@ export class Customer360Service implements OnModuleInit {
     };
   }
 
+  /**
+   * Payment progress, communication and follow-up tracking, the follow-up plan and the lifecycle journey — worked
+   * out from the very records and payment summaries the Customers page already shows (no new query, no AI, no
+   * sending). Recalculated on every read, so whatever a sync, webhook or reconciliation changed is reflected at once.
+   */
+  private lifecycleView(g: Awaited<ReturnType<Customer360Service['gather']>>, input: ThreeSixtyInput) {
+    const d = g.basis.detail;
+    const { now, settings } = input;
+    const emails = d.emails.map((e) => ({ id: e.id, direction: e.direction, at: new Date(e.at), subject: e.subject, conversationId: e.conversationId, needsReply: e.needsReply }));
+    const payments = paymentIntelligence({
+      now,
+      currency: d.currency,
+      payment: d.payment,
+      quotations: d.quotations,
+      invoices: d.invoiceList,
+      quotePayments: d.quotePayments ?? {},
+    });
+    const communication = communicationIntelligence({ now, totals: { received: d.mail.received, sent: d.mail.sent }, emails, quotations: d.quotations });
+    const plan = followUpPlan({
+      now,
+      policy: {
+        followUpAfterDays: settings.followUpAfterDays,
+        maxFollowUps: settings.maxFollowUps,
+        paymentReminderEveryDays: settings.paymentReminderEveryDays,
+        maxPaymentReminders: settings.maxPaymentReminders,
+      },
+      quotations: d.quotations,
+      communication,
+      payments,
+      emails,
+    });
+    return {
+      paymentIntelligence: payments,
+      communication,
+      followUpPlan: plan,
+      lifecycle: lifecycle({
+        now,
+        firstSeenAt: input.firstSeenAt,
+        sources: g.basis.sources.map((s) => s.label),
+        inquiry: { count: d.inquiries.count, latestAt: d.inquiries.latestAt, open: d.inquiries.open, actioned: d.inquiries.actioned },
+        quotations: d.quotations,
+        communication,
+        invoices: d.invoiceList,
+        payment: payments,
+        orders: { count: d.orders.count, lastOrderAt: d.orders.lastOrderAt },
+        repeatMinOrders: settings.repeatMinOrders,
+      }),
+    };
+  }
+
   /** The records the AI is shown, numbered — what its report may cite. No contact details: it needs the story, not the address book. */
   private evidence(g: Awaited<ReturnType<Customer360Service['gather']>>): { items: (EvidenceItem & { details: Doc })[]; hash: string } {
     const d = g.basis.detail;
@@ -434,6 +485,18 @@ export class Customer360Service implements OnModuleInit {
     };
   }
 
+  /**
+   * The follow-up plan (and payment / communication intelligence it is built from) for one customer, outside a
+   * request — what the follow-up automation (customer-automation/) turns into Tasks. The very same calculation the
+   * 360° profile shows (lifecycleView), with no call history (not needed for the plan), no AI and no writes.
+   */
+  async followUpPlanFor(organizationId: string, customerId: string) {
+    const [basis, settings] = await Promise.all([this.directory.intelligenceBasis(organizationId, customerId), this.settings(organizationId)]);
+    const g = { business: undefined as never, basis, settings, calls: [] as Awaited<ReturnType<Customer360Service['calls']>> };
+    const view = this.lifecycleView(g, this.input(g));
+    return { plan: view.followUpPlan, communication: view.communication, payments: view.paymentIntelligence, settings };
+  }
+
   async profile(caller: JwtPayload, organizationId: string, customerId: string) {
     const g = await this.gather(caller, organizationId, customerId);
     const { items, hash } = this.evidence(g);
@@ -447,6 +510,11 @@ export class Customer360Service implements OnModuleInit {
 
     // A daily snapshot of the score, to show how it moves.
     const day = now.toISOString().slice(0, 10);
+    // The last snapshot from an earlier day — what today's score is explained against.
+    const previousSnapshot = await this.connection
+      .collection(SNAPSHOTS)
+      .findOne({ organizationId, customerId, day: { $lt: day } }, { sort: { day: -1 } })
+      .catch(() => null);
     if (health.score !== null) {
       await this.connection
         .collection(SNAPSHOTS)
@@ -520,7 +588,19 @@ export class Customer360Service implements OnModuleInit {
     });
 
     const d = g.basis.detail;
+    const lifecycleView = this.lifecycleView(g, input);
     return {
+      ...lifecycleView,
+      healthChange: explainHealthChange(
+        previousSnapshot
+          ? {
+              day: text(previousSnapshot.day),
+              score: typeof previousSnapshot.score === 'number' ? previousSnapshot.score : null,
+              parts: Array.isArray(previousSnapshot.parts) ? (previousSnapshot.parts as Doc[]).map((p) => ({ key: text(p.key), score: typeof p.score === 'number' ? p.score : null })) : [],
+            }
+          : undefined,
+        health,
+      ),
       business: { id: g.business.id, name: g.business.name, isMain: g.business.isMain, currency: d.currency },
       customer: {
         id: d.id,

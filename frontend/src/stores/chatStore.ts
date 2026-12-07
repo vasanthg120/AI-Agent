@@ -1,7 +1,8 @@
 import { create } from 'zustand';
 import { chatService, type StreamController } from '@/services/chatService';
 import { generateId } from '@/utils/id';
-import type { ChatMessage, Conversation, MessageAttachment } from '@/types';
+import { attachHistory } from '@/features/chat/executionView';
+import type { ChatMessage, Conversation, ExecutionHistoryState, MessageAttachment } from '@/types';
 
 export type ConversationFilter = 'all' | 'pinned' | 'favorites' | 'archived';
 
@@ -20,9 +21,12 @@ interface ChatState {
   searchQuery: string;
   filter: ConversationFilter;
   streamController: StreamController | null;
+  executionHistory: Record<string, ExecutionHistoryState>;
 
   loadConversations: () => Promise<void>;
   selectConversation: (id: string) => Promise<void>;
+  // The saved agent hierarchy (Phase 8.1), merged into this conversation's replies.
+  loadExecutionHistory: (id: string) => Promise<void>;
   startNewConversation: () => void;
   // "Test Agent" deep-link (Agent Builder Phase 1) — pre-selects a persona
   // for a brand-new conversation without the user manually @mentioning it.
@@ -103,6 +107,15 @@ function streamAssistantReply(
           },
         }));
       },
+      onRequestStarted: (requestId) => {
+        // Phase 8.3: the running reply knows its own turn from the start.
+        set((state) => ({
+          messages: {
+            ...state.messages,
+            [workingId]: (state.messages[workingId] ?? []).map((m) => (m.id === placeholderId ? { ...m, requestId } : m)),
+          },
+        }));
+      },
       onExecution: (execution) => {
         set((state) => ({
           messages: {
@@ -151,6 +164,23 @@ function streamAssistantReply(
             conversations,
           };
         });
+        // The saved record exists only once the request has ended, and carries the
+        // agents' real start and end times. Fetched for a delegated reply only,
+        // and matched by agent id; if it fails the panel simply has no times.
+        const finished = (useChatStore.getState().messages[finalId || workingId] ?? []).find((m) => m.id === placeholderId);
+        if (finished?.execution?.agents.length) {
+          const target = finalId || workingId;
+          void (async () => {
+            try {
+              const items = await chatService.getExecutionHistory(target, { limit: 3, maxPages: 1 });
+              set((state) => ({
+                messages: { ...state.messages, [target]: attachHistory(state.messages[target] ?? [], items, { idsOnly: true }) },
+              }));
+            } catch {
+              // No saved times; the live view stays as it was.
+            }
+          })();
+        }
       },
       onError: () => {
         set((state) => ({
@@ -186,6 +216,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
   searchQuery: '',
   filter: 'all',
   streamController: null,
+  executionHistory: {},
 
   async loadConversations() {
     set({ isLoadingConversations: true });
@@ -217,6 +248,24 @@ export const useChatStore = create<ChatState>((set, get) => ({
       isLoadingMessages: false,
       activeAgentId: agentId ?? null,
     }));
+    // Not awaited: the conversation shows at once and the agent panels fill in.
+    void get().loadExecutionHistory(id);
+  },
+
+  async loadExecutionHistory(id) {
+    if (id.startsWith('pending_')) return;
+    set((state) => ({ executionHistory: { ...state.executionHistory, [id]: 'loading' } }));
+    try {
+      const items = await chatService.getExecutionHistory(id);
+      // Applied to whatever the messages are now, so a live reply that began
+      // while this was loading keeps its events (ids make the merge safe).
+      set((state) => ({
+        messages: { ...state.messages, [id]: attachHistory(state.messages[id] ?? [], items) },
+        executionHistory: { ...state.executionHistory, [id]: 'loaded' },
+      }));
+    } catch {
+      set((state) => ({ executionHistory: { ...state.executionHistory, [id]: 'error' } }));
+    }
   },
 
   startNewConversation() {

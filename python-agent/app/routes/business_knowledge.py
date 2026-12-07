@@ -19,7 +19,7 @@ from app.rag.loader import load_text
 from app.rag.retriever import retrieve_business_knowledge
 from app.rag.splitter import split_text
 from app.rag.vector_store import delete_by_document_id, upsert_chunks
-from app.security import get_current_user
+from app.security import assert_organization_matches, get_current_user
 
 router = APIRouter()
 
@@ -57,6 +57,7 @@ class BusinessKnowledgeChatRequest(BaseModel):
 def sync_business_profile(payload: BusinessProfileSyncRequest, user: dict = Depends(get_current_user)):
     if not payload.organizationId:
         raise HTTPException(400, "organizationId is required")
+    assert_organization_matches(payload.organizationId, user)
 
     document_id = str(uuid.uuid5(_PROFILE_NAMESPACE, f"business_profile:{payload.organizationId}"))
     # Idempotent no-op the first time a given org syncs; on every later save
@@ -92,6 +93,7 @@ def chat_business_knowledge(payload: BusinessKnowledgeChatRequest, user: dict = 
     """
     if not payload.organizationId:
         raise HTTPException(400, "organizationId is required")
+    assert_organization_matches(payload.organizationId, user)
 
     hits = retrieve_business_knowledge(payload.question, payload.organizationId)
 
@@ -193,5 +195,9 @@ async def extract_business_knowledge_document(
 
 @router.post("/business-knowledge/documents/discard-source")
 def discard_business_document_source(payload: SourceRef, user: dict = Depends(get_current_user)):
-    delete_by_document_id(payload.documentId)
+    # Only the caller's own business's points of that document.
+    organization_id = user.get("organizationId")
+    if not organization_id:
+        raise HTTPException(400, "organizationId is required")
+    delete_by_document_id(payload.documentId, organization_id)
     return {"status": "discarded"}

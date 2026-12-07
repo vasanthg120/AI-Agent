@@ -102,10 +102,10 @@ export interface UploadSource {
 export interface CloudProvider {
   readonly id: CloudProviderId;
   /** Whether the platform has this provider's OAuth app keys. */
-  configured(): boolean;
+  configured(): boolean | Promise<boolean>;
   /** The permissions it asks for, in words. */
   permissions(scope: string): string[];
-  authorizeUrl(state: string): string;
+  authorizeUrl(state: string): string | Promise<string>;
   exchangeCode(code: string): Promise<CloudTokens>;
   refresh(refreshToken: string): Promise<CloudTokens>;
   account(accessToken: string): Promise<CloudAccount>;

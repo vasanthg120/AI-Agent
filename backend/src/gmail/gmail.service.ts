@@ -224,6 +224,47 @@ export class GmailService {
     }
   }
 
+  /** A live access token for one stored connection, refreshed when it is about to expire — the same refresh
+   * python-agent's gmail_store.py performs, against the same platform app (Google refresh tokens are not rotated, so
+   * either side refreshing is safe). A refresh Google rejects marks the connection needs_reauth, exactly as that side
+   * does, and returns null. Used by the Customer Intelligence mail metadata sync (customer-automation/). */
+  async accessTokenFor(connectionId: string): Promise<string | null> {
+    const connection = await this.connectionModel.findById(connectionId);
+    if (!connection || connection.status === 'needs_reauth') return null;
+    if (connection.expiresAt && connection.expiresAt.getTime() > Date.now() + 60_000) return this.encryption.decrypt(connection.accessToken);
+    try {
+      const app = await this.resolveAppCredentials();
+      const body = new URLSearchParams({
+        client_id: app.clientId,
+        client_secret: app.clientSecret,
+        grant_type: 'refresh_token',
+        refresh_token: this.encryption.decrypt(connection.refreshToken),
+      });
+      const { data } = await firstValueFrom(
+        this.http.post<{ access_token?: string; expires_in?: number; refresh_token?: string }>(this.tokenEndpoint(), body.toString(), {
+          headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+        }),
+      );
+      if (!data.access_token) throw new Error('Google did not return an access token');
+      await this.connectionModel.updateOne(
+        { _id: connection._id },
+        {
+          $set: {
+            accessToken: this.encryption.encrypt(data.access_token),
+            expiresAt: new Date(Date.now() + (data.expires_in ?? 3600) * 1000),
+            ...(data.refresh_token ? { refreshToken: this.encryption.encrypt(data.refresh_token) } : {}),
+          },
+        },
+      );
+      return data.access_token;
+    } catch (err) {
+      const status = (err as { response?: { status?: number } }).response?.status;
+      // Only a definite rejection of the grant (400/401) means reconnect; a network blip is retried on the next run.
+      if (status === 400 || status === 401) await this.connectionModel.updateOne({ _id: connection._id }, { $set: { status: 'needs_reauth' } });
+      return null;
+    }
+  }
+
   private tokenEndpoint(): string {
     return 'https://oauth2.googleapis.com/token';
   }

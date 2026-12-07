@@ -3,6 +3,7 @@ import { InjectConnection } from '@nestjs/mongoose';
 import { Connection } from 'mongoose';
 import { deriveResponseStatus, ResponseStateFields } from '../email-intelligence/email-response-state';
 import { EmailRecord, FollowUpRecord } from './customer-timeline';
+import { answeredAt, CUSTOMER_MAIL } from './customer-mail-messages';
 
 /** The mail exchanged with one address, counted. */
 export interface EmailSummary {
@@ -129,7 +130,48 @@ export class CustomerMailService {
         if (sentAt) summary.activityAt.push(sentAt.getTime());
       }
     }
+    // Gmail (metadata synced by customer-automation/gmail-customer-sync.service.ts), counted the same way.
+    const gmail = await this.gmailMessages(organizationId, wanted);
+    const gmailSent = gmail.filter((m) => m.direction === 'sent');
+    for (const m of gmail) {
+      if (m.direction === 'received') {
+        const summary = summaryFor(m.fromAddress);
+        summary.received += 1;
+        summary.activityAt.push(m.at.getTime());
+        if (!summary.lastReceivedAt || m.at > summary.lastReceivedAt) summary.lastReceivedAt = m.at;
+        if (!answeredAt(m, gmailSent)) {
+          summary.unanswered += 1;
+          if (!summary.oldestUnansweredAt || m.at < summary.oldestUnansweredAt) summary.oldestUnansweredAt = m.at;
+        }
+      } else {
+        for (const address of m.customerAddresses.filter((a) => wanted.includes(a))) {
+          const summary = summaryFor(address);
+          summary.sent += 1;
+          summary.activityAt.push(m.at.getTime());
+          if (!summary.lastSentAt || m.at > summary.lastSentAt) summary.lastSentAt = m.at;
+        }
+      }
+    }
     return byAddress;
+  }
+
+  /** Gmail messages with these customer addresses, one per message (the same message in two colleagues' mailboxes is one). */
+  private async gmailMessages(organizationId: string, wanted: string[]) {
+    const docs = await this.connection
+      .collection(CUSTOMER_MAIL)
+      .find({ organizationId, customerAddresses: { $in: wanted } }, { projection: { direction: 1, fromAddress: 1, customerAddresses: 1, at: 1, threadId: 1, internetMessageId: 1, subject: 1, provider: 1 } })
+      .sort({ at: -1 })
+      .limit(MAX_EMAILS * 10)
+      .toArray()
+      .catch(() => []);
+    const seen = new Set<string>();
+    return docs.flatMap((d) => {
+      const at = asDate(d.at);
+      const key = text(d.internetMessageId) || d._id.toString();
+      if (!at || seen.has(key)) return [];
+      seen.add(key);
+      return [{ id: d._id.toString(), direction: (d.direction === 'sent' ? 'sent' : 'received') as 'sent' | 'received', fromAddress: lower(d.fromAddress), customerAddresses: (Array.isArray(d.customerAddresses) ? d.customerAddresses : []).map(lower), at, threadId: text(d.threadId) || undefined, internetMessageId: text(d.internetMessageId) || undefined, subject: text(d.subject) }];
+    });
   }
 
   /** Every email exchanged with these addresses (the customer may have more than one), and the follow-ups set on them. */
@@ -185,6 +227,21 @@ export class CustomerMailService {
         at,
         subject: text(m.subject) || '(no subject)',
         conversationId: text(m.conversationId) || undefined,
+      });
+    }
+    // Gmail: the same records, read from the metadata sync. A message already seen from Outlook (same Message-ID) is one email.
+    const gmail = (await this.gmailMessages(organizationId, wanted)).slice(0, MAX_EMAILS);
+    const gmailSent = gmail.filter((m) => m.direction === 'sent');
+    for (const m of gmail) {
+      if (!once(`${m.direction === 'sent' ? 'out' : 'in'}|${m.internetMessageId ?? m.id}`)) continue;
+      const replied = m.direction === 'received' ? answeredAt(m, gmailSent) : undefined;
+      emails.push({
+        id: m.id,
+        direction: m.direction,
+        at: m.at,
+        subject: m.subject || '(no subject)',
+        conversationId: m.threadId ? `gmail:${m.threadId}` : undefined,
+        ...(m.direction === 'received' ? { needsReply: !replied, answeredAt: replied } : {}),
       });
     }
 

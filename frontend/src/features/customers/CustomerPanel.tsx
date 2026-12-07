@@ -20,9 +20,11 @@ import type { DropdownItem } from '@/components/ui';
 import { customersService, type CustomerDetail, type Stage, type StageKey } from '@/services/customersService';
 import { extractErrorMessage } from '@/utils/errors';
 import { ActivityTab } from './panel/ActivityTab';
+import { Customer360Tab } from './panel/Customer360Tab';
 import { EditCustomerModal } from './EditCustomerModal';
 import { DetailsTab } from './panel/DetailsTab';
 import { DocumentsTab } from './panel/DocumentsTab';
+import { IntelligenceTab } from './panel/IntelligenceTab';
 import { JobsTab } from './panel/JobsTab';
 import { MailTab } from './panel/MailTab';
 import { StageMenu } from './panel/StageMenu';
@@ -31,7 +33,7 @@ import { CustomerDocuments } from './panel/CustomerDocuments';
 import { CommentsTab, TasksTab } from './panel/WorkspaceTabs';
 import styles from './panel/panel.module.css';
 
-export type PanelTab = 'details' | 'documents' | 'jobs' | 'mail' | 'activity' | 'comments' | 'tasks' | 'files';
+export type PanelTab = 'details' | 'customer360' | 'intelligence' | 'documents' | 'jobs' | 'mail' | 'activity' | 'comments' | 'tasks' | 'files';
 
 // What whoever opens the panel already knows about the customer: shown at once, until the rest has loaded.
 export interface CustomerPreview {
@@ -206,6 +208,10 @@ export function CustomerPanel({
   const count = (n: number | undefined) => (n ? ` (${n})` : '');
   const tabs = [
     { id: 'details', label: 'Details' },
+    // Customer 360° (additive): payments, communication, follow-up plan, lifecycle, health and next actions — kept up to date by itself.
+    { id: 'customer360', label: '360°' },
+    // Customer Growth (additive): purchase history, margin, reorder prediction, follow-up and recommendations.
+    { id: 'intelligence', label: 'Intelligence' },
     { id: 'documents', label: `SalesDocs${count(data?.documents.length)}` },
     { id: 'jobs', label: `Jobs${count(data?.jobs.length)}` },
     { id: 'mail', label: `Emails${count(data?.emails.length)}` },
@@ -420,6 +426,8 @@ export function CustomerPanel({
               onOpenJob={onOpenJob}
             />
           )}
+          {tab === 'customer360' && <Customer360Tab customerId={customerId} />}
+          {tab === 'intelligence' && <IntelligenceTab customerId={customerId} detail={data} />}
           {tab === 'jobs' && <JobsTab customerId={customerId} onOpenJob={onOpenJob} />}
           {tab === 'mail' && <MailTab detail={data} />}
           {tab === 'activity' && <ActivityTab detail={data} />}

@@ -92,9 +92,9 @@ export class CloudConnectionsService {
 
   // ---- connecting --------------------------------------------------------------
 
-  connectUrl(caller: JwtPayload, providerId: string, ownership: CloudOwnership): string {
+  async connectUrl(caller: JwtPayload, providerId: string, ownership: CloudOwnership): Promise<string> {
     const provider = this.provider(providerId);
-    if (!provider.configured())
+    if (!(await provider.configured()))
       throw new CloudError('not_configured', `${CLOUD_PROVIDER_LABEL[provider.id]} isn’t set up for HaiVE yet. Ask your HaiVE administrator to add its app keys.`);
     if (ownership === 'company' && !isOrgAdmin(caller)) throw new ForbiddenException('Only an owner or admin can connect the company account.');
     const state: CloudState = { sub: caller.sub, organizationId: caller.organizationId, purpose: STATE_PURPOSE, provider: provider.id, ownership };
@@ -298,13 +298,14 @@ export class CloudConnectionsService {
         .exec();
       for (const grant of visible) grantCounts.set(grant.connectionId, (grantCounts.get(grant.connectionId) ?? 0) + 1);
     }
-    return CLOUD_PROVIDERS.map((id) => {
+    const configured = await Promise.all(CLOUD_PROVIDERS.map((id) => this.providers[id].configured()));
+    return CLOUD_PROVIDERS.map((id, index) => {
       const company = companies.find((c) => c.provider === id);
       const shared = company ? (isOrgAdmin(caller) ? null : (grantCounts.get(company._id.toString()) ?? 0)) : undefined;
       return {
         id,
         label: CLOUD_PROVIDER_LABEL[id],
-        configured: this.providers[id].configured(),
+        configured: configured[index],
         mine: connections.filter((c) => c.ownership === 'personal' && c.provider === id).map((c) => this.view(c, caller, names)),
         // Someone with no folder shared with their role has nothing to open in it.
         company: company && (shared === null || (shared ?? 0) > 0) ? this.view(company, caller, names, shared) : null,

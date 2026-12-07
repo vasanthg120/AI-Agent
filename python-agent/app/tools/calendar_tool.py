@@ -2,7 +2,6 @@ from datetime import datetime, timedelta
 
 import requests
 
-from app.config import settings
 from app.integrations import ms_graph
 from app.memory import outlook_store
 
@@ -32,7 +31,7 @@ SPEC = {
 def run(tool_input: dict, context: dict) -> str:
     action = tool_input.get("action", "list_events")
 
-    if not settings.ms_graph_client_id:
+    if not outlook_store.app_configured():
         if action == "list_events":
             return str([{"id": "evt-1", "title": "Weekly sync", "start": "2026-07-16T10:00:00Z"}])
         return (

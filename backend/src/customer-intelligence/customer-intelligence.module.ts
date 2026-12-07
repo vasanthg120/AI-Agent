@@ -90,6 +90,8 @@ import { TeamScopeModule } from '../team-activity/team-scope.module';
   // comment on why that's safe).
   // CustomerDirectoryService: the Dialer's Contacts search (calling/) reads
   // the same directory the Customers page shows.
-  exports: [CustomerJobsService, CustomerDirectoryService, PaymentReconciliationService],
+  // Customer360Service / CustomerWorkspaceService: read by customer-automation/ (follow-up plan → Tasks, remittance
+  // evidence ownership checks) — one-directional, that module is never imported back.
+  exports: [CustomerJobsService, CustomerDirectoryService, PaymentReconciliationService, Customer360Service, CustomerWorkspaceService],
 })
 export class CustomerIntelligenceModule {}

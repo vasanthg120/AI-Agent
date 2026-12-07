@@ -1,6 +1,5 @@
 import requests
 
-from app.config import settings
 from app.integrations import ms_graph
 from app.memory import outlook_store
 
@@ -24,7 +23,7 @@ SPEC = {
 def run(tool_input: dict, context: dict) -> str:
     resource = tool_input.get("resource", "emails")
 
-    if not settings.ms_graph_client_id:
+    if not outlook_store.app_configured():
         placeholder = {
             "emails": [
                 {

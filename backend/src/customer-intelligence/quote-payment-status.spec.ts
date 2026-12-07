@@ -107,7 +107,8 @@ describe('duplicates and currencies', () => {
 describe('several providers on one quote', () => {
   it('separate genuine payments from two providers add up and both provider names are reported', () =>
     expect(sum([ref({ id: 's1', amount: 20000 }), ref({ id: 'st1', provider: 'stripe', amount: 16850 })])).toMatchObject({ status: 'paid', paidAmount: 368.5, gateway: 'Square, Stripe' }));
-  it('an unknown provider keeps its own recorded name (nothing is invented)', () => expect(sum([ref({ id: 'x1', provider: 'xero' })]).gateway).toBe('xero'));
+  it('an unknown provider keeps its own recorded name (nothing is invented)', () => expect(sum([ref({ id: 'x1', provider: 'paypal' })]).gateway).toBe('paypal'));
+  it('the accounting ledgers (now synced) carry their product names', () => expect(sum([ref({ id: 'x1', provider: 'xero' })]).gateway).toBe('Xero'));
   it('no gateway payment means no gateway name', () => expect(sum([], 368.5, { recordedPaid: 100 }).gateway).toBeUndefined());
   it('Hoops-recorded money larger than the gateway part is not summed with it', () => expect(sum([ref({ amount: 20000 })], 368.5, { recordedPaid: 368.5 }).paidAmount).toBe(368.5));
 });

@@ -43,6 +43,8 @@ import { ZohoPayrollModule } from './zohopayroll/zohopayroll.module';
 import { MyobModule } from './myob/myob.module';
 import { SalesforceModule } from './salesforce/salesforce.module';
 import { CustomerIntelligenceModule } from './customer-intelligence/customer-intelligence.module';
+import { CustomerGrowthModule } from './customer-growth/customer-growth.module';
+import { CustomerAutomationModule } from './customer-automation/customer-automation.module';
 import { CloudFilesModule } from './cloud-files/cloud-files.module';
 import { CallCopilotModule } from './call-copilot/call-copilot.module';
 import { BusinessKnowledgeModule } from './business-knowledge/business-knowledge.module';
@@ -127,6 +129,8 @@ import { ModulePermissionInterceptor } from './common/permissions/module-permiss
     SalesforceModule,
     LangfuseModule,
     CustomerIntelligenceModule,
+    CustomerGrowthModule,
+    CustomerAutomationModule,
     CloudFilesModule,
     CallCopilotModule,
     BusinessKnowledgeModule,

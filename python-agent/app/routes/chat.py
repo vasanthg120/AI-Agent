@@ -8,7 +8,7 @@ from contextlib import contextmanager
 
 from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import StreamingResponse
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from app.agent import cancellation
 from app.agent.governance import config as governance_config
@@ -247,7 +247,9 @@ def chat(payload: ChatRequest, user: dict = Depends(get_current_user)):
     monitoring.finish(request_id, organization_id)
     _extract_memory_in_background(payload.user_id, payload.message, reply)
     _perf(request_id, "total", turn_started_at)
-    return ChatResponse(reply=reply, tools_used=result["tools_used"], suggestions=result.get("suggestions", []))
+    return ChatResponse(
+        reply=reply, tools_used=result["tools_used"], suggestions=result.get("suggestions", []), request_id=request_id
+    )
 
 
 @router.post("/chat/stream")
@@ -308,6 +310,17 @@ def chat_stream(payload: ChatRequest, user: dict = Depends(get_current_user)):
 
     def event_source():
         q: "queue.Queue[dict | None]" = queue.Queue()
+        # Phase 8.3: the turn is registered for cancellation under its own
+        # request id before anything is sent, and the id is the first frame,
+        # so the browser can stop this turn (and its child agents) alone while
+        # other turns in the conversation keep running. Removed in run()'s
+        # finally. The id is server-generated; the caller never chooses it.
+        cancel_event = (
+            cancellation.start(payload.conversation_id, payload.user_id, organization_id, request_id)
+            if payload.conversation_id
+            else None
+        )
+        q.put({"type": "request_started", "request_id": request_id})
 
         def run():
             delegation: dict = {}
@@ -337,6 +350,7 @@ def chat_stream(payload: ChatRequest, user: dict = Depends(get_current_user)):
                             "allowed_tools": persona.allowed_tools,
                             "model_tier": persona.model_tier,
                             "request_id": request_id,
+                            "cancel_event": cancel_event,
                             **_delegation_state(organization_id, payload.user_id, request_id, delegation),
                         }
                     )
@@ -350,14 +364,26 @@ def chat_stream(payload: ChatRequest, user: dict = Depends(get_current_user)):
                 monitoring.finish(request_id, organization_id)
                 _extract_memory_in_background(payload.user_id, payload.message, reply)
                 _perf(request_id, "total", turn_started_at)
-                q.put({"type": "done", "reply": reply, "tools_used": result["tools_used"], "suggestions": result.get("suggestions", [])})
+                # request_id: generated above, never taken from the caller; it
+                # names this turn's delegated execution record, so the saved
+                # reply can be linked to it (Phase 8.2).
+                q.put({
+                    "type": "done", "reply": reply, "tools_used": result["tools_used"],
+                    "suggestions": result.get("suggestions", []), "request_id": request_id,
+                    # Phase 8.3: only present when this turn was stopped, so the
+                    # saved reply can say so after a reload.
+                    **({"cancelled": True} if cancel_event is not None and cancel_event.is_set() else {}),
+                })
             except Exception as exc:
                 # No effect when the execution already finished above.
                 monitoring.finish(request_id, organization_id, error=exc, source="chat_stream")
                 if not settlement_started:  # never release what is being settled
                     _close_failed_turn(organization_id, payload.user_id, request_id, delegation)
-                q.put({"type": "error", "message": for_client(exc)})
+                # A failed delegated run is still recorded, so its reply is linked too.
+                q.put({"type": "error", "message": for_client(exc), "request_id": request_id})
             finally:
+                if cancel_event is not None:
+                    cancellation.finish(payload.conversation_id, cancel_event)
                 q.put(None)
 
         threading.Thread(target=run, daemon=True).start()
@@ -369,6 +395,11 @@ def chat_stream(payload: ChatRequest, user: dict = Depends(get_current_user)):
 
 class CancelRequest(BaseModel):
     conversation_id: str
+    # Phase 8.3, optional: the server-generated id from the turn's
+    # request_started frame. Only the shape is checked here; whether it names
+    # a running turn of this caller, in this organization and conversation, is
+    # decided by the registry, which never trusts the value beyond a lookup.
+    request_id: str | None = Field(default=None, pattern=r"^[A-Za-z0-9-]{8,64}$")
 
 
 @router.post("/chat/stream/cancel")
@@ -376,5 +407,11 @@ def cancel_stream(payload: CancelRequest, user: dict = Depends(get_current_user)
     """Signals app.agent.cancellation for an in-flight /chat/stream request on
     this conversation — a no-op (cancelled: false) if nothing is running for
     it, e.g. it already finished before this arrived. Only the caller's own
-    turns, in their own organization, are cancelled."""
-    return {"cancelled": cancellation.request_cancel(payload.conversation_id, user["sub"], user.get("organizationId"))}
+    turns, in their own organization, are cancelled. With request_id, only that
+    turn (and its child agents) is cancelled; without it, every one of the
+    caller's turns in the conversation, as before."""
+    return {
+        "cancelled": cancellation.request_cancel(
+            payload.conversation_id, user["sub"], user.get("organizationId"), request_id=payload.request_id
+        )
+    }

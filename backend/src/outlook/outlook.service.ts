@@ -6,6 +6,7 @@ import { Model, Types } from 'mongoose';
 import { firstValueFrom } from 'rxjs';
 import { EncryptionService } from '../common/encryption/encryption.service';
 import { IntegrationsService } from '../integrations/integrations.service';
+import { MicrosoftAppCredentials, requireMicrosoftAppCredentials } from '../integrations/microsoft-app-credentials';
 import { UsersService } from '../users/users.service';
 import { OutlookConnection, OutlookConnectionDocument } from './schemas/outlook-connection.schema';
 import {
@@ -61,14 +62,9 @@ export function isAdminConsentRequiredError(errorDescription?: string): boolean 
   return /AADSTS90094|admin approval|admin consent/i.test(errorDescription);
 }
 
-// Same fixed scope every other platform-wide "bring your own OAuth app"
-// credential uses (gmail.service.ts, xero.service.ts, myob.service.ts) —
-// one Azure App Registration for every organization's Outlook mailboxes.
-const PLATFORM_INTEGRATION_SCOPE = 'platform';
-
 /**
  * Per-user delegated Microsoft Graph auth, against ONE platform-owned Azure
- * App Registration (MS_GRAPH_CLIENT_ID/SECRET below) — every organization
+ * App Registration (saved in the database by a HaiVE admin) — every organization
  * connects through the same app; customers never see or provide OAuth
  * credentials of their own. A user can connect several mailboxes; exactly
  * one is "active" at a time — that's the one python-agent reads/refreshes
@@ -88,40 +84,24 @@ export class OutlookService {
     private tenantAuthModel: Model<MicrosoftTenantAuthorizationDocument>,
   ) {}
 
-  private get configured(): boolean {
-    return Boolean(this.config.get<string>('integrations.msGraph.clientId'));
+  /** The platform's Azure App Registration, saved by a HaiVE admin in
+   * Admin → Settings → Outlook OAuth (POST /integrations/admin/outlook/app-credentials).
+   * Read from the database on every call — never from environment variables —
+   * so replacing it in the UI takes effect immediately without a restart. */
+  private resolveAppCredentials(): Promise<MicrosoftAppCredentials> {
+    return requireMicrosoftAppCredentials(this.integrations);
   }
 
-  /** The platform's Azure App Registration (Client ID/Secret) — saved via a
-   * Haive platform admin (POST /integrations/admin/outlook/app-credentials,
-   * see admin-integrations.controller.ts), falling back to
-   * MS_GRAPH_CLIENT_ID/MS_GRAPH_CLIENT_SECRET env vars only for a deployment
-   * that configured those before this existed. Backward compatible by
-   * design, not by accident: every already-connected mailbox's refresh
-   * token was minted against whichever app was active when that mailbox
-   * connected, so this must keep resolving the SAME one on every call
-   * rather than silently preferring the DB once both happen to be present —
-   * env vars stay a fully supported fallback, not a temporary shim that
-   * breaks existing connections the moment a platform admin saves DB
-   * credentials for the first time. Throws a clear, user-facing error if
-   * neither is configured, same shape as GMAIL_APP_CREDENTIALS_REQUIRED. */
-  private async resolveAppCredentials(): Promise<{ clientId: string; clientSecret: string }> {
-    const saved = await this.integrations.resolveOAuthAppCredentials(PLATFORM_INTEGRATION_SCOPE, 'outlook');
-    if (saved) return saved;
+  /** Redirect URIs: the one saved with the app if any, else the backend's default route. */
+  private redirectUri(app: MicrosoftAppCredentials): string {
+    return app.redirectUri || this.config.get<string>('integrations.msGraph.redirectUri') || '';
+  }
 
-    const envClientId = this.config.get<string>('integrations.msGraph.clientId');
-    const envClientSecret = this.config.get<string>('integrations.msGraph.clientSecret');
-    if (!envClientId || !envClientSecret) {
-      throw new BadRequestException({
-        code: 'OUTLOOK_APP_CREDENTIALS_REQUIRED',
-        message: 'Outlook is not available yet — ask your Haive administrator to configure Microsoft OAuth.',
-      });
-    }
-    return { clientId: envClientId, clientSecret: envClientSecret };
+  private adminConsentRedirectUri(app: MicrosoftAppCredentials): string {
+    return app.adminConsentRedirectUri || this.config.get<string>('integrations.msGraph.adminConsentRedirectUri') || '';
   }
 
   async getEmails() {
-    if (!this.configured) return this.placeholderEmails();
     return this.placeholderEmails();
   }
 
@@ -145,13 +125,12 @@ export class OutlookService {
   }
 
   async buildAuthorizeUrl(state: string): Promise<string> {
-    const { clientId } = await this.resolveAppCredentials();
-    const redirectUri = this.config.get<string>('integrations.msGraph.redirectUri');
+    const app = await this.resolveAppCredentials();
 
     const params = new URLSearchParams({
-      client_id: clientId,
+      client_id: app.clientId,
       response_type: 'code',
-      redirect_uri: redirectUri ?? '',
+      redirect_uri: this.redirectUri(app),
       response_mode: 'query',
       scope: GRAPH_SCOPES,
       // Always show Microsoft's account picker rather than silently reusing
@@ -183,12 +162,11 @@ export class OutlookService {
    * an individual user could already consent to themselves, just granted
    * once for everyone instead of one at a time. */
   async buildAdminConsentUrl(state: string): Promise<string> {
-    const { clientId } = await this.resolveAppCredentials();
-    const redirectUri = this.config.get<string>('integrations.msGraph.adminConsentRedirectUri');
+    const app = await this.resolveAppCredentials();
 
     const params = new URLSearchParams({
-      client_id: clientId,
-      redirect_uri: redirectUri ?? '',
+      client_id: app.clientId,
+      redirect_uri: this.adminConsentRedirectUri(app),
       state,
     });
     return `https://login.microsoftonline.com/organizations/adminconsent?${params.toString()}`;
@@ -371,15 +349,14 @@ export class OutlookService {
   }
 
   private async exchangeCode(code: string): Promise<TokenResponse> {
-    const { clientId, clientSecret } = await this.resolveAppCredentials();
-    const redirectUri = this.config.get<string>('integrations.msGraph.redirectUri');
+    const app = await this.resolveAppCredentials();
 
     const body = new URLSearchParams({
-      client_id: clientId,
-      client_secret: clientSecret,
+      client_id: app.clientId,
+      client_secret: app.clientSecret,
       grant_type: 'authorization_code',
       code,
-      redirect_uri: redirectUri ?? '',
+      redirect_uri: this.redirectUri(app),
       scope: GRAPH_SCOPES,
     });
 

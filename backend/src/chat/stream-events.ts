@@ -29,8 +29,18 @@ export interface AgentReportEntry {
   confidence?: string;
 }
 
+/** python-agent's request ids are uuid4 strings. Anything else is dropped
+ * rather than stored, so a malformed value can never reach a query or a page. */
+const REQUEST_ID = /^[A-Za-z0-9-]{8,64}$/;
+
+export function safeRequestId(value: unknown): string | undefined {
+  return typeof value === 'string' && REQUEST_ID.test(value) ? value : undefined;
+}
+
 export interface StreamEvent {
-  type: 'delta' | 'progress' | 'reasoning' | 'plan' | 'agent_done' | 'reflecting' | AgentActivityType | RequestActivityType;
+  // request_started (Phase 8.3): python-agent's first frame, naming the turn.
+  type: 'delta' | 'progress' | 'reasoning' | 'plan' | 'agent_done' | 'reflecting' | 'request_started' | AgentActivityType | RequestActivityType;
+  request_id?: string;
   text?: string;
   tool?: string;
   agents?: string[];
@@ -151,6 +161,10 @@ export function toStreamEvent(frame: unknown): StreamEvent | null {
   const type = raw.type;
   if (typeof type !== 'string') return null;
   if (LEGACY_TYPES.has(type)) return raw as unknown as StreamEvent;
+  if (type === 'request_started') {
+    const requestId = safeRequestId(raw.request_id);
+    return requestId ? { type, request_id: requestId } : null;
+  }
   if (type === 'agent_stage') {
     return typeof raw.stage === 'string' && STAGES.includes(raw.stage) ? { type, stage: raw.stage } : null;
   }

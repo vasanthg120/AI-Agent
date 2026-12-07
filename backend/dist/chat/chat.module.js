@@ -19,6 +19,7 @@ const conversation_schema_1 = require("./schemas/conversation.schema");
 const chat_attachments_controller_1 = require("./chat-attachments.controller");
 const chat_attachments_service_1 = require("./chat-attachments.service");
 const chat_controller_1 = require("./chat.controller");
+const chat_execution_history_service_1 = require("./chat-execution-history.service");
 const chat_gateway_1 = require("./chat.gateway");
 const chat_service_1 = require("./chat.service");
 let ChatModule = class ChatModule {
@@ -37,7 +38,7 @@ exports.ChatModule = ChatModule = __decorate([
             users_module_1.UsersModule,
         ],
         controllers: [chat_attachments_controller_1.ChatAttachmentsController, chat_controller_1.ChatController],
-        providers: [chat_service_1.ChatService, chat_attachments_service_1.ChatAttachmentsService, chat_gateway_1.ChatGateway, redis_cache_service_1.RedisCacheService],
+        providers: [chat_service_1.ChatService, chat_attachments_service_1.ChatAttachmentsService, chat_gateway_1.ChatGateway, redis_cache_service_1.RedisCacheService, chat_execution_history_service_1.ChatExecutionHistoryService],
         exports: [chat_service_1.ChatService, chat_gateway_1.ChatGateway],
     })
 ], ChatModule);

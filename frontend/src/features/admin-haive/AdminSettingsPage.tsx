@@ -6,7 +6,7 @@ import { Badge, Button, Card, Input, Modal, SectionCard, Skeleton, Switch, Tabs 
 import { billingSettingsAdminService, type BillingSettings } from '@/services/billingSettingsAdminService';
 import { billingCatalogAdminService, type AdminTaxRate } from '@/services/billingCatalogAdminService';
 import { billingMigrationAdminService, type MigrationRunResult } from '@/services/billingMigrationAdminService';
-import { adminIntegrationsService, type AiProvider } from '@/services/adminIntegrationsService';
+import { adminIntegrationsService, type AiProvider, type OutlookAppCredentialsStatus } from '@/services/adminIntegrationsService';
 import {
   billingProviderPricingAdminService,
   type CreateProviderPricingPayload,
@@ -808,16 +808,17 @@ function GmailOAuthTab() {
   );
 }
 
-// Outlook's Azure App Registration — same shape as GmailOAuthTab above (one
-// platform-wide Client ID/Secret pair every organization's Outlook mailbox
-// connections authorize against). Removes the need for MS_GRAPH_CLIENT_SECRET
-// in the backend's .env, which is now only a backward-compatible fallback
-// (see outlook.service.ts's resolveAppCredentials).
+// Outlook / OneDrive's Azure App Registration — same shape as GmailOAuthTab
+// above (one platform-wide Client ID/Secret pair every organization's Outlook
+// mailbox and OneDrive connections authorize against). This is the ONLY place
+// it is set: the backend and AI service read it from the database, never .env.
 function OutlookOAuthTab() {
-  const [status, setStatus] = useState<{ configured: boolean; clientId?: string } | 'loading' | 'error'>('loading');
+  const [status, setStatus] = useState<OutlookAppCredentialsStatus | 'loading' | 'error'>('loading');
   const [modalOpen, setModalOpen] = useState(false);
   const [clientId, setClientId] = useState('');
   const [clientSecret, setClientSecret] = useState('');
+  const [redirectUri, setRedirectUri] = useState('');
+  const [adminConsentRedirectUri, setAdminConsentRedirectUri] = useState('');
   const [saving, setSaving] = useState(false);
 
   const load = () => {
@@ -833,8 +834,13 @@ function OutlookOAuthTab() {
   useEffect(load, []);
 
   const openModal = () => {
-    setClientId('');
+    const current = status !== 'loading' && status !== 'error' ? status : undefined;
+    // Pre-fill a valid saved ID (only the secret must be re-entered); never pre-fill
+    // an invalid one, which is usually the secret pasted into the wrong field.
+    setClientId(current?.clientIdValid ? (current.clientId ?? '') : '');
     setClientSecret('');
+    setRedirectUri(current?.redirectUri ?? '');
+    setAdminConsentRedirectUri(current?.adminConsentRedirectUri ?? '');
     setModalOpen(true);
   };
 
@@ -843,10 +849,23 @@ function OutlookOAuthTab() {
       toast.error('Enter both the Application (Client) ID and Client Secret.');
       return;
     }
+    if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(clientId.trim())) {
+      toast.error('Application (Client) ID must be a GUID (Azure → App registrations → Overview). The secret goes in the Client Secret field.');
+      return;
+    }
     setSaving(true);
     try {
-      await adminIntegrationsService.saveOutlookAppCredentials({ clientId: clientId.trim(), clientSecret: clientSecret.trim() });
-      toast.success('Outlook OAuth app saved — every organization can now connect Outlook.');
+      const defaults = status !== 'loading' && status !== 'error' ? status.defaults : undefined;
+      // Send a return address only when it differs from the backend's default, so
+      // the default keeps following the backend's own configuration.
+      const custom = (value: string, fallback?: string) => (value.trim() && value.trim() !== fallback ? value.trim() : undefined);
+      await adminIntegrationsService.saveOutlookAppCredentials({
+        clientId: clientId.trim(),
+        clientSecret: clientSecret.trim(),
+        redirectUri: custom(redirectUri, defaults?.redirectUri),
+        adminConsentRedirectUri: custom(adminConsentRedirectUri, defaults?.adminConsentRedirectUri),
+      });
+      toast.success('Microsoft app saved — every organization can now connect Outlook and OneDrive.');
       setModalOpen(false);
       setClientSecret('');
       load();
@@ -858,6 +877,7 @@ function OutlookOAuthTab() {
   };
 
   const configured = status !== 'loading' && status !== 'error' && status.configured;
+  const invalidClientId = configured && status.clientIdValid === false;
 
   return (
     <div style={{ maxWidth: 420 }}>
@@ -873,25 +893,34 @@ function OutlookOAuthTab() {
           {status === 'loading' && <Badge variant="neutral">Checking...</Badge>}
           {status === 'error' && <Badge variant="danger" dot>Error</Badge>}
           {status !== 'loading' && status !== 'error' && (
-            <Badge variant={configured ? 'success' : 'neutral'} dot>
-              {configured ? 'Configured' : 'Not configured'}
+            <Badge variant={invalidClientId ? 'danger' : configured ? 'success' : 'neutral'} dot>
+              {invalidClientId ? 'Invalid Client ID' : configured ? 'Configured' : 'Not configured'}
             </Badge>
           )}
         </div>
         <p className={integrationsStyles.cardDescription}>
-          The one Azure App Registration every organization's Outlook mailbox connections authorize against. Without
-          this configured (here or via the legacy MS_GRAPH_CLIENT_ID/SECRET environment variables), "Connect Outlook"
-          on the customer Settings → Integrations page tells users to contact an administrator instead of attempting
-          to connect.
+          The one Azure App Registration every organization's Outlook mailbox and OneDrive connections authorize
+          against. It is read only from here (not from environment variables). Until it is configured, "Connect
+          Outlook" on Settings → Integrations tells users to contact an administrator.
         </p>
+        {invalidClientId && (
+          <p className={integrationsStyles.cardDescription} style={{ color: 'var(--color-danger, #c0392b)' }}>
+            The saved Client ID is not a GUID — it looks like the client secret Value was entered there, so Microsoft
+            answers "AADSTS700016: application not found". Click Replace Credentials and enter the Application (client)
+            ID from the app's Overview page.
+          </p>
+        )}
         {/* status !== 'loading'/'error' is redundant here (TS 4.4's aliased-
             condition narrowing already proves it from `configured` alone,
             which is why the now-removed explicit checks tripped TS2367 — a
             true/false-literal comparison against a type status can no
             longer be at this point) but was otherwise harmless until a
             TypeScript upgrade turned it into a hard error. */}
-        {configured && (
+        {configured && !invalidClientId && (
           <div className={integrationsStyles.keyPreview}>Client ID: {status.clientId}</div>
+        )}
+        {configured && status.redirectUri && (
+          <div className={integrationsStyles.keyPreview}>Redirect URI: {status.redirectUri}</div>
         )}
         <div className={integrationsStyles.cardFooter}>
           <Button size="sm" leftIcon={<FiKey />} onClick={openModal}>
@@ -909,6 +938,16 @@ function OutlookOAuthTab() {
         <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-4)' }}>
           <Input label="Application (Client) ID" value={clientId} onChange={(e) => setClientId(e.target.value)} autoFocus />
           <Input label="Client Secret Value" type="password" value={clientSecret} onChange={(e) => setClientSecret(e.target.value)} leftIcon={<FiKey />} />
+          <Input
+            label="Redirect URI (add it in Azure → Authentication)"
+            value={redirectUri}
+            onChange={(e) => setRedirectUri(e.target.value)}
+          />
+          <Input
+            label="Admin consent Redirect URI (add it in Azure → Authentication)"
+            value={adminConsentRedirectUri}
+            onChange={(e) => setAdminConsentRedirectUri(e.target.value)}
+          />
           <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 'var(--space-2)' }}>
             <Button variant="ghost" onClick={() => setModalOpen(false)}>
               Cancel

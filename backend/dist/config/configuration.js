@@ -68,8 +68,6 @@ exports.default = () => ({
             apiKey: process.env.CRM_API_KEY ?? '',
         },
         msGraph: {
-            clientId: process.env.MS_GRAPH_CLIENT_ID ?? '',
-            clientSecret: process.env.MS_GRAPH_CLIENT_SECRET ?? '',
             redirectUri: process.env.MS_GRAPH_REDIRECT_URI ?? 'http://localhost:3000/outlook/callback',
             adminConsentRedirectUri: process.env.MS_GRAPH_ADMIN_CONSENT_REDIRECT_URI ?? 'http://localhost:3000/outlook/admin-consent-callback',
         },
@@ -123,8 +121,6 @@ exports.default = () => ({
             redirectUri: process.env.GOOGLE_DRIVE_REDIRECT_URI ?? 'http://localhost:3000/cloud-files/google/callback',
         },
         microsoft: {
-            clientId: process.env.MS_GRAPH_CLIENT_ID ?? '',
-            clientSecret: process.env.MS_GRAPH_CLIENT_SECRET ?? '',
             redirectUri: process.env.MS_GRAPH_REDIRECT_URI ?? 'http://localhost:3000/outlook/callback',
         },
     },

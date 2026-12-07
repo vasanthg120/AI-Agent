@@ -9,6 +9,7 @@ import { CloudFilesController } from './cloud-files.controller';
 import { CloudFilesService } from './cloud-files.service';
 import { GoogleDriveProvider } from './providers/google-drive.provider';
 import { OneDriveProvider } from './providers/onedrive.provider';
+import { IntegrationsModule } from '../integrations/integrations.module';
 import { CloudConnection, CloudConnectionSchema } from './schemas/cloud-connection.schema';
 import { CloudFolderGrant, CloudFolderGrantSchema } from './schemas/cloud-folder-grant.schema';
 
@@ -36,6 +37,8 @@ import { CloudFolderGrant, CloudFolderGrantSchema } from './schemas/cloud-folder
     HttpModule.register({ timeout: 30_000 }),
     AuthModule,
     AuditModule,
+    // The Microsoft app OneDrive signs in with is saved in integration_credentials.
+    IntegrationsModule,
   ],
   controllers: [CloudFilesController],
   providers: [GoogleDriveProvider, OneDriveProvider, CloudConnectionsService, CloudAccessService, CloudFilesService],

@@ -13,6 +13,18 @@ import type { CredentialStatus } from './integrationsService';
 // or controls that scope.
 export type AiProvider = 'anthropic' | 'sarvam' | 'elevenlabs' | 'groq';
 
+export interface OutlookAppCredentialsStatus {
+  configured: boolean;
+  clientId?: string;
+  clientSecretMasked?: string;
+  /** False when the saved Client ID is not a GUID (e.g. a secret Value saved there). */
+  clientIdValid?: boolean;
+  /** Return addresses in effect — saved ones, else the backend's defaults. */
+  redirectUri?: string;
+  adminConsentRedirectUri?: string;
+  defaults?: { redirectUri: string; adminConsentRedirectUri: string };
+}
+
 export const adminIntegrationsService = {
   async connect(provider: AiProvider, apiKey: string): Promise<CredentialStatus> {
     const { data } = await adminAxiosClient.post<CredentialStatus>(`/integrations/admin/${provider}/connect`, { apiKey });
@@ -75,15 +87,19 @@ export const adminIntegrationsService = {
     await adminAxiosClient.post('/integrations/admin/myob/app-credentials', payload);
   },
 
-  // Outlook's Azure App Registration — same platform-wide shape as Gmail's
-  // pair above. Removes the need for MS_GRAPH_CLIENT_SECRET in the backend's
-  // .env, which is now only a backward-compatible fallback.
-  async getOutlookAppCredentialsStatus(): Promise<{ configured: boolean; clientId?: string; clientSecretMasked?: string }> {
+  // Outlook / OneDrive's Azure App Registration — the only place it is set
+  // (the backend and AI service read it from the database, never from .env).
+  async getOutlookAppCredentialsStatus(): Promise<OutlookAppCredentialsStatus> {
     const { data } = await adminAxiosClient.get('/integrations/admin/outlook/app-credentials');
     return data;
   },
 
-  async saveOutlookAppCredentials(payload: { clientId: string; clientSecret: string }): Promise<void> {
+  async saveOutlookAppCredentials(payload: {
+    clientId: string;
+    clientSecret: string;
+    redirectUri?: string;
+    adminConsentRedirectUri?: string;
+  }): Promise<void> {
     await adminAxiosClient.post('/integrations/admin/outlook/app-credentials', payload);
   },
 };

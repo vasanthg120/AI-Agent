@@ -14,9 +14,23 @@ import { reportFailure } from '../agent-monitoring/ingest/failure-reporter';
 import { JwtPayload } from '../auth/jwt-payload.interface';
 import { AI_ROLE_UNAVAILABLE_MESSAGE, UsersService } from '../users/users.service';
 import { ChatService } from './chat.service';
+import { safeRequestId } from './stream-events';
+
+/** A turn this socket started and that is still running (Phase 8.3). Recorded
+ * from python-agent's own request_started frame, never from the browser. */
+interface ActiveTurn {
+  conversationId: string;
+  userId: string;
+  organizationId?: string;
+}
 
 interface AuthedSocket extends Socket {
-  data: { user?: JwtPayload; token?: string };
+  data: { user?: JwtPayload; token?: string; activeTurns?: Map<string, ActiveTurn> };
+}
+
+function activeTurns(client: AuthedSocket): Map<string, ActiveTurn> {
+  client.data.activeTurns ??= new Map();
+  return client.data.activeTurns;
 }
 
 @WebSocketGateway({ namespace: '/chat', cors: { origin: true, credentials: true } })
@@ -149,6 +163,8 @@ export class ChatGateway implements OnGatewayConnection, OnGatewayDisconnect {
       Array.isArray(body.attachmentIds) && body.attachmentIds.every((id) => typeof id === 'string') ? body.attachmentIds.slice(0, 10) : undefined;
 
     const turnStartedAt = new Date();
+    // This turn's server-generated id, once python-agent names it (Phase 8.3).
+    let requestId: string | undefined;
     client.emit('typing', { typing: true });
     // Wrapped end-to-end: an unhandled rejection anywhere in this call
     // (Mongoose validation, python-agent unreachable, anything) used to die
@@ -167,7 +183,14 @@ export class ChatGateway implements OnGatewayConnection, OnGatewayDisconnect {
         body.message,
         body.conversationId,
         (event) => {
-          if (event.type === 'delta') {
+          if (event.type === 'request_started') {
+            // Only the first one counts, and only once the conversation is
+            // known (it always is by now: python-agent is called after it).
+            if (requestId || !event.request_id || !conversationId) return;
+            requestId = event.request_id;
+            activeTurns(client).set(requestId, { conversationId, userId: user.sub, organizationId: user.organizationId });
+            client.emit('requestStarted', { conversationId, requestId });
+          } else if (event.type === 'delta') {
             client.emit('chunk', { conversationId, delta: event.text });
           } else if (event.type === 'progress') {
             // agent_id is only present for a dynamic sub-agent's tool call.
@@ -224,6 +247,9 @@ export class ChatGateway implements OnGatewayConnection, OnGatewayDisconnect {
       // A refused attachment (expired, too many, not the caller's) explains itself; anything else stays generic.
       const message = err instanceof BadRequestException ? err.message : 'Something went wrong generating that reply. Please try again.';
       client.emit('error', { message });
+    } finally {
+      // The turn has ended: its id can no longer be stopped from here.
+      if (requestId) activeTurns(client).delete(requestId);
     }
   }
 
@@ -232,10 +258,39 @@ export class ChatGateway implements OnGatewayConnection, OnGatewayDisconnect {
    * rendering further chunks locally the instant this is sent (see
    * chatService.ts's StreamController.stop), this just also asks
    * python-agent to actually halt token generation server-side. */
+  //
+  // Phase 8.3: with a requestId, only that turn is stopped. The id is taken
+  // from the browser only as a name: it must be a turn this very socket
+  // started and is still running, for this conversation, user and
+  // organization (recorded from python-agent's request_started frame).
+  // Anything else stops nothing — a bad id never widens into a
+  // conversation-wide cancel. Without a requestId (an older page, or Stop
+  // pressed before the id arrived) the original behaviour is unchanged.
   @SubscribeMessage('cancel')
-  async onCancel(@ConnectedSocket() client: AuthedSocket, @MessageBody() body: { conversationId?: string }) {
+  async onCancel(
+    @ConnectedSocket() client: AuthedSocket,
+    @MessageBody() body: { conversationId?: unknown; requestId?: unknown },
+  ): Promise<{ cancelled: boolean }> {
     const token = client.data.token;
-    if (!token || !body.conversationId) return;
-    await this.chatService.cancelAgent(body.conversationId, token);
+    const user = client.data.user;
+    const conversationId = body?.conversationId;
+    if (!token || !user || typeof conversationId !== 'string' || !conversationId) return { cancelled: false };
+
+    if (body.requestId === undefined || body.requestId === null) {
+      return { cancelled: await this.chatService.cancelAgent(conversationId, token) };
+    }
+
+    const requestId = safeRequestId(body.requestId);
+    const turn = requestId ? client.data.activeTurns?.get(requestId) : undefined;
+    if (
+      !requestId ||
+      !turn ||
+      turn.conversationId !== conversationId ||
+      turn.userId !== user.sub ||
+      turn.organizationId !== user.organizationId
+    ) {
+      return { cancelled: false };
+    }
+    return { cancelled: await this.chatService.cancelAgent(conversationId, token, requestId) };
   }
 }

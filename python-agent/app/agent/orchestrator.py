@@ -662,11 +662,25 @@ def run(state_input: dict) -> dict:
     """Registers a cancellation handle for this request's conversation_id
     (see app.agent.cancellation) for the duration of the call, so /chat/stream/cancel
     can reach it — cleaned up in `finally` regardless of how this returns.
+
+    Phase 8.3: /chat/stream registers the turn itself (under its request id,
+    before the stream opens, so a Stop can reach it from the first frame) and
+    passes the event in. Then that event is used and the caller removes it;
+    otherwise this registers and removes one exactly as before.
     """
     on_event = state_input.get("on_event")
     conversation_id = state_input.get("conversation_id", "")
+    provided_event = state_input.get("cancel_event")
+    owns_registration = provided_event is None and bool(conversation_id)
     cancel_event = (
-        cancellation.start(conversation_id, state_input.get("user_id", ""), state_input.get("organization_id"))
+        provided_event
+        if provided_event is not None
+        else cancellation.start(
+            conversation_id,
+            state_input.get("user_id", ""),
+            state_input.get("organization_id"),
+            state_input.get("request_id"),
+        )
         if conversation_id
         else None
     )
@@ -812,5 +826,5 @@ def run(state_input: dict) -> dict:
     finally:
         if cancel_event is not None and cancel_event.is_set():
             monitoring.cancelled(state_input.get("request_id", ""), state_input.get("organization_id"))
-        if conversation_id:
+        if owns_registration:
             cancellation.finish(conversation_id, cancel_event)

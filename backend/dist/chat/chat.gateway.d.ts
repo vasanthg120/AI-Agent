@@ -4,10 +4,16 @@ import { Server, Socket } from 'socket.io';
 import { JwtPayload } from '../auth/jwt-payload.interface';
 import { UsersService } from '../users/users.service';
 import { ChatService } from './chat.service';
+interface ActiveTurn {
+    conversationId: string;
+    userId: string;
+    organizationId?: string;
+}
 interface AuthedSocket extends Socket {
     data: {
         user?: JwtPayload;
         token?: string;
+        activeTurns?: Map<string, ActiveTurn>;
     };
 }
 export declare class ChatGateway implements OnGatewayConnection, OnGatewayDisconnect {
@@ -29,7 +35,10 @@ export declare class ChatGateway implements OnGatewayConnection, OnGatewayDiscon
         attachmentIds?: string[];
     }): Promise<void>;
     onCancel(client: AuthedSocket, body: {
-        conversationId?: string;
-    }): Promise<void>;
+        conversationId?: unknown;
+        requestId?: unknown;
+    }): Promise<{
+        cancelled: boolean;
+    }>;
 }
 export {};

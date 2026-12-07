@@ -28,6 +28,20 @@ export class ChatMessage {
 
   @Prop({ default: () => new Date() })
   createdAt: Date;
+
+  // Assistant replies only (Phase 8.2): the id python-agent generated for the
+  // turn that produced this reply. It is the delegated_executions record's
+  // requestId, so the reply's agent hierarchy can be found exactly. Never taken
+  // from the client. Absent on older replies (nothing is back-filled) and on
+  // replies python-agent never answered.
+  @Prop()
+  requestId?: string;
+
+  // Assistant replies only (Phase 8.3): set when the turn was stopped by the
+  // user, as python-agent reported it. Absent otherwise, and on every older
+  // reply (nothing is back-filled).
+  @Prop()
+  cancelled?: boolean;
 }
 
 @Schema({ timestamps: true })

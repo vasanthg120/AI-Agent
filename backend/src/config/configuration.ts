@@ -99,9 +99,11 @@ export default () => ({
       baseUrl: process.env.CRM_BASE_URL ?? '',
       apiKey: process.env.CRM_API_KEY ?? '',
     },
+    // The Microsoft app's Client ID/Secret are NOT read from env: a HaiVE admin
+    // saves them in Admin → Settings → Outlook OAuth (integration_credentials,
+    // see integrations/microsoft-app-credentials.ts). Only the default return
+    // addresses live here, and the admin can override those too.
     msGraph: {
-      clientId: process.env.MS_GRAPH_CLIENT_ID ?? '',
-      clientSecret: process.env.MS_GRAPH_CLIENT_SECRET ?? '',
       redirectUri: process.env.MS_GRAPH_REDIRECT_URI ?? 'http://localhost:3000/outlook/callback',
       // Must also be registered as a Redirect URI on this same Azure App
       // Registration — Microsoft's /adminconsent endpoint redirects here
@@ -206,9 +208,8 @@ export default () => ({
       clientSecret: process.env.GOOGLE_DRIVE_CLIENT_SECRET ?? '',
       redirectUri: process.env.GOOGLE_DRIVE_REDIRECT_URI ?? 'http://localhost:3000/cloud-files/google/callback',
     },
+    // OneDrive signs in with the Outlook app saved in the database (see msGraph above).
     microsoft: {
-      clientId: process.env.MS_GRAPH_CLIENT_ID ?? '',
-      clientSecret: process.env.MS_GRAPH_CLIENT_SECRET ?? '',
       redirectUri: process.env.MS_GRAPH_REDIRECT_URI ?? 'http://localhost:3000/outlook/callback',
     },
   },

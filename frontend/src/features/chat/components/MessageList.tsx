@@ -3,6 +3,7 @@ import { Virtuoso, type VirtuosoHandle } from 'react-virtuoso';
 import { FiArrowDown } from 'react-icons/fi';
 import { IconButton, Skeleton } from '@/components/ui';
 import type { ChatMessage } from '@/types';
+import { ExecutionHistoryNotice } from './ExecutionHistoryNotice';
 import { MessageBubble } from './MessageBubble';
 import styles from '../ChatPage.module.css';
 
@@ -10,6 +11,14 @@ export interface MessageListProps {
   messages: ChatMessage[];
   isLoading: boolean;
 }
+
+const ListHeader = () => (
+  <div style={{ paddingTop: 'var(--space-6)' }}>
+    <ExecutionHistoryNotice />
+  </div>
+);
+
+const ListFooter = () => <div style={{ height: 'var(--space-6)' }} />;
 
 export function MessageList({ messages, isLoading }: MessageListProps) {
   const virtuosoRef = useRef<VirtuosoHandle>(null);
@@ -44,8 +53,8 @@ export function MessageList({ messages, isLoading }: MessageListProps) {
         followOutput="smooth"
         atBottomStateChange={setAtBottom}
         components={{
-          Header: () => <div style={{ height: 'var(--space-6)' }} />,
-          Footer: () => <div style={{ height: 'var(--space-6)' }} />,
+          Header: ListHeader,
+          Footer: ListFooter,
         }}
         itemContent={(index, message) => (
           <div className={styles.messagesInner} style={{ paddingTop: 0, paddingBottom: 'var(--space-5)' }}>

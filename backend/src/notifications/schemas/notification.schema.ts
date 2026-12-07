@@ -24,6 +24,8 @@ export const NOTIFICATION_ENTITY_TYPES = [
   'task',
   'outlookAccount',
   'dailyReport',
+  // Customer Growth (customer-growth/): opens the customer on the Customers page.
+  'customer',
 ] as const;
 export type NotificationEntityType = (typeof NOTIFICATION_ENTITY_TYPES)[number];
 

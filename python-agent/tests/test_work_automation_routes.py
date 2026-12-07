@@ -33,7 +33,7 @@ class SummaryInputTests(unittest.TestCase):
 
 class MeetingsTests(unittest.TestCase):
     def test_not_connected_returns_no_meetings(self):
-        with mock.patch.object(wa.settings, "ms_graph_client_id", "x"), mock.patch.object(wa.outlook_store, "get_valid_access_token", return_value=None):
+        with mock.patch.object(wa.outlook_store, "app_configured", return_value=True), mock.patch.object(wa.outlook_store, "get_valid_access_token", return_value=None):
             res = wa.meetings(wa.MeetingsRequest(start="2026-11-24T00:00:00Z", end="2026-11-25T00:00:00Z"), user={"sub": "u1"})
         self.assertFalse(res.connected)
         self.assertEqual(res.meetings, [])
@@ -43,14 +43,14 @@ class MeetingsTests(unittest.TestCase):
             {"subject": "Sync", "start": {"dateTime": "2026-11-24T05:00:00"}, "end": {"dateTime": "2026-11-24T05:30:00"}, "organizer": {"emailAddress": {"name": "Ravi"}}},
             {"subject": "Gone", "isCancelled": True, "start": {}, "end": {}},
         ]}
-        with mock.patch.object(wa.settings, "ms_graph_client_id", "x"), mock.patch.object(wa.outlook_store, "get_valid_access_token", return_value="tok"), mock.patch.object(wa.ms_graph, "graph_get", return_value=graph):
+        with mock.patch.object(wa.outlook_store, "app_configured", return_value=True), mock.patch.object(wa.outlook_store, "get_valid_access_token", return_value="tok"), mock.patch.object(wa.ms_graph, "graph_get", return_value=graph):
             res = wa.meetings(wa.MeetingsRequest(start="2026-11-24T00:00:00Z", end="2026-11-25T00:00:00Z"), user={"sub": "u1"})
         self.assertTrue(res.connected)
         self.assertEqual([m.title for m in res.meetings], ["Sync"])
         self.assertEqual(res.meetings[0].organizer, "Ravi")
 
     def test_rejects_garbage_dates(self):
-        with mock.patch.object(wa.settings, "ms_graph_client_id", "x"), mock.patch.object(wa.outlook_store, "get_valid_access_token", return_value="tok"):
+        with mock.patch.object(wa.outlook_store, "app_configured", return_value=True), mock.patch.object(wa.outlook_store, "get_valid_access_token", return_value="tok"):
             with self.assertRaises(ValueError):
                 wa.meetings(wa.MeetingsRequest(start="soon", end="later"), user={"sub": "u1"})
 

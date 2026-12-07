@@ -8,7 +8,8 @@ export type NotificationEntityType =
   | 'deal'
   | 'task'
   | 'outlookAccount'
-  | 'dailyReport';
+  | 'dailyReport'
+  | 'customer';
 
 export interface AppNotification {
   id: string;

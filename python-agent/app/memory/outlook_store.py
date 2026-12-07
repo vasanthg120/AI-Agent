@@ -4,19 +4,51 @@ from datetime import datetime, timedelta
 
 import requests
 
-from app.config import settings
-from app.encryption import decrypt_token, encrypt
+from app.encryption import decrypt, decrypt_token, encrypt
 from app.memory.mongo_client import get_db
 
-# "organizations" (not a specific tenant ID) so any franchise business's
-# Microsoft 365 tenant can connect — this app is registered as multi-tenant
-# in Azure AD, matching backend/src/outlook/outlook.service.ts. One
-# platform-owned Azure App Registration for every organization; customers
-# never provide their own OAuth credentials.
-TOKEN_ENDPOINT = "https://login.microsoftonline.com/organizations/oauth2/v2.0/token"
+# "common", the same authority backend/src/outlook/outlook.service.ts signs
+# mailboxes in through — work/school AND personal Microsoft accounts. A refresh
+# against a different authority than the one the grant came from is refused.
+TOKEN_ENDPOINT = "https://login.microsoftonline.com/common/oauth2/v2.0/token"
 GRAPH_SCOPES = "offline_access User.Read Mail.Read Calendars.Read Contacts.Read"
 
 logger = logging.getLogger(__name__)
+
+# The platform's one Azure App Registration, saved by a HaiVE admin in
+# Admin -> Settings -> Outlook OAuth (backend: POST
+# /integrations/admin/outlook/app-credentials) into integration_credentials.
+# Read from the database on every refresh, never from environment variables,
+# so replacing it in the UI takes effect without restarting this service.
+PLATFORM_SCOPE = "platform"
+_AZURE_CLIENT_ID = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$", re.I)
+_SETUP_HINT = "Ask your HaiVE administrator to set it up in Admin, Settings, Outlook OAuth - the mailboxes themselves don't need reconnecting."
+
+
+def _saved_app() -> dict | None:
+    return get_db().integration_credentials.find_one(
+        {"organizationId": PLATFORM_SCOPE, "provider": "outlook"},
+        {"oauthClientId": 1, "oauthClientSecretEncrypted": 1},
+    )
+
+
+def app_configured() -> bool:
+    """Whether a usable Microsoft app (a GUID client id and a secret) is saved."""
+    doc = _saved_app()
+    return bool(doc and _AZURE_CLIENT_ID.match((doc.get("oauthClientId") or "").strip()) and doc.get("oauthClientSecretEncrypted"))
+
+
+def resolve_app_credentials() -> tuple[str, str]:
+    doc = _saved_app()
+    if not doc or not doc.get("oauthClientId") or not doc.get("oauthClientSecretEncrypted"):
+        raise MicrosoftAppCredentialsError(f"Microsoft (Outlook) isn't set up for HaiVE yet. {_SETUP_HINT}")
+    client_id = doc["oauthClientId"].strip()
+    if not _AZURE_CLIENT_ID.match(client_id):
+        raise MicrosoftAppCredentialsError(
+            "The saved Microsoft Application (Client) ID isn't valid - it looks like a client secret was entered in its "
+            f"place. {_SETUP_HINT}"
+        )
+    return client_id, decrypt(doc["oauthClientSecretEncrypted"])
 
 
 class MicrosoftSignInError(RuntimeError):
@@ -27,8 +59,8 @@ class MicrosoftSignInError(RuntimeError):
 
 class MicrosoftAppCredentialsError(MicrosoftSignInError):
     """Microsoft refused HaiVE's own app credentials (client id / secret) - every
-    mailbox fails the same way and reconnecting a mailbox cannot help: the
-    MS_GRAPH_CLIENT_SECRET in this service's settings has to be put right."""
+    mailbox fails the same way and reconnecting a mailbox cannot help: the app
+    saved in Admin, Settings, Outlook OAuth has to be put right."""
 
 
 def get_connection(user_id: str) -> dict | None:
@@ -82,23 +114,17 @@ def _sign_in_refusal(response: requests.Response) -> str:
     return (
         f"Microsoft's sign-in refused to renew this mailbox's access ({body.get('error') or response.status_code}"
         f"{', AADSTS' + codes if codes else ''}): {description or 'no reason given'}. If that names the app, client or "
-        "secret, the AI service's Microsoft settings need fixing; otherwise reconnect the mailbox in Settings, Integrations."
+        "secret, the Microsoft app in Admin, Settings, Outlook OAuth needs fixing; otherwise reconnect the mailbox in Settings, Integrations."
     )
 
 
 def _refresh(connection: dict) -> dict | None:
-    missing = [name for name, value in (("MS_GRAPH_CLIENT_ID", settings.ms_graph_client_id), ("MS_GRAPH_CLIENT_SECRET", settings.ms_graph_client_secret)) if not value]
-    if missing:
-        raise MicrosoftAppCredentialsError(
-            f"The AI service has no {' or '.join(missing)} set, so it can't sign in to Microsoft to read mailboxes. Add the "
-            "app's values from Azure (App registrations) to the AI service settings and restart it - the mailboxes "
-            "themselves don't need reconnecting."
-        )
+    client_id, client_secret = resolve_app_credentials()
     response = requests.post(
         TOKEN_ENDPOINT,
         data={
-            "client_id": settings.ms_graph_client_id,
-            "client_secret": settings.ms_graph_client_secret,
+            "client_id": client_id,
+            "client_secret": client_secret,
             "grant_type": "refresh_token",
             "refresh_token": decrypt_token(connection["refreshToken"]),
             "scope": GRAPH_SCOPES,
@@ -126,11 +152,11 @@ def _refresh(connection: dict) -> dict | None:
             body = {}
         if body.get("error") in ("invalid_client", "unauthorized_client"):
             codes = ",".join(str(c) for c in body.get("error_codes") or [])
-            logger.error("Microsoft refused the app credentials (%s %s) - check MS_GRAPH_CLIENT_SECRET", body.get("error"), codes)
+            logger.error("Microsoft refused the app credentials (%s %s) - check Admin, Settings, Outlook OAuth", body.get("error"), codes)
             raise MicrosoftAppCredentialsError(
-                f"Microsoft refused HaiVE's app sign-in (AADSTS{codes or '?'}): the MS_GRAPH_CLIENT_SECRET in the AI service "
-                "settings is wrong or has expired. Put the current secret value from Azure (App registrations, Certificates & "
-                "secrets) there and restart the AI service - the mailboxes themselves don't need reconnecting."
+                f"Microsoft refused HaiVE's app sign-in (AADSTS{codes or '?'}): the Microsoft app saved in Admin, Settings, "
+                "Outlook OAuth has a wrong or expired Client ID or secret. Save the current values from Azure (App "
+                "registrations, Certificates & secrets) there - the mailboxes themselves don't need reconnecting."
             )
 
     if response.status_code >= 400:

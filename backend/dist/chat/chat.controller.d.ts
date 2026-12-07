@@ -1,3 +1,4 @@
+import { ChatExecutionHistoryService } from './chat-execution-history.service';
 import { Request } from 'express';
 import { JwtPayload } from '../auth/jwt-payload.interface';
 import { ChatService } from './chat.service';
@@ -8,7 +9,8 @@ import { UsersService } from '../users/users.service';
 export declare class ChatController {
     private chatService;
     private usersService;
-    constructor(chatService: ChatService, usersService: UsersService);
+    private executionHistory;
+    constructor(chatService: ChatService, usersService: UsersService, executionHistory: ChatExecutionHistoryService);
     listAgents(user: JwtPayload): Promise<Omit<{
         assignedDepartments: string[];
         assignedUserIds: string[];
@@ -19,6 +21,7 @@ export declare class ChatController {
     }, "assignedDepartments" | "assignedUserIds">[]>;
     listConversations(user: JwtPayload): Promise<{}>;
     getConversation(user: JwtPayload, id: string): Promise<{} | null>;
+    getExecutionHistory(user: JwtPayload, id: string, limit?: string, before?: string): Promise<import("./chat-execution-history.service").ExecutionHistoryPage>;
     renameConversation(user: JwtPayload, id: string, dto: RenameConversationDto): Promise<{
         status: string;
     }>;
@@ -29,6 +32,8 @@ export declare class ChatController {
         status: string;
     }>;
     sendMessage(user: JwtPayload, req: Request, dto: SendMessageDto): Promise<{
+        cancelled?: boolean | undefined;
+        requestId?: string | undefined;
         conversationId: string;
         reply: string;
         toolsUsed: string[];

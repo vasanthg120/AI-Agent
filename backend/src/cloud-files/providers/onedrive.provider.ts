@@ -1,6 +1,8 @@
 import { HttpService } from '@nestjs/axios';
 import { Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
+import { IntegrationsService } from '../../integrations/integrations.service';
+import { findMicrosoftAppCredentials, MicrosoftAppCredentials, requireMicrosoftAppCredentials } from '../../integrations/microsoft-app-credentials';
 import { promises as fs } from 'fs';
 import { Readable } from 'stream';
 import { cloudRequest, CloudError } from '../cloud-http';
@@ -66,14 +68,21 @@ export class OneDriveProvider implements CloudProvider {
   constructor(
     private http: HttpService,
     private config: ConfigService,
+    private integrations: IntegrationsService,
   ) {}
 
-  private setting(key: 'clientId' | 'clientSecret' | 'redirectUri'): string {
-    return this.config.get<string>(`cloudFiles.microsoft.${key}`) ?? '';
+  // The same Azure App Registration as Outlook, saved by a HaiVE admin in the database
+  // (Admin → Settings → Outlook OAuth) — never read from environment variables.
+  private app(): Promise<MicrosoftAppCredentials> {
+    return requireMicrosoftAppCredentials(this.integrations);
   }
 
-  configured(): boolean {
-    return !!this.setting('clientId') && !!this.setting('clientSecret');
+  private redirectUri(app: MicrosoftAppCredentials): string {
+    return app.redirectUri || this.config.get<string>('cloudFiles.microsoft.redirectUri') || '';
+  }
+
+  async configured(): Promise<boolean> {
+    return !!(await findMicrosoftAppCredentials(this.integrations));
   }
 
   permissions(scope: string): string[] {
@@ -85,11 +94,12 @@ export class OneDriveProvider implements CloudProvider {
     ];
   }
 
-  authorizeUrl(state: string): string {
+  async authorizeUrl(state: string): Promise<string> {
+    const app = await this.app();
     const params = new URLSearchParams({
-      client_id: this.setting('clientId'),
+      client_id: app.clientId,
       response_type: 'code',
-      redirect_uri: this.setting('redirectUri'),
+      redirect_uri: this.redirectUri(app),
       response_mode: 'query',
       scope: SCOPES,
       prompt: 'select_account',
@@ -98,22 +108,23 @@ export class OneDriveProvider implements CloudProvider {
     return `${AUTHORITY}/authorize?${params.toString()}`;
   }
 
-  private async token(body: Record<string, string>): Promise<CloudTokens> {
+  private async token(app: MicrosoftAppCredentials, body: Record<string, string>): Promise<CloudTokens> {
     const { data } = await cloudRequest<{ access_token: string; refresh_token?: string; expires_in: number; scope: string }>(this.http, LABEL, {
       method: 'post',
       url: `${AUTHORITY}/token`,
-      data: new URLSearchParams({ client_id: this.setting('clientId'), client_secret: this.setting('clientSecret'), scope: SCOPES, ...body }).toString(),
+      data: new URLSearchParams({ client_id: app.clientId, client_secret: app.clientSecret, scope: SCOPES, ...body }).toString(),
       headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
     });
     return { accessToken: data.access_token, refreshToken: data.refresh_token, expiresIn: data.expires_in, scope: data.scope ?? '' };
   }
 
-  exchangeCode(code: string): Promise<CloudTokens> {
-    return this.token({ grant_type: 'authorization_code', code, redirect_uri: this.setting('redirectUri') });
+  async exchangeCode(code: string): Promise<CloudTokens> {
+    const app = await this.app();
+    return this.token(app, { grant_type: 'authorization_code', code, redirect_uri: this.redirectUri(app) });
   }
 
-  refresh(refreshToken: string): Promise<CloudTokens> {
-    return this.token({ grant_type: 'refresh_token', refresh_token: refreshToken });
+  async refresh(refreshToken: string): Promise<CloudTokens> {
+    return this.token(await this.app(), { grant_type: 'refresh_token', refresh_token: refreshToken });
   }
 
   async account(accessToken: string): Promise<CloudAccount> {

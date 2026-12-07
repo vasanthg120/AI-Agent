@@ -118,13 +118,26 @@ describe('Google Drive adapter', () => {
 });
 
 describe('OneDrive adapter', () => {
+  // The Azure app comes from the database (Admin → Settings → Outlook OAuth), never env.
+  const msApp = {
+    resolveOAuthAppCredentials: async () => ({ clientId: '00000000-1111-2222-3333-444444444444', clientSecret: 'fake~secret' }),
+  };
+
+  it('refuses a saved Client ID that is really a secret value', async () => {
+    const bad = { resolveOAuthAppCredentials: async () => ({ clientId: 'abcD~fakeSecretValueNotAGuid~x', clientSecret: 'fake' }) };
+    const onedrive = new OneDriveProvider(stubHttp([]).http as never, config as never, bad as never);
+    expect(await onedrive.configured()).toBe(false);
+    await expect(onedrive.authorizeUrl('STATE')).rejects.toMatchObject({ response: { code: 'OUTLOOK_APP_CLIENT_ID_INVALID' } });
+  });
+
   it('signs in through "common" with the Files permission, and pages only back to Graph', async () => {
     const { http, calls } = stubHttp([
       { data: { value: [{ id: 'i1', name: 'Quote.pdf', size: 10, file: { mimeType: 'application/pdf' }, parentReference: { driveId: 'drv', id: 'root-id' } }], '@odata.nextLink': 'https://graph.microsoft.com/v1.0/next' } },
       { data: { value: [] } },
     ]);
-    const onedrive = new OneDriveProvider(http as never, config as never);
-    const url = new URL(onedrive.authorizeUrl('STATE'));
+    const onedrive = new OneDriveProvider(http as never, config as never, msApp as never);
+    const url = new URL(await onedrive.authorizeUrl('STATE'));
+    expect(url.searchParams.get('client_id')).toBe('00000000-1111-2222-3333-444444444444');
     expect(url.pathname).toBe('/common/oauth2/v2.0/authorize');
     expect(url.searchParams.get('scope')).toBe('offline_access User.Read Files.ReadWrite.All');
     expect(url.searchParams.get('redirect_uri')).toBe('http://api/outlook/callback');
@@ -150,7 +163,7 @@ describe('OneDrive adapter', () => {
         },
       },
     ]);
-    const onedrive = new OneDriveProvider(http as never, config as never);
+    const onedrive = new OneDriveProvider(http as never, config as never, msApp as never);
     const [item] = (await onedrive.list('token', 'shared', {})).items;
     expect(Buffer.from(item.id, 'base64url').toString()).toBe('their-drive|remote-id');
     expect(Buffer.from(item.parentId!, 'base64url').toString()).toBe('their-drive|their-folder');
@@ -160,7 +173,7 @@ describe('OneDrive adapter', () => {
     const small = path.join(os.tmpdir(), `jest-od-small-${Date.now()}.txt`);
     await fs.writeFile(small, 'hello');
     const one = stubHttp([{ data: { id: 'n1', name: 'a.txt', file: {}, parentReference: { driveId: 'drv', id: 'f' } } }]);
-    const onedrive = new OneDriveProvider(one.http as never, config as never);
+    const onedrive = new OneDriveProvider(one.http as never, config as never, msApp as never);
     await onedrive.upload('token', 'root', 'a b#.txt', { path: small, size: 5, mimeType: 'text/plain' });
     expect(one.calls[0]).toMatchObject({ method: 'put', url: 'https://graph.microsoft.com/v1.0/me/drive/root:/a%20b%23.txt:/content', params: { '@microsoft.graph.conflictBehavior': 'rename' } });
 
@@ -171,7 +184,7 @@ describe('OneDrive adapter', () => {
       { data: { uploadUrl: 'https://upload.sharepoint.test/session' } },
       { status: 201, data: { id: 'n2', name: 'big.bin', file: {}, parentReference: { driveId: 'drv', id: 'f' } } },
     ]);
-    const graph = new OneDriveProvider(two.http as never, config as never);
+    const graph = new OneDriveProvider(two.http as never, config as never, msApp as never);
     await graph.upload('token', 'root', 'big.bin', { path: large, size, mimeType: 'application/octet-stream' });
     expect(two.calls[0].url).toBe('https://graph.microsoft.com/v1.0/me/drive/root:/big.bin:/createUploadSession');
     expect(two.calls[1].url).toBe('https://upload.sharepoint.test/session');
@@ -183,7 +196,7 @@ describe('OneDrive adapter', () => {
 
   it('finds the folder of that name instead of making a second one', async () => {
     const { http, calls } = stubHttp([{ data: { id: 'existing', name: 'Acme', folder: {}, parentReference: { driveId: 'drv', id: 'root-id' } } }]);
-    const onedrive = new OneDriveProvider(http as never, config as never);
+    const onedrive = new OneDriveProvider(http as never, config as never, msApp as never);
     const folder = await onedrive.createFolder('token', 'root', 'Acme');
     expect(Buffer.from(folder.id, 'base64url').toString()).toBe('drv|existing');
     expect(calls).toHaveLength(1);

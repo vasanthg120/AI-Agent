@@ -319,6 +319,29 @@ describe('Customer 360° (real Mongo)', () => {
     expect(audit.log).toHaveBeenCalledWith(expect.objectContaining({ action: 'customer_360_view', organizationId: sub.toString() }));
   });
 
+  it('lifecycle, payments, communication and the follow-up plan come with the profile — from this business’s records only', async () => {
+    const { results } = await service.search(ownerOf(main), 'ravi@acme-uniforms-test.in');
+    const id = results[0].id;
+    // Yesterday's score, with payment reliability different from today's: the move is explained.
+    const yesterday = new Date(Date.now() - DAY).toISOString().slice(0, 10);
+    await connection
+      .collection('customer_health_snapshots')
+      .updateOne({ organizationId: sub.toString(), customerId: id, day: yesterday }, { $set: { score: 10, parts: [{ key: 'engagement', score: 5 }], at: new Date(Date.now() - DAY) } }, { upsert: true });
+    const p = await service.profile(ownerOf(main), sub.toString(), id);
+    // The stranger has the very same customer details and quotations: never counted here.
+    expect(p.lifecycle.steps.find((s) => s.key === 'quotation_created')?.detail).toBe('3 quotations.');
+    expect(p.lifecycle.steps.find((s) => s.key === 'order_completed')?.state).toBe('done');
+    expect(p.lifecycle.steps.find((s) => s.key === 'repeat')?.state).toBe('done');
+    // No payment is recorded for this business: nothing is called unpaid.
+    expect(p.paymentIntelligence.tracked).toBe(false);
+    expect(p.paymentIntelligence.totals.paidPct).toBeNull();
+    // The open quotation (Q3, sent 6 days ago, no email found) has a follow-up due — a plan, nothing sent.
+    const q3 = p.quotations.find((q) => q.number === `${PREFIX}-Q3`)!;
+    expect(p.followUpPlan.find((f) => f.refId === q3.id)).toMatchObject({ kind: 'quotation', status: 'due', provenance: 'inferred' });
+    expect(p.communication.delivery.tracked).toBe(false);
+    expect(p.healthChange).toMatchObject({ sinceDay: yesterday, from: 10, changes: [expect.objectContaining({ key: 'engagement', from: 5 })] });
+  });
+
   it('keeps businesses apart: a sub-account owner can’t open the Main Account’s tree or a stranger', async () => {
     await expect(service.search(ownerOf(sub), 'ravi', main.toString())).rejects.toThrow(ForbiddenException);
     const own = await service.search(ownerOf(sub), 'ravi');

@@ -822,12 +822,17 @@ def _run_agent(
 
     # A sub-agent that only coordinates its own sub-agents still has a state of
     # its own to show (the request's root is shown as the master agent).
+    # Its run starts here and ends when its children's outcomes are in, so the
+    # saved trace can show a start and end for it (an agent that never gets this
+    # far keeps no times; they are never filled in afterwards).
+    agent.started_at = agent.started_at or time.time()
     if agent.created_by_parent and on_event:
         on_event({"type": "agent_progress", "agent": agent.name, "agent_id": agent.id, "status": "running"})
     agent.children = children
     _announce(agent, children, on_event)
     _run_children(children, child_kwargs)
     _close_container(agent)
+    agent.finished_at = agent.finished_at or time.time()
     if agent.created_by_parent:
         if agent.status == "failed":
             _report_failed(agent, on_event)

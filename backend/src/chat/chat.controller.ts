@@ -1,4 +1,5 @@
-import { Body, Controller, Delete, ForbiddenException, Get, Param, Patch, Post, Req, UseGuards } from '@nestjs/common';
+import { Body, Controller, Delete, ForbiddenException, Get, Param, Patch, Post, Query, Req, UseGuards } from '@nestjs/common';
+import { ChatExecutionHistoryService } from './chat-execution-history.service';
 import { Throttle } from '@nestjs/throttler';
 import { Request } from 'express';
 import { JwtAuthGuard } from '../common/guards/jwt-auth.guard';
@@ -24,6 +25,7 @@ export class ChatController {
   constructor(
     private chatService: ChatService,
     private usersService: UsersService,
+    private executionHistory: ChatExecutionHistoryService,
   ) {}
 
   @Get('agents')
@@ -39,6 +41,19 @@ export class ChatController {
   @Get('conversations/:id')
   getConversation(@CurrentUser() user: JwtPayload, @Param('id') id: string) {
     return this.chatService.getConversation(user.sub, id);
+  }
+
+  // Read-only agent hierarchy of this conversation's delegated replies, so the
+  // panel survives a reload. Owner and organization come from the token only.
+  @Get('conversations/:id/executions')
+  getExecutionHistory(
+    @CurrentUser() user: JwtPayload,
+    @Param('id') id: string,
+    @Query('limit') limit?: string,
+    @Query('before') before?: string,
+  ) {
+    const parsed = limit === undefined ? undefined : Number(limit);
+    return this.executionHistory.list(user, id, parsed, before);
   }
 
   @Patch('conversations/:id')

@@ -28,8 +28,9 @@ export declare class OutlookService {
     private connectionModel;
     private tenantAuthModel;
     constructor(config: ConfigService, http: HttpService, encryption: EncryptionService, usersService: UsersService, integrations: IntegrationsService, connectionModel: Model<OutlookConnectionDocument>, tenantAuthModel: Model<MicrosoftTenantAuthorizationDocument>);
-    private get configured();
     private resolveAppCredentials;
+    private redirectUri;
+    private adminConsentRedirectUri;
     getEmails(): Promise<{
         id: string;
         from: string;

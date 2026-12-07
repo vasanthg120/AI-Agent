@@ -32,6 +32,7 @@ import { PaymentEvents } from '../common/payments/payment-events';
 import { QuotePaymentSource, QuotePaymentSummary, RecordedPaymentInput, summarizeQuotePayment } from './quote-payment-status';
 import { readCrmPaymentReport } from './crm-payment-report';
 import { loadNormalizedPayments } from './payment-sources';
+import { dropLedgerDuplicates, isAccountingProvider } from './accounting-payments';
 import { clusterCustomers, companyKey, emailKey, MatchIdentity, phoneKey } from './customer-matching';
 import {
   buildCustomerProfile,
@@ -39,6 +40,7 @@ import {
   CustomerSummary,
   InvoiceLine,
   OrderComparison,
+  OrderRecord,
   ProfileContact,
   ProfileDeal,
   ProfileEnquiry,
@@ -127,6 +129,42 @@ export interface CallableCustomer {
   deal?: { id: string; name?: string };
 }
 
+/** One quotation of a customer, as Customer Growth reads it (growthBasis). */
+export interface GrowthQuoteRecord {
+  id: string;
+  number?: string;
+  name?: string;
+  date?: Date;
+  amount: number;
+  state: 'draft' | 'sent' | 'accepted' | 'rejected';
+  expiresAt?: Date;
+  /** The CRM's tax lines (synced) — the same figures the Sales reports split tax by. */
+  taxLines: number[];
+  /** A native quotation's own tax figure. */
+  taxAmount: number;
+  ownerUserId?: string;
+  /** Native quotations only; synced quotations carry none. */
+  items: { productId?: string; description: string; quantity: number; unitPrice: number; discount: number; taxRate: number; lineSubtotal: number; lineTotal: number }[];
+}
+
+/** One customer with what Customer Growth works from (growthBasis). */
+export interface GrowthCustomerBasis {
+  id: string;
+  name: string;
+  company?: string;
+  keys: string[];
+  archived: boolean;
+  repUserId?: string;
+  repName?: string;
+  currency: string;
+  minimumMarkupPct?: number;
+  salesDiscountPct?: number;
+  orders: OrderRecord[];
+  payment: CustomerSummary['payment'];
+  quotes: GrowthQuoteRecord[];
+  invoices: { id: string; number?: string; date?: Date; value: number; cost?: number; quotationId?: string }[];
+}
+
 export interface CustomerRow extends CustomerSummary {
   id: string;
   name: string;
@@ -203,6 +241,8 @@ export interface CustomerEmail {
   subject: string;
   /** A received email nobody has answered yet. */
   needsReply: boolean;
+  /** The mailbox's own thread id, when it recorded one (follow-ups are counted per thread — customer-lifecycle.ts). */
+  conversationId?: string;
 }
 
 export interface CustomerFollowUp {
@@ -438,7 +478,7 @@ export function linkGatewayPayment(
 }
 
 /** Display names for known providers; an unknown provider keeps its recorded name. */
-export const GATEWAY_PROVIDER_LABEL: Record<string, string> = { square: 'Square', stripe: 'Stripe' };
+export const GATEWAY_PROVIDER_LABEL: Record<string, string> = { square: 'Square', stripe: 'Stripe', xero: 'Xero', zohobooks: 'Zoho Books', myob: 'MYOB' };
 
 /** The money a customer's gateway payments settle against ONE invoice: only transactions whose reference is exactly that invoice's number, in the invoice's currency, net of refunds. Never inferred from an amount. Minor units in, major units out. */
 export function gatewayPaidOnInvoice(invoiceNumber: string | undefined, invoiceCurrency: string, payments: GatewayPaymentRecord[]): number {
@@ -471,6 +511,18 @@ export function crmFollowUpStep(status: unknown): { step: string; number?: numbe
   const step = typeof status === 'string' ? status.trim() : '';
   const match = FOLLOW_UP_STEP.exec(step);
   return match ? { step, number: match[1] ? Number(match[1]) : undefined } : null;
+}
+
+/** What a CRM's own invoice says has been paid on this sale: Hoops keeps the transaction's latest invoice with its
+ * `totalAmount` and outstanding `balance` (python-agent hoops.py transaction_detail → deal.sourceData.invoice). Paid =
+ * total − balance. A report only (never proof); undefined when the CRM holds no invoice with both figures. */
+export function crmInvoiceStatedPaid(deal: Record<string, any> | undefined): number | undefined {
+  const invoice = deal?.sourceData?.invoice;
+  if (!invoice || typeof invoice !== 'object') return undefined;
+  const total = Number(invoice.totalAmount);
+  const balance = Number(invoice.balance);
+  if (invoice.totalAmount == null || invoice.balance == null || !Number.isFinite(total) || !Number.isFinite(balance) || total <= 0) return undefined;
+  return Math.round(Math.min(Math.max(total - balance, 0), total) * 100) / 100;
 }
 
 /** Every CRM text that talks about this quote's payment: the quote's own payment/status labels, the deal's Hoops status
@@ -608,6 +660,27 @@ interface Piece {
   sourceId?: string;
   date?: Date;
   doc: Doc;
+}
+
+/** Who the CRM sync records as the author of an invoice it drafted itself (python-agent crm_mongo_sync.py). */
+export const CRM_SYNC_AUTHOR = 'system:crm-sync';
+
+/**
+ * The orders as Customer Growth dates them (read only by growthBasis()). The CRM sync drafts an invoice for
+ * every approved quotation it imports and dates it the moment it drafted it, so a whole history imported at
+ * once would read as all bought that week. Such an order is dated by its quotation's own date — when the
+ * CRM says it was raised — instead. An invoice made in HaiVE keeps its own date; nothing is changed when
+ * the quotation has no date. The Customers page's own orders are left as they are.
+ */
+export function datedForGrowth(orders: OrderRecord[], records: Pick<Piece, 'kind' | 'date' | 'doc'>[]): OrderRecord[] {
+  const syncDrafted = new Set(records.filter((r) => r.kind === 'invoice' && text(r.doc.createdBy) === CRM_SYNC_AUTHOR).map((r) => r.doc._id.toString()));
+  if (syncDrafted.size === 0) return orders;
+  const quoteDates = new Map(records.filter((r) => r.kind === 'quote' && r.date).map((r) => [r.doc._id.toString(), r.date!]));
+  return orders.map((o) => {
+    if (!o.invoiceId || !syncDrafted.has(o.invoiceId) || !o.quotationId) return o;
+    const raised = quoteDates.get(o.quotationId);
+    return raised ? { ...o, date: raised } : o;
+  });
 }
 
 const VIEWS: Record<string, (p: CustomerProfile) => boolean> = {
@@ -776,12 +849,17 @@ export class CustomerDirectoryService {
           taxes: 1,
           fees: 1,
           externalId: 1,
+          // Read only by growthBasis() (Customer Growth): a native quotation's own tax figure and HaiVE owner.
+          taxAmount: 1,
+          ownerUserId: 1,
         },
       ),
       find(
         'royalty_invoices',
         { voidStatus: { $ne: true } },
         {
+          // Read only by growthBasis(): tells an invoice the CRM sync drafted (dated when it was drafted) apart.
+          createdBy: 1,
           quoteId: 1,
           dealId: 1,
           invoiceNumber: 1,
@@ -871,8 +949,10 @@ export class CustomerDirectoryService {
     // "disconnecting never deletes data" rule list()'s own source filter
     // already applies to every CRM.
     const squareConnected = squareCredentialDocs.length > 0;
-    if (squareConnected || gatewayPaymentDocs.length > 0) {
-      const squareLastSyncedAt = gatewayPaymentDocs.reduce<Date | undefined>((latest, doc) => {
+    // Only Square's own payments say anything about Square (ledger payments from Xero/Zoho Books/MYOB share the list).
+    const squarePaymentDocs = gatewayPaymentDocs.filter((doc) => !isAccountingProvider(doc.provider));
+    if (squareConnected || squarePaymentDocs.length > 0) {
+      const squareLastSyncedAt = squarePaymentDocs.reduce<Date | undefined>((latest, doc) => {
         const at = doc.lastSyncedAt;
         return at && (!latest || at > latest) ? at : latest;
       }, undefined);
@@ -1099,7 +1179,8 @@ export class CustomerDirectoryService {
       // in case a customer's email AND phone both happen to be on file for
       // the same payment.
       const matchedGatewayPayments = [...new Map([...emails.flatMap((e) => gatewayPaymentsByEmailKey.get(e) ?? []), ...phonesOf(members).flatMap((p) => gatewayPaymentsByPhoneKey.get(p) ?? []), ...mine.filter((p) => p.kind === 'quote').flatMap((p) => referenceOnlyByQuote.get(p.doc._id.toString()) ?? [])].map((r) => [r.id, r])).values()];
-      const gatewayPayments = matchedGatewayPayments;
+      // A ledger's (Xero/Zoho Books/MYOB) record of the very money a gateway took counts once: the gateway's.
+      const gatewayPayments = dropLedgerDuplicates(matchedGatewayPayments).kept;
       const gatewayPaymentSummary = computeGatewayPaymentSummary(gatewayPayments);
       // The same person is on several records: one entry each, filled in from whichever record has the detail.
       const people: CustomerPerson[] = [];
@@ -1192,6 +1273,7 @@ export class CustomerDirectoryService {
           crmReport: readCrmPaymentReport(crmPaymentTexts(record?.doc, deal?.doc)),
           crmSource,
           crmChangedAt: asDate(deal?.doc.lastActivityAt),
+          crmStatedPaid: crmInvoiceStatedPaid(deal?.doc),
         });
         quotePayments[q.id] = summary;
         q.gatewayPaid = summary.basis !== 'none' ? summary.paidAmount : undefined;
@@ -1426,7 +1508,7 @@ export class CustomerDirectoryService {
 
   private row(entry: Entry, directory: Directory): CustomerRow {
     // The lists, comparison and timeline belong to the detail, not to a table row.
-    const { quotations: _q, invoiceList: _i, comparison: _c, gaps: _g, events: _e, ...summary } = entry.profile;
+    const { quotations: _q, invoiceList: _i, comparison: _c, gaps: _g, events: _e, orderList: _o, ...summary } = entry.profile;
     return {
       id: entry.id,
       name: entry.name,
@@ -1978,6 +2060,33 @@ export class CustomerDirectoryService {
     return new Map(entries.flatMap((entry) => entry.keys.map((key) => [key, entry.id] as [string, string])));
   }
 
+  /**
+   * A compact, read-only index of the organization's customers for background automation (remittance matching,
+   * Gmail sync, follow-up planning in customer-automation/): who each customer is, their quotations with the payment
+   * summary the shared calculation produced, and which email addresses belong to a customer. Reads the same cached
+   * directory every screen reads; changes nothing.
+   */
+  async automationIndex(organizationId: string) {
+    const { entries } = await this.compute(organizationId);
+    const customers = entries.map((entry) => ({
+      id: entry.id,
+      name: entry.name,
+      emails: entry.emails,
+      keys: entry.keys,
+      repUserId: entry.repUserId,
+      archived: entry.archived,
+      quotations: entry.profile.quotations.map((q) => ({ id: q.id, number: q.number, state: q.state, amount: q.amount, payment: entry.quotePayments[q.id] })),
+      invoices: entry.profile.invoiceList.map((i) => {
+        const record = entry.records.find((p) => p.kind === 'invoice' && p.doc._id.toString() === i.id);
+        return { id: i.id, number: i.number, quotationId: text(record?.doc.quoteId) || undefined, amount: i.amount, outstanding: i.outstanding, status: i.status, dueDate: i.dueDate };
+      }),
+      externalIds: entry.records.map((p) => text(p.doc.externalId)).filter(Boolean),
+    }));
+    const customerOfQuote = new Map(customers.flatMap((c) => c.quotations.map((q) => [q.id, c.id] as [string, string])));
+    const emailKeys = new Set(customers.flatMap((c) => c.emails));
+    return { customers, customerOfQuote, emailKeys };
+  }
+
   /** The customer a call is with: by the deal the call was linked to, else by the number dialled. */
   async customerForCall(organizationId: string, ref: { dealId?: string; phone?: string }): Promise<{ id: string; repUserId?: string } | null> {
     const { entries } = await this.compute(organizationId);
@@ -2129,6 +2238,78 @@ export class CustomerDirectoryService {
     };
   }
 
+  /**
+   * Customer Growth (customer-growth/, additive): every customer of the organization with the records its
+   * purchase history, reorder prediction and follow-ups are worked out from — the same cached directory, the
+   * same matching and the same orders the Customers page shows, never a second derivation. Read-only.
+   * `onlyId` narrows it to one customer (404 when that id is not a customer of this organization).
+   */
+  async growthBasis(organizationId: string, onlyId?: string): Promise<{ currency: string; customers: GrowthCustomerBasis[] }> {
+    const directory = await this.compute(organizationId);
+    const entries = onlyId ? [(await this.found(organizationId, onlyId)).entry] : directory.entries;
+    const quoteState = (q: Doc): GrowthQuoteRecord['state'] =>
+      lower(q.clientApprovalStatus) === 'approved'
+        ? 'accepted'
+        : lower(q.clientApprovalStatus) === 'rejected'
+          ? 'rejected'
+          : lower(q.quoteStatus) === 'draft'
+            ? 'draft'
+            : 'sent';
+    return {
+      currency: directory.currency,
+      customers: entries.map((entry) => ({
+        id: entry.id,
+        name: entry.name,
+        company: entry.company,
+        keys: entry.keys,
+        archived: entry.archived,
+        repUserId: entry.repUserId,
+        repName: entry.repName ?? entry.profile.owner,
+        currency: entry.profile.currency,
+        minimumMarkupPct: entry.minimumMarkupPct,
+        salesDiscountPct: entry.salesDiscountPct,
+        orders: datedForGrowth(entry.profile.orderList, entry.records),
+        payment: entry.profile.payment,
+        quotes: entry.records
+          .filter((p) => p.kind === 'quote')
+          .map(({ doc: q, date }) => ({
+            id: q._id.toString(),
+            number: text(q.quoteNumber) || undefined,
+            name: text(q.quoteName) || undefined,
+            date,
+            amount: amount(q.quoteAmount),
+            state: quoteState(q),
+            expiresAt: asDate(q.expirationDate),
+            taxLines: Array.isArray(q.taxes) ? (q.taxes as Doc[]).map((t) => amount(t?.amount)) : [],
+            taxAmount: amount(q.taxAmount),
+            ownerUserId: text(q.ownerUserId) || undefined,
+            items: (Array.isArray(q.items) ? (q.items as Doc[]) : [])
+              .map((i) => ({
+                productId: text(i.productId) || undefined,
+                description: text(i.description),
+                quantity: amount(i.quantity),
+                unitPrice: amount(i.unitPrice),
+                discount: amount(i.discount),
+                taxRate: amount(i.taxRate),
+                lineSubtotal: amount(i.lineSubtotal),
+                lineTotal: amount(i.lineTotal),
+              }))
+              .filter((i) => i.description || i.productId),
+          })),
+        invoices: entry.records
+          .filter((p) => p.kind === 'invoice')
+          .map(({ doc: i, date }) => ({
+            id: i._id.toString(),
+            number: text(i.invoiceNumber) || undefined,
+            date,
+            value: amount(i.currentValue),
+            cost: typeof i.costAmount === 'number' ? i.costAmount : undefined,
+            quotationId: text(i.quoteId) || undefined,
+          })),
+      })),
+    };
+  }
+
   /** What the team wrote, set itself to do and attached, as timeline entries. */
   private async workspaceEvents(organizationId: string, entry: Entry): Promise<TimelineEvent[]> {
     const theirs = { organizationId, customerKeys: { $in: entry.keys } };
@@ -2221,7 +2402,7 @@ export class CustomerDirectoryService {
       emails: [...emails]
         .sort((a, b) => b.at.getTime() - a.at.getTime())
         .slice(0, EMAIL_LIST_LIMIT)
-        .map(({ id, direction, at, subject, needsReply }): CustomerEmail => ({ id, direction, at, subject, needsReply: !!needsReply })),
+        .map(({ id, direction, at, subject, needsReply, conversationId }): CustomerEmail => ({ id, direction, at, subject, needsReply: !!needsReply, ...(conversationId ? { conversationId } : {}) })),
       followUps: [...followUps]
         .sort((a, b) => a.dueDate.getTime() - b.dueDate.getTime())
         .map((f): CustomerFollowUp => ({ ...f, due: f.status === 'pending' && f.dueDate.getTime() <= now.getTime() })),

@@ -12,6 +12,8 @@ export declare class ChatMessage {
     toolsUsed: string[];
     attachments?: MessageAttachment[];
     createdAt: Date;
+    requestId?: string;
+    cancelled?: boolean;
 }
 export declare class Conversation {
     userId: string;

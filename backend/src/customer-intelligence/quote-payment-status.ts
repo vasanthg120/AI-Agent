@@ -92,7 +92,7 @@ export interface QuotePaymentSummary {
   /** Total refunded across counted payments (major units). */
   refundedAmount: number;
   /** What the CRM said, kept apart from the verified figures above. */
-  crmReported?: { source?: string; state: string; percentPaid?: number; raw: string[]; methods: string[]; gatewayHints: string[] };
+  crmReported?: { source?: string; state: string; percentPaid?: number; raw: string[]; methods: string[]; gatewayHints: string[]; statedPaid?: number };
   /** The CRM says less than what is verified (e.g. Hoops "Not Paid", Square paid) — Haive's verified figure wins. */
   crmOutdated: boolean;
   /** The CRM says more than is verified (e.g. Hoops "Paid", no transaction) — preserved, flagged unverified. */
@@ -101,7 +101,7 @@ export interface QuotePaymentSummary {
 
 /** Square statuses whose money was really taken. Pending, authorized, failed and cancelled never count. */
 const SETTLED = new Set(['completed', 'partially_refunded', 'refunded']);
-const PROVIDER_LABEL: Record<string, string> = { square: 'Square', stripe: 'Stripe' };
+const PROVIDER_LABEL: Record<string, string> = { square: 'Square', stripe: 'Stripe', xero: 'Xero', zohobooks: 'Zoho Books', myob: 'MYOB' };
 const round2 = (n: number) => Math.round(n * 100) / 100;
 const norm = (v?: string) => (v ?? '').trim().toLowerCase();
 const DAY = 86_400_000;
@@ -154,6 +154,9 @@ export function summarizeQuotePayment(input: {
   crmReport?: CrmPaymentReport;
   /** Display name of the CRM the report came from ("Hoops"). */
   crmSource?: string;
+  /** An AMOUNT the CRM states has been paid (major units), e.g. Hoops' invoice total minus its balance. CRM-reported
+   * like the words above: shown, never proof, never lowers a verified amount. Absent when the CRM states none. */
+  crmStatedPaid?: number;
   /** When the CRM record last changed (its own date, e.g. Hoops' last activity). Lets a verified payment made after it be
    * told apart from the money the CRM already reports. */
   crmChangedAt?: Date;
@@ -232,7 +235,8 @@ export function summarizeQuotePayment(input: {
   const verifiedPaid = round2(gatewayNet + recordedCounted);
   // Money only a lump total / CRM word states: the quote's running recorded total beyond the itemized records, or a CRM "Paid"/"50% Paid".
   const lump = Math.max((input.recordedPaid ?? 0) - recordedItemizedAll, 0);
-  const crmAmount = crmReportedAmount(input.crmReport, input.quoteTotal);
+  const statedPaid = typeof input.crmStatedPaid === 'number' && Number.isFinite(input.crmStatedPaid) ? Math.max(input.crmStatedPaid, 0) : undefined;
+  const crmAmount = Math.max(crmReportedAmount(input.crmReport, input.quoteTotal), statedPaid ?? 0);
   const reported = Math.max(lump, crmAmount);
   const verifiedDates = transactions.filter((t) => t.counted).map((t) => t.date.getTime());
   const verifiedAfterCrm = !!input.crmChangedAt && verifiedDates.length > 0 && verifiedDates.every((d) => d > input.crmChangedAt!.getTime());
@@ -241,8 +245,8 @@ export function summarizeQuotePayment(input: {
   const basis: QuotePaymentSummary['basis'] = paidAmount <= 0 ? 'none' : reportedPaid <= 0 ? 'verified' : verifiedPaid <= 0 ? 'reported' : 'mixed';
 
   const crmState = input.crmReport?.state ?? 'unknown';
-  const crmSaysPaid = crmState === 'paid' || crmState === 'partially_paid';
-  const crmOutdated = verifiedPaid > 0 && (crmState === 'unpaid' || (crmState === 'unknown' ? false : crmAmount + 0.01 < verifiedPaid));
+  const crmSaysPaid = crmState === 'paid' || crmState === 'partially_paid' || (statedPaid ?? 0) > 0;
+  const crmOutdated = verifiedPaid > 0 && (crmState === 'unpaid' || (crmState === 'unknown' && statedPaid === undefined ? false : crmAmount + 0.01 < verifiedPaid));
   const crmUnverified = crmAmount > verifiedPaid + 0.01 && crmSaysPaid;
 
   const newest = [...transactions].filter((t) => t.counted).sort((a, b) => b.date.getTime() - a.date.getTime())[0];
@@ -281,8 +285,10 @@ export function summarizeQuotePayment(input: {
     transactions,
     refundedAmount: round2(transactions.filter((t) => t.counted).reduce((sum, t) => sum + t.refunded, 0)),
     ...(input.crmReport && input.crmReport.raw.length
-      ? { crmReported: { ...(input.crmSource ? { source: input.crmSource } : {}), state: input.crmReport.state, ...(input.crmReport.percentPaid !== undefined ? { percentPaid: input.crmReport.percentPaid } : {}), raw: input.crmReport.raw, methods: input.crmReport.methods, gatewayHints: input.crmReport.gatewayHints } }
-      : {}),
+      ? { crmReported: { ...(input.crmSource ? { source: input.crmSource } : {}), state: input.crmReport.state, ...(input.crmReport.percentPaid !== undefined ? { percentPaid: input.crmReport.percentPaid } : {}), raw: input.crmReport.raw, methods: input.crmReport.methods, gatewayHints: input.crmReport.gatewayHints, ...(statedPaid !== undefined ? { statedPaid: round2(statedPaid) } : {}) } }
+      : statedPaid !== undefined
+        ? { crmReported: { ...(input.crmSource ? { source: input.crmSource } : {}), state: statedPaid <= 0 ? 'unpaid' : statedPaid + 0.01 >= input.quoteTotal ? 'paid' : 'partially_paid', raw: [], methods: [], gatewayHints: [], statedPaid: round2(statedPaid) } }
+        : {}),
     crmOutdated,
     crmUnverified,
   };

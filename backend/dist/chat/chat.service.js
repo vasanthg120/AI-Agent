@@ -13,7 +13,7 @@ var __param = (this && this.__param) || function (paramIndex, decorator) {
 };
 var ChatService_1;
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.ChatService = void 0;
+exports.ChatService = exports.safeRequestId = void 0;
 exports.reportAgentCallFailure = reportAgentCallFailure;
 const axios_1 = require("@nestjs/axios");
 const common_1 = require("@nestjs/common");
@@ -27,9 +27,14 @@ const redis_cache_service_1 = require("../common/redis/redis-cache.service");
 const agent_role_schema_1 = require("../agent-roles/schemas/agent-role.schema");
 const agents_1 = require("./agents");
 const stream_events_1 = require("./stream-events");
+Object.defineProperty(exports, "safeRequestId", { enumerable: true, get: function () { return stream_events_1.safeRequestId; } });
 const chat_attachments_service_1 = require("./chat-attachments.service");
 const conversation_schema_1 = require("./schemas/conversation.schema");
 class AgentUserFacingError extends Error {
+    constructor(message, requestId) {
+        super(message);
+        this.requestId = requestId;
+    }
 }
 function extractAgentErrorMessage(err) {
     if (err instanceof AgentUserFacingError)
@@ -226,11 +231,15 @@ let ChatService = ChatService_1 = class ChatService {
         return conversation.agentId;
     }
     async finishTurn(conversation, agentReply) {
+        const requestId = (0, stream_events_1.safeRequestId)(agentReply.request_id);
+        const cancelled = agentReply.cancelled === true;
         conversation.messages.push({
             role: 'assistant',
             content: agentReply.reply || '[No response — cancelled before any text was generated]',
             toolsUsed: agentReply.tools_used ?? [],
             createdAt: new Date(),
+            ...(requestId ? { requestId } : {}),
+            ...(cancelled ? { cancelled: true } : {}),
         });
         await conversation.save();
         const userId = conversation.userId;
@@ -241,6 +250,8 @@ let ChatService = ChatService_1 = class ChatService {
             reply: agentReply.reply,
             toolsUsed: agentReply.tools_used ?? [],
             suggestions: agentReply.suggestions ?? [],
+            ...(requestId ? { requestId } : {}),
+            ...(cancelled ? { cancelled: true } : {}),
         };
     }
     async callAgent(userId, userJwt, conversationId, message, agentId, attachmentIds, organizationId) {
@@ -293,11 +304,17 @@ let ChatService = ChatService_1 = class ChatService {
                         }
                         else if (event.type === 'done') {
                             settled = true;
-                            resolve({ reply: event.reply, tools_used: event.tools_used, suggestions: event.suggestions });
+                            resolve({
+                                reply: event.reply,
+                                tools_used: event.tools_used,
+                                suggestions: event.suggestions,
+                                request_id: (0, stream_events_1.safeRequestId)(event.request_id),
+                                ...(event.cancelled === true ? { cancelled: true } : {}),
+                            });
                         }
                         else if (event.type === 'error' || event.type === 'billing_error') {
                             settled = true;
-                            reject(new AgentUserFacingError(event.message));
+                            reject(new AgentUserFacingError(event.message, (0, stream_events_1.safeRequestId)(event.request_id)));
                         }
                     }
                 });
@@ -318,15 +335,18 @@ let ChatService = ChatService_1 = class ChatService {
             return {
                 reply: userMessage ?? "I couldn't reach the AI agent service. Please try again shortly.",
                 tools_used: [],
+                ...(err instanceof AgentUserFacingError && err.requestId ? { request_id: err.requestId } : {}),
             };
         }
     }
-    async cancelAgent(conversationId, userJwt) {
+    async cancelAgent(conversationId, userJwt, requestId) {
         try {
-            await (0, rxjs_1.firstValueFrom)(this.http.post(`${this.agentUrl}/chat/stream/cancel`, { conversation_id: conversationId }, { headers: { Authorization: `Bearer ${userJwt}` } }));
+            const response = await (0, rxjs_1.firstValueFrom)(this.http.post(`${this.agentUrl}/chat/stream/cancel`, { conversation_id: conversationId, ...(requestId ? { request_id: requestId } : {}) }, { headers: { Authorization: `Bearer ${userJwt}` } }));
+            return response?.data?.cancelled === true;
         }
         catch (err) {
             this.logger.warn(`Cancel request to python-agent failed: ${err.message}`);
+            return false;
         }
     }
 };

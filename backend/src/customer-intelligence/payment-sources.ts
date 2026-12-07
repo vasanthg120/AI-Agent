@@ -3,9 +3,8 @@
 // (quote-payment-status.ts) only ever sees the normalized shape; which providers exist is decided here, by this
 // registry, not by the calculation.
 //
-// A provider is added by registering one adapter (its collection → NormalizedPayment). Square is the only provider that
-// stores payment transactions in Haive today; the Xero/MYOB/Zoho Books integrations here expose invoices and contacts
-// but no payment transactions, so there is nothing to normalize for them yet — see the final report's limitations.
+// A provider is added by registering one adapter (its collection → NormalizedPayment). Square stores gateway payments;
+// Xero / Zoho Books / MYOB ledger payments are stored by accounting-payments.service.ts.
 
 import type { Connection } from 'mongoose';
 import type { SquarePaymentDetails } from '../square/square-payment-details';
@@ -93,8 +92,54 @@ export const squarePaymentAdapter: PaymentSourceAdapter = {
   },
 };
 
+/** Xero / Zoho Books / MYOB: `accounting_payment_transactions`, written by accounting-payments.service.ts (one record per
+ * invoice allocation). The invoice number it was applied to is its exact reference, so it links to the quote/invoice/job
+ * with that number through the same linkGatewayPayment as any gateway payment; the ledger's own payment reference is
+ * kept as a second exact identifier. A copy of a gateway payment is dropped later (dropLedgerDuplicates). */
+export const accountingPaymentAdapter: PaymentSourceAdapter = {
+  provider: 'accounting',
+  async load(connection, organizationId) {
+    const docs = (await connection
+      .collection('accounting_payment_transactions')
+      .find(
+        { organizationId },
+        {
+          projection: {
+            provider: 1, providerPaymentId: 1, invoiceNumber: 1, providerInvoiceId: 1, amount: 1, currency: 1, paymentStatus: 1, paymentDate: 1,
+            reference: 1, paymentMethod: 1, matchedEmailKey: 1, lastSyncedAt: 1,
+          },
+        },
+      )
+      .limit(20_000)
+      .toArray()) as Doc[];
+    return docs.flatMap((doc): NormalizedPayment[] => {
+      const date = asDate(doc.paymentDate);
+      // No currency known: never counted against any balance (currencies are never combined or assumed).
+      if (!date || !text(doc.currency)) return [];
+      const reference = text(doc.reference) || undefined;
+      return [
+        {
+          id: `${text(doc.provider)}:${text(doc.providerPaymentId)}`,
+          provider: text(doc.provider),
+          amount: num(doc.amount),
+          currency: text(doc.currency),
+          status: text(doc.paymentStatus) || 'completed',
+          date,
+          refundedAmount: 0,
+          paymentMethodType: text(doc.paymentMethod) || undefined,
+          transactionReference: text(doc.invoiceNumber) || reference,
+          ...(reference ? { details: { referenceId: reference } as SquarePaymentDetails } : {}),
+          matchedEmailKey: text(doc.matchedEmailKey) || undefined,
+          invoiceId: text(doc.providerInvoiceId) || undefined,
+          lastSyncedAt: asDate(doc.lastSyncedAt),
+        },
+      ];
+    });
+  },
+};
+
 /** Every adapter the reconciliation reads. Add a provider here; nothing else changes. */
-export const PAYMENT_SOURCE_ADAPTERS: PaymentSourceAdapter[] = [squarePaymentAdapter];
+export const PAYMENT_SOURCE_ADAPTERS: PaymentSourceAdapter[] = [squarePaymentAdapter, accountingPaymentAdapter];
 
 /** All of an organization's payments from every registered source. A failing adapter never hides the others; its
  * failure is reported to the caller, never swallowed silently. */

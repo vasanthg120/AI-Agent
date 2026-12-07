@@ -10,6 +10,7 @@ import {
   FiAlignJustify,
   FiArchive,
   FiArrowDown,
+  FiBell,
   FiBellOff,
   FiBox,
   FiCalendar,
@@ -92,6 +93,7 @@ import { JobTag } from './jobs/JobTag';
 import { StageChip } from './StageChip';
 import { GATEWAY_PAYMENT_LABEL, GATEWAY_PAYMENT_VARIANT, TYPE_VARIANT } from './status';
 import { CatalogTab } from './tabs/CatalogTab';
+import { FollowUpsTab } from './tabs/FollowUpsTab';
 import { PurchaseOrdersTab } from './tabs/PurchaseOrdersTab';
 import { SalesBoardTab } from './tabs/SalesBoardTab';
 import { ScheduleTab } from './tabs/ScheduleTab';
@@ -350,6 +352,8 @@ const MAIN_TABS: { id: string; label: string; icon: ReactNode }[] = [
   { id: 'stock', label: 'Stock', icon: <FiBox /> },
   { id: 'schedule', label: 'Schedule', icon: <FiCalendar /> },
   { id: 'tasks', label: 'Tasks', icon: <FiCheckSquare /> },
+  // Customer Growth (additive): reorder reminders and follow-ups, last so every existing tab keeps its place.
+  { id: 'follow-ups', label: 'Follow-ups', icon: <FiBell /> },
 ];
 const MAIN_TAB_IDS = MAIN_TABS.map((t) => t.id);
 
@@ -407,6 +411,21 @@ export function CustomersPage() {
     setHandover(false);
     setJob(null);
   }, []);
+  // A notification about a customer (Customer Growth) links here with ?openCustomerId=…: open them on Intelligence.
+  const linkedCustomer = params.get('openCustomerId');
+  useEffect(() => {
+    if (!linkedCustomer) return;
+    openCustomer(linkedCustomer, 'intelligence');
+    setParams(
+      (prev) => {
+        const next = new URLSearchParams(prev);
+        next.delete('openCustomerId');
+        return next;
+      },
+      { replace: true },
+    );
+  }, [linkedCustomer, openCustomer, setParams]);
+  const openFollowUpCustomer = useCallback((id: string) => openCustomer(id, 'intelligence'), [openCustomer]);
   const openQuote = useCallback((id: string) => setQuoteId(id), []);
   const closeQuote = useCallback(() => setQuoteId(null), []);
   const goToJobBoardFromQuote = useCallback(() => {
@@ -459,6 +478,9 @@ export function CustomersPage() {
       {visited.current.has('schedule') && <ScheduleTab tabs={tabStrips.schedule} offstage={tab !== 'schedule'} />}
       {visited.current.has('tasks') && (
         <TasksTab tabs={tabStrips.tasks} offstage={tab !== 'tasks'} onOpenCustomer={(id) => openCustomer(id)} />
+      )}
+      {visited.current.has('follow-ups') && (
+        <FollowUpsTab tabs={tabStrips['follow-ups']} offstage={tab !== 'follow-ups'} onOpenCustomer={openFollowUpCustomer} />
       )}
       <CustomerPanel
         customerId={customer?.id ?? null}
@@ -573,6 +595,10 @@ const CustomersBoard = memo(function CustomersBoard({
     queryKey: ['customers', { ...query, page }],
     queryFn: () => customersService.list({ ...query, page, pageSize: PAGE_SIZE }),
     placeholderData: keepPreviousData,
+    // Customers a scheduled CRM sync, the mailbox sync or a payment brought in appear without pressing "Sync now":
+    // the list quietly refetches while the page is open and visible (the server rebuilds it at most once a minute).
+    refetchInterval: 120_000,
+    refetchIntervalInBackground: false,
   });
 
   const pick = (apply: () => void) => {

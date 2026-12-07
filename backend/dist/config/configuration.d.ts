@@ -53,8 +53,6 @@ declare const _default: () => {
             apiKey: string;
         };
         msGraph: {
-            clientId: string;
-            clientSecret: string;
             redirectUri: string;
             adminConsentRedirectUri: string;
         };
@@ -108,8 +106,6 @@ declare const _default: () => {
             redirectUri: string;
         };
         microsoft: {
-            clientId: string;
-            clientSecret: string;
             redirectUri: string;
         };
     };

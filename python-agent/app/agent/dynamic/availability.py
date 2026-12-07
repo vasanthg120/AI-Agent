@@ -127,7 +127,7 @@ def _outlook(organization_id, user_id):
     from app.memory import outlook_store
 
     # With no app client id the Outlook tools return sample data, not the user's.
-    if not settings.ms_graph_client_id:
+    if not outlook_store.app_configured():
         return UNAVAILABLE, "Outlook isn't set up on this server"
     if outlook_store.get_connection(user_id):
         return OK, ""

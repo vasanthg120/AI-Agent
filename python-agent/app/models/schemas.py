@@ -18,6 +18,10 @@ class ChatResponse(BaseModel):
     # — default-valued so this is backward compatible with any existing caller
     # that doesn't read it. Always [] for the Groq "general" fast lane.
     suggestions: list[str] = []
+    # This turn's server-generated id (the delegated execution record's
+    # requestId), so the caller can link its saved reply to that record.
+    # Optional: older callers ignore it.
+    request_id: str | None = None
 
 
 class IngestResponse(BaseModel):

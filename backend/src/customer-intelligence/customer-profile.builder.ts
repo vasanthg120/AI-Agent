@@ -320,6 +320,29 @@ export interface CustomerProfile extends CustomerSummary {
   gaps: string[];
   /** Enquiries, quotations, invoices and payments — the service adds the emails. */
   events: TimelineEvent[];
+  /**
+   * Every order counted in `orders` above, newest first — the very same list, exposed (additively) so Customer
+   * Growth (customer-growth/) reads one definition of "an order" instead of deriving its own. Never sent on a
+   * table row (see customer-directory.service.ts's row()).
+   */
+  orderList: OrderRecord[];
+}
+
+/** One order exactly as the profile counts it. */
+export interface OrderRecord {
+  id: string;
+  label: string;
+  date?: Date;
+  value: number;
+  /** Only when a cost was really recorded on the order's invoice. */
+  cost: number | null;
+  paid: number;
+  dueDate?: Date;
+  quotationId?: string;
+  invoiceId?: string;
+  /** Known only from a deal marked won: nothing billed. */
+  fromWonDeal: boolean;
+  billable: boolean;
 }
 
 // ---- helpers -------------------------------------------------------------------------
@@ -403,6 +426,8 @@ interface Order {
   paid: number;
   dueDate?: Date;
   quotationId?: string;
+  /** The invoice the order was billed on, when there is one. */
+  invoiceId?: string;
   /** False for an order known only from a deal marked won: nothing to bill against. */
   billable: boolean;
 }
@@ -464,6 +489,7 @@ export function buildCustomerProfile(input: ProfileInput): CustomerProfile {
       paid: paidOn(value, invoice, q),
       dueDate: invoice?.dueDate ?? q.dueDate,
       quotationId: q.id,
+      invoiceId: invoice?.id,
       billable: value > 0,
     });
   }
@@ -485,6 +511,7 @@ export function buildCustomerProfile(input: ProfileInput): CustomerProfile {
       paid: paidOn(invoice.value, invoice, invoice.quotationId ? quoteById.get(invoice.quotationId) : undefined),
       dueDate: invoice.dueDate,
       quotationId: invoice.quotationId,
+      invoiceId: invoice.id,
       billable: invoice.value > 0,
     });
   }
@@ -1027,6 +1054,19 @@ export function buildCustomerProfile(input: ProfileInput): CustomerProfile {
     comparison,
     gaps,
     events,
+    orderList: orders.map((o) => ({
+      id: o.id,
+      label: o.label,
+      date: o.date,
+      value: o.value,
+      cost: o.cost,
+      paid: o.paid,
+      dueDate: o.dueDate,
+      quotationId: o.quotationId,
+      invoiceId: o.invoiceId,
+      fromWonDeal: o.id.startsWith('deal-'),
+      billable: o.billable,
+    })),
   };
 }
 

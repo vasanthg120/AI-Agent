@@ -35,6 +35,14 @@ __decorate([
     (0, mongoose_1.Prop)({ default: () => new Date() }),
     __metadata("design:type", Date)
 ], ChatMessage.prototype, "createdAt", void 0);
+__decorate([
+    (0, mongoose_1.Prop)(),
+    __metadata("design:type", String)
+], ChatMessage.prototype, "requestId", void 0);
+__decorate([
+    (0, mongoose_1.Prop)(),
+    __metadata("design:type", Boolean)
+], ChatMessage.prototype, "cancelled", void 0);
 exports.ChatMessage = ChatMessage = __decorate([
     (0, mongoose_1.Schema)({ _id: false })
 ], ChatMessage);

@@ -52,3 +52,16 @@ def assert_user_id_matches(user_id: str, user: dict) -> None:
     """
     if user_id != user.get("sub"):
         raise HTTPException(status.HTTP_403_FORBIDDEN, "user_id does not match the authenticated session.")
+
+
+def assert_organization_matches(organization_id: str, user: dict) -> None:
+    """Rejects a request-body organizationId that isn't the token's own.
+
+    The organization a route acts on must come from the verified token. A body
+    value is only accepted when it names that same organization; a token with
+    no organization can't act for any (fails closed). NestJS signs every call
+    to the routes using this with the caller's own organizationId.
+    """
+    token_organization = user.get("organizationId")
+    if not organization_id or not token_organization or organization_id != token_organization:
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "organizationId does not match the authenticated session.")

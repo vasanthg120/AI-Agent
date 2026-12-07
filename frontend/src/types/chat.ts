@@ -48,6 +48,11 @@ export interface ExecutionAgent {
   tools: string[];
   validation?: 'passed' | 'failed';
   notes: string[];
+  /** Persisted times (ISO) and their difference, from the saved execution record.
+   * Absent or null when unavailable: never guessed, and not set by live events. */
+  startedAt?: string | null;
+  completedAt?: string | null;
+  durationMs?: number | null;
   /** The specialist profile this agent was given, and how it was chosen. */
   specialist?: { name: string; matched: boolean; confidence?: 'high' | 'medium' | 'low' };
   /** Shown instead of the status label, for states only a workflow has (see features/chat/workflowView.ts). */
@@ -81,7 +86,43 @@ export interface ExecutionView {
   connectionLost?: boolean;
   /** The reply ended here without its final events: an error, or a lost connection. */
   interrupted?: boolean;
+  /** The whole request's persisted start, end and duration (see ExecutionAgent). */
+  startedAt?: string | null;
+  completedAt?: string | null;
+  durationMs?: number | null;
 }
+
+/** One saved execution, as GET /chat/conversations/:id/executions returns it. */
+export interface ExecutionHistoryAgent {
+  id: string;
+  name: string;
+  parentId: string | null;
+  dependsOn: string[];
+  status: 'pending' | 'completed' | 'partial' | 'failed';
+  reason: ExecutionFailureReason | null;
+  attempt: number;
+  startedAt: string | null;
+  completedAt: string | null;
+  durationMs: number | null;
+}
+
+export interface ExecutionHistoryItem {
+  requestId: string;
+  status: string;
+  startedAt: string | null;
+  completedAt: string | null;
+  durationMs: number | null;
+  agents: ExecutionHistoryAgent[];
+  truncated: boolean;
+}
+
+export interface ExecutionHistoryPage {
+  conversationId: string;
+  executions: ExecutionHistoryItem[];
+  nextCursor: string | null;
+}
+
+export type ExecutionHistoryState = 'loading' | 'loaded' | 'error';
 
 export interface ChatMessage {
   id: string;
@@ -106,8 +147,13 @@ export interface ChatMessage {
    * agentLabels.ts) shown instead of progressTool's tool-level label when
    * present; cleared once real text starts streaming. */
   statusText?: string;
-  /** Only for a delegated reply; live only, not reloaded with history. */
+  /** Only for a delegated reply: built from live events, and from the saved
+   * execution history when the conversation is reopened. */
   execution?: ExecutionView;
+  /** Assistant replies only: the server-generated id of the turn that produced
+   * this reply (Phase 8.2), which names its saved execution record. Absent on
+   * replies saved before Phase 8.2 and on a reply stopped before it arrived. */
+  requestId?: string;
 }
 
 export type ConversationGroupKey = 'today' | 'yesterday' | 'lastWeek' | 'older';

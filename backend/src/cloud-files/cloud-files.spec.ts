@@ -231,8 +231,8 @@ describe('Cloud files: who may open what (real Mongo)', () => {
       await connection.collection('users').insertOne({ organizationId: org, email: `mia-${seq}@acme.test`, name: 'Mia', roles: ['manager'] })
     ).insertedId.toString();
 
-    expect(() => connectionsService.connectUrl(user(managerId, ['manager']), 'google_drive', 'company')).toThrow(ForbiddenException);
-    const url = connectionsService.connectUrl(user(ownerId, ['owner']), 'google_drive', 'company');
+    await expect(connectionsService.connectUrl(user(managerId, ['manager']), 'google_drive', 'company')).rejects.toThrow(ForbiddenException);
+    const url = await connectionsService.connectUrl(user(ownerId, ['owner']), 'google_drive', 'company');
     const state = connectionsService.readState(decodeURIComponent(url.split('state=')[1]))!;
     expect(state).toMatchObject({ purpose: 'cloud_files', provider: 'google_drive', ownership: 'company' });
     // A state from another flow (Outlook's) is not this flow's.

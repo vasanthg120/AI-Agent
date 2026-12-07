@@ -27,7 +27,7 @@ describe('ChatController — per-user AI access control', () => {
     } as unknown as jest.Mocked<ChatService>;
     // The AI role check (is their AI role still there?) is covered on its own below.
     const usersService = { aiRoleUnavailable: jest.fn().mockResolvedValue(false) } as unknown as jest.Mocked<UsersService>;
-    const controller = new ChatController(chatService, usersService);
+    const controller = new ChatController(chatService, usersService, {} as any);
     return { controller, chatService, usersService };
   }
 

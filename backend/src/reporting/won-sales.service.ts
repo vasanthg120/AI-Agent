@@ -47,7 +47,7 @@ export interface WonSalesTotals {
 export const NO_CUSTOMER = 'No customer on the deal';
 
 /** The tax written on a quotation: the sum of its tax lines (CRM sync) or its own tax amount (written in HaiVE). */
-function quotationTax(quote: Doc): { amount: number; tax: number; recorded: boolean } {
+export function quotationTax(quote: Doc): { amount: number; tax: number; recorded: boolean } {
   const amount = Math.max(0, num(quote.quoteAmount));
   const lines: Doc[] = Array.isArray(quote.taxes) ? quote.taxes : [];
   const fromLines = lines.reduce((sum, line) => sum + Math.max(0, num(line?.amount)), 0);

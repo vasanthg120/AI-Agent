@@ -53,6 +53,11 @@ export class IntelligenceSettingsDto {
   @IsOptional() @IsInt() @Min(2) @Max(50) repeatMinOrders?: number;
   @IsOptional() @IsInt() @Min(1) @Max(50) highValueTopPercent?: number;
   @IsOptional() @IsInt() @Min(1) @Max(60) unansweredRiskDays?: number;
+  // The follow-up plan (customer-lifecycle.ts) — a plan only, never an automatic send.
+  @IsOptional() @IsInt() @Min(1) @Max(60) followUpAfterDays?: number;
+  @IsOptional() @IsInt() @Min(0) @Max(10) maxFollowUps?: number;
+  @IsOptional() @IsInt() @Min(1) @Max(60) paymentReminderEveryDays?: number;
+  @IsOptional() @IsInt() @Min(0) @Max(10) maxPaymentReminders?: number;
 
   @IsOptional()
   @IsObject()

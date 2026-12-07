@@ -76,17 +76,14 @@ class Settings:
     # without it, because its records would have no business to belong to.
     crm_rag_organization_id: str = os.environ.get("CRM_RAG_ORGANIZATION_ID", "")
 
-    ms_graph_client_id: str = os.environ.get("MS_GRAPH_CLIENT_ID", "")
-    ms_graph_client_secret: str = os.environ.get("MS_GRAPH_CLIENT_SECRET", "")
-
     google_client_id: str = os.environ.get("GOOGLE_CLIENT_ID", "")
     google_client_secret: str = os.environ.get("GOOGLE_CLIENT_SECRET", "")
 
     # CRM OAuth token refresh (see app/integrations/oauth_refresh.py) — this
     # app's own copy of the same app credentials the NestJS backend holds
     # (backend/src/config/configuration.ts's integrations.zoho/.salesforce),
-    # mirroring exactly how ms_graph_client_id/secret above are independently
-    # duplicated for Outlook's own lazy-refresh-on-read in outlook_store.py.
+    # (Outlook's Microsoft app is not here: outlook_store.py reads it from the
+    # database, where a HaiVE admin saves it.)
     zoho_client_id: str = os.environ.get("ZOHO_CLIENT_ID", "")
     zoho_client_secret: str = os.environ.get("ZOHO_CLIENT_SECRET", "")
     zoho_accounts_base_url: str = os.environ.get("ZOHO_ACCOUNTS_BASE_URL", "https://accounts.zoho.com")

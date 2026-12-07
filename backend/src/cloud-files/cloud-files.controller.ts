@@ -46,8 +46,8 @@ export class CloudFilesController {
   @UseGuards(JwtAuthGuard)
   @Get(':provider/connect-url')
   @Permission('files', 'create')
-  connectUrl(@CurrentUser() user: JwtPayload, @Param('provider') provider: string, @Query() query: ConnectQueryDto) {
-    return { url: this.connections.connectUrl(user, provider, query.ownership ?? 'personal') };
+  async connectUrl(@CurrentUser() user: JwtPayload, @Param('provider') provider: string, @Query() query: ConnectQueryDto) {
+    return { url: await this.connections.connectUrl(user, provider, query.ownership ?? 'personal') };
   }
 
   // Google returns here. (OneDrive returns to /outlook/callback — the address already registered with Microsoft.)

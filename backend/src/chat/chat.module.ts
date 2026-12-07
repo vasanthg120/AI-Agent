@@ -10,6 +10,7 @@ import { Conversation, ConversationSchema } from './schemas/conversation.schema'
 import { ChatAttachmentsController } from './chat-attachments.controller';
 import { ChatAttachmentsService } from './chat-attachments.service';
 import { ChatController } from './chat.controller';
+import { ChatExecutionHistoryService } from './chat-execution-history.service';
 import { ChatGateway } from './chat.gateway';
 import { ChatService } from './chat.service';
 
@@ -41,7 +42,7 @@ import { ChatService } from './chat.service';
   ],
   // Attachments first: its 'chat/attachments' routes must not be read as a conversation id.
   controllers: [ChatAttachmentsController, ChatController],
-  providers: [ChatService, ChatAttachmentsService, ChatGateway, RedisCacheService],
+  providers: [ChatService, ChatAttachmentsService, ChatGateway, RedisCacheService, ChatExecutionHistoryService],
   // StoreSettingsModule (via DashboardService.recordDailyReport) calls
   // ChatService.createSystemConversationRecord() to give every roster user a
   // copy of the scheduled morning to-do / EOD report in their own Chat

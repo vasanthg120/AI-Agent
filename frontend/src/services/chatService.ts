@@ -6,7 +6,9 @@ import { useAuthStore } from '@/stores/authStore';
 import { generateId } from '@/utils/id';
 import { commandCenterService } from './commandCenterService';
 import { reportStreamDisconnect } from './streamTelemetry';
-import type { ChatAgent, ChatMessage, Conversation, ConversationDetails, ExecutionView, MessageAttachment } from '@/types';
+import type {
+  ChatAgent, ChatMessage, Conversation, ConversationDetails, ExecutionHistoryItem, ExecutionHistoryPage, ExecutionView, MessageAttachment,
+} from '@/types';
 
 interface BackendConversationSummary {
   _id: string;
@@ -34,6 +36,10 @@ interface BackendMessage {
   toolsUsed: string[];
   attachments?: BackendAttachment[];
   createdAt: string;
+  /** Assistant replies saved since Phase 8.2: the turn's server-generated id. */
+  requestId?: string;
+  /** Phase 8.3: present (true) only on a reply whose turn was stopped. */
+  cancelled?: boolean;
 }
 
 // What may be attached in the chat (GET /chat/attachments/limits). The server
@@ -68,7 +74,14 @@ interface BackendChatResult {
   reply: string;
   toolsUsed: string[];
   suggestions?: string[];
+  requestId?: string;
+  cancelled?: boolean;
 }
+
+/** Only used to find this reply's saved record among records the server has
+ * already authorized; it grants nothing. */
+const requestIdOf = (value: unknown): string | undefined =>
+  typeof value === 'string' && /^[A-Za-z0-9-]{8,64}$/.test(value) ? value : undefined;
 
 const PREVIEW_MAX_LENGTH = 140;
 
@@ -93,10 +106,12 @@ function toMessage(m: BackendMessage, conversationId: string, index: number): Ch
     conversationId,
     role: m.role,
     content: m.content,
-    status: 'complete',
+    // A stopped reply reads as stopped after a reload too (Phase 8.3).
+    status: m.role === 'assistant' && m.cancelled === true ? 'stopped' : 'complete',
     createdAt: m.createdAt,
     toolsUsed: m.toolsUsed?.length ? m.toolsUsed : undefined,
     attachments: m.attachments?.length ? m.attachments.map(toAttachment) : undefined,
+    requestId: m.role === 'assistant' ? requestIdOf(m.requestId) : undefined,
   };
 }
 
@@ -113,6 +128,8 @@ export interface StreamCallbacks {
   onStatus?: (status: string) => void;
   /** The agent tree of a delegated request, each time it changes. */
   onExecution?: (execution: ExecutionView) => void;
+  /** The turn's server-generated id, as soon as it starts (Phase 8.3). */
+  onRequestStarted?: (requestId: string) => void;
   onComplete: (message: ChatMessage, conversationId: string) => void;
   onError: (error: Error) => void;
 }
@@ -129,6 +146,27 @@ export const chatService = {
       messages: (data.messages ?? []).map((m, i) => toMessage(m, conversationId, i)),
       agentId: data.agentId,
     };
+  },
+
+  /**
+   * The saved agent hierarchy of a conversation's delegated replies, oldest
+   * first. Only the id and paging go in the request: the server decides whose
+   * records these are from the signed-in session.
+   */
+  async getExecutionHistory(conversationId: string, options: { limit?: number; maxPages?: number } = {}): Promise<ExecutionHistoryItem[]> {
+    const { limit = 25, maxPages = 4 } = options;
+    const pages: ExecutionHistoryItem[][] = [];
+    let before: string | undefined;
+    for (let page = 0; page < maxPages; page += 1) {
+      const { data } = await axiosClient.get<ExecutionHistoryPage>(
+        `/chat/conversations/${encodeURIComponent(conversationId)}/executions`,
+        { params: { limit, ...(before ? { before } : {}) } },
+      );
+      pages.unshift(Array.isArray(data?.executions) ? data.executions : []);
+      before = data?.nextCursor ?? undefined;
+      if (!before) break;
+    }
+    return pages.flat();
   },
 
   async getAgents(): Promise<ChatAgent[]> {
@@ -216,6 +254,23 @@ export const chatService = {
 
     const onConversationId = (payload: { conversationId: string }) => {
       resolvedConversationId = payload.conversationId;
+    };
+
+    // Phase 8.3: this turn's id, sent by the server as the turn starts, so
+    // Stop can name this turn alone. The first valid one for this turn's
+    // conversation is kept; anything else is ignored.
+    let requestId: string | undefined;
+    // The conversation the server said this request belongs to; Stop names it
+    // with the id, even if a stray event later changes resolvedConversationId.
+    let requestConversationId: string | undefined;
+    const onRequestStarted = (payload: { conversationId?: unknown; requestId?: unknown }) => {
+      if (settled || requestId) return;
+      if (payload?.conversationId !== resolvedConversationId) return;
+      const id = requestIdOf(payload.requestId);
+      if (!id) return;
+      requestId = id;
+      requestConversationId = resolvedConversationId;
+      callbacks.onRequestStarted?.(id);
     };
 
     const onChunk = (payload: { delta: string }) => {
@@ -312,10 +367,12 @@ export const chatService = {
           conversationId: resolvedId,
           role: 'assistant',
           content: result.reply,
-          status: 'complete',
+          // Stopped elsewhere (e.g. an older page's conversation-wide Stop).
+          status: result.cancelled === true ? 'stopped' : 'complete',
           createdAt: new Date().toISOString(),
           toolsUsed: result.toolsUsed?.length ? result.toolsUsed : undefined,
           suggestions: result.suggestions?.length ? result.suggestions : undefined,
+          requestId: requestIdOf(result.requestId) ?? requestId,
         },
         resolvedId,
       );
@@ -338,6 +395,7 @@ export const chatService = {
       socket.off('agentActivity', onAgentActivity);
       socket.off('agentDone', onAgentDone);
       socket.off('conversationId', onConversationId);
+      socket.off('requestStarted', onRequestStarted);
       socket.off('message', onMessage);
       socket.off('error', onError);
       socket.off('disconnect', onDisconnect);
@@ -352,6 +410,7 @@ export const chatService = {
     socket.on('agentActivity', onAgentActivity);
     socket.on('agentDone', onAgentDone);
     socket.on('conversationId', onConversationId);
+    socket.on('requestStarted', onRequestStarted);
     socket.on('message', onMessage);
     socket.on('error', onError);
     socket.on('disconnect', onDisconnect);
@@ -373,7 +432,14 @@ export const chatService = {
         // resolvedConversationId, not the outer conversationId param: for a
         // brand-new conversation the server-assigned real id only became
         // known mid-stream, via the 'conversationId' event above.
-        socket.emit('cancel', { conversationId: resolvedConversationId });
+        // Phase 8.3: once the turn's id is known, only this turn is stopped;
+        // other turns in the conversation (e.g. another tab's) keep running.
+        // Before it arrives, or with an older server that never sends it,
+        // the original conversation-wide Stop is used.
+        socket.emit(
+          'cancel',
+          requestId ? { conversationId: requestConversationId ?? resolvedConversationId, requestId } : { conversationId: resolvedConversationId },
+        );
         cleanup();
         callbacks.onComplete(
           {
@@ -383,6 +449,8 @@ export const chatService = {
             content: '',
             status: 'stopped',
             createdAt: new Date().toISOString(),
+            // Links the stopped reply to its saved execution right away.
+            requestId,
           },
           conversationId,
         );

@@ -16,5 +16,7 @@ import { GmailService } from './gmail.service';
   ],
   controllers: [GmailController],
   providers: [GmailService],
+  // Read by customer-automation/ (Customer Intelligence mail metadata sync) for a live token only.
+  exports: [GmailService],
 })
 export class GmailModule {}

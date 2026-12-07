@@ -126,7 +126,7 @@ def _iso(value: str) -> str:
 def meetings(payload: MeetingsRequest, user: dict = Depends(get_current_user)):
     """The signed-in user's Outlook calendar events between two instants. connected=false (and no
     meetings) when the user has no Outlook connection — never an error, never fabricated."""
-    token = outlook_store.get_valid_access_token(user.get("sub", "")) if settings.ms_graph_client_id else None
+    token = outlook_store.get_valid_access_token(user.get("sub", "")) if outlook_store.app_configured() else None
     if not token:
         return MeetingsResponse(connected=False)
     data = ms_graph.graph_get(

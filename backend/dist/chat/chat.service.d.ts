@@ -4,10 +4,11 @@ import { JwtService } from '@nestjs/jwt';
 import { Model } from 'mongoose';
 import { RedisCacheService } from '../common/redis/redis-cache.service';
 import { AgentRoleDocument } from '../agent-roles/schemas/agent-role.schema';
-import { StreamEvent } from './stream-events';
+import { StreamEvent, safeRequestId } from './stream-events';
 import { ChatAttachmentsService } from './chat-attachments.service';
 import { ConversationDocument } from './schemas/conversation.schema';
 import { JwtPayload } from '../auth/jwt-payload.interface';
+export { safeRequestId };
 export declare function reportAgentCallFailure(err: unknown, turn: {
     organizationId?: string;
     userId: string;
@@ -41,18 +42,24 @@ export declare class ChatService {
     setConversationFlag(userId: string, conversationId: string, flag: 'pinned' | 'favorite' | 'archived', value: boolean): Promise<void>;
     deleteConversation(userId: string, conversationId: string): Promise<void>;
     sendMessage(userId: string, organizationId: string, userJwt: string, message: string, conversationId?: string, agentId?: string, attachmentIds?: string[]): Promise<{
+        cancelled?: boolean | undefined;
+        requestId?: string | undefined;
         conversationId: string;
         reply: string;
         toolsUsed: string[];
         suggestions: string[];
     }>;
     sendMessageStreaming(userId: string, organizationId: string, userJwt: string, message: string, conversationId: string | undefined, onEvent: (event: StreamEvent) => void, agentId?: string, onConversationId?: (id: string) => void, attachmentIds?: string[]): Promise<{
+        cancelled?: boolean | undefined;
+        requestId?: string | undefined;
         conversationId: string;
         reply: string;
         toolsUsed: string[];
         suggestions: string[];
     }>;
     createSystemConversationRecord(userId: string, organizationId: string, agentId: string, title: string, promptText: string, replyText: string): Promise<{
+        cancelled?: boolean | undefined;
+        requestId?: string | undefined;
         conversationId: string;
         reply: string;
         toolsUsed: string[];
@@ -64,5 +71,5 @@ export declare class ChatService {
     private finishTurn;
     private callAgent;
     private callAgentStreaming;
-    cancelAgent(conversationId: string, userJwt: string): Promise<void>;
+    cancelAgent(conversationId: string, userJwt: string, requestId?: string): Promise<boolean>;
 }

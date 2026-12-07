@@ -131,15 +131,18 @@ def stamp_role_documents() -> int:
     return stamped
 
 
-def delete_by_document_id(document_id: str) -> None:
+def delete_by_document_id(document_id: str, organization_id: str | None = None) -> None:
     """Purges all points for a document — abandoned drafts, or any role
-    (draft or active) being deleted."""
+    (draft or active) being deleted. With organization_id, only that
+    business's points of the document are removed (a request-driven delete
+    must never reach another business's points)."""
     ensure_collection()
+    must = [qmodels.FieldCondition(key="document_id", match=qmodels.MatchValue(value=document_id))]
+    if organization_id:
+        must.append(qmodels.FieldCondition(key="organization_id", match=qmodels.MatchValue(value=organization_id)))
     get_client().delete(
         collection_name=settings.qdrant_collection,
-        points_selector=qmodels.Filter(
-            must=[qmodels.FieldCondition(key="document_id", match=qmodels.MatchValue(value=document_id))]
-        ),
+        points_selector=qmodels.Filter(must=must),
     )
 
 
