@@ -2,6 +2,7 @@ import { Injectable, Logger, OnModuleInit, Optional } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { InjectConnection } from '@nestjs/mongoose';
 import { Cron } from '@nestjs/schedule';
+import { ReportsJobFailures } from '../agent-monitoring/ingest/failure-reporter';
 import { Connection, Types, isValidObjectId } from 'mongoose';
 import { BusinessAlertSignals, BusinessesOverviewService, ENQUIRY_ALERT_HOURS, money } from '../analytics-dashboard/businesses-overview.service';
 import { JwtPayload } from '../auth/jwt-payload.interface';
@@ -200,6 +201,7 @@ export class ProactiveService implements OnModuleInit {
   }
 
   @Cron('*/5 * * * *')
+  @ReportsJobFailures('assistant_proactive')
   async tick(): Promise<void> {
     if (!(this.config.get<boolean>('assistant.proactiveEnabled') ?? true) || this.running) return;
     this.running = true;

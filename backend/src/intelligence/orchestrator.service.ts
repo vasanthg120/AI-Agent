@@ -2,6 +2,7 @@ import { ForbiddenException, Injectable, Logger, OnModuleInit } from '@nestjs/co
 import { ConfigService } from '@nestjs/config';
 import { InjectConnection } from '@nestjs/mongoose';
 import { Cron } from '@nestjs/schedule';
+import { ReportsJobFailures } from '../agent-monitoring/ingest/failure-reporter';
 import { Connection } from 'mongoose';
 import { JwtPayload } from '../auth/jwt-payload.interface';
 import { AGENT_BY_ID, EVENT_AGENTS, SCANNING_AGENTS } from './agents';
@@ -87,12 +88,14 @@ export class IntelligenceOrchestratorService implements OnModuleInit {
   }
 
   @Cron('* * * * *')
+  @ReportsJobFailures('intelligence_events')
   async eventTick(): Promise<void> {
     if (!this.enabled) return;
     await this.processEvents().catch((err: Error) => this.logger.error(`Intelligence events failed: ${err.message}`));
   }
 
   @Cron('*/30 * * * *')
+  @ReportsJobFailures('intelligence_scan')
   async scheduledScan(): Promise<void> {
     if (!this.enabled || this.scheduled) return;
     this.scheduled = true;

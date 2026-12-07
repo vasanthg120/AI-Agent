@@ -85,8 +85,10 @@ describe('Job board automation — workflows (real MongoDB, provider records as 
     const moduleRef = await Test.createTestingModule({ imports: [MongooseModule.forRoot(uri)] }).compile();
     connection = moduleRef.get(getConnectionToken());
     await connection.collection('organizations').insertMany([
-      { _id: orgA, name: `${PREFIX} A`, prefix: PREFIX, timezone: 'Australia/Sydney', currency: 'AUD' },
-      { _id: orgB, name: `${PREFIX} B`, prefix: PREFIX, timezone: 'Australia/Sydney', currency: 'AUD' },
+      // A unique slug each: organizations.slug is uniquely indexed once any spec has loaded the
+      // Organization schema, and two organizations without one collide on slug: null.
+      { _id: orgA, name: `${PREFIX} A`, slug: `${PREFIX}-a`, prefix: PREFIX, timezone: 'Australia/Sydney', currency: 'AUD' },
+      { _id: orgB, name: `${PREFIX} B`, slug: `${PREFIX}-b`, prefix: PREFIX, timezone: 'Australia/Sydney', currency: 'AUD' },
     ]);
     hoopsA = (await connection.collection('crm_data_sources').insertOne({ organizationId: A, key: 'hoops', provider: 'hoops', label: 'Hoops', status: 'active' })).insertedId.toString();
     hoopsB = (await connection.collection('crm_data_sources').insertOne({ organizationId: B, key: 'hoops', provider: 'hoops', label: 'Hoops', status: 'active' })).insertedId.toString();

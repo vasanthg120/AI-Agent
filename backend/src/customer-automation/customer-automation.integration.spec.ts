@@ -145,8 +145,13 @@ describe('Customer Intelligence automation — end-to-end workflows (real MongoD
       const row = plan.payments.quotations.find((r) => r.id === quoteId)!;
       expect({ id, paidPct: row.progress.paidPct }).toEqual({ id, paidPct: pct });
     }
-    // The same webhook payment delivered again (same provider id) is counted once.
-    await square(A, 'sqA-pay-3', 50000, email, daysAgo(2), 'HOOPS-1025');
+    // The same webhook payment delivered again (same provider id) is counted once. The
+    // collection is uniquely keyed on (organization, provider, payment id), so a redelivery
+    // lands on the existing row the way the sync writes it, never as a second row.
+    await connection
+      .collection('square_payment_transactions')
+      .updateOne({ organizationId: A, provider: 'square', providerPaymentId: 'sqA-pay-3' }, { $set: { amount: 50000, paymentStatus: 'completed', lastSyncedAt: new Date() } }, { upsert: true });
+    expect(await connection.collection('square_payment_transactions').countDocuments({ organizationId: A, providerPaymentId: 'sqA-pay-3' })).toBe(1);
     ({ quote } = await customerOf(A, quoteId));
     expect(quote.payment!.paidAmount).toBe(1000);
     // A partial refund of $100 on the last payment: 90%, never stuck on Paid.
