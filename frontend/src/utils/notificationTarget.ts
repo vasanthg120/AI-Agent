@@ -19,6 +19,8 @@ const ENTITY_TARGETS: Record<NotificationEntityType, { route: string; queryParam
   dailyReport: { route: ROUTES.todoEod },
   // Customer Growth reminders: the Customers page opens that customer on its Intelligence tab.
   customer: { route: ROUTES.customers, queryParam: 'openCustomerId' },
+  // Opens Haive on that briefing, wherever the dashboard is (AssistantVoice reads ?haive=).
+  assistantBriefing: { route: ROUTES.dashboard, queryParam: 'haive' },
 };
 
 /** Returns the path+query string to navigate to for this notification, or

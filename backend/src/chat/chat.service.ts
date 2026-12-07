@@ -286,6 +286,8 @@ export class ChatService {
     // the real id from the terminal result, by which point it's too late.
     onConversationId?: (id: string) => void,
     attachmentIds?: string[],
+    // What the person has open (ChatContextService), for this turn only.
+    pageContext?: string,
   ) {
     const conversation = await this.getOrCreateConversation(userId, organizationId, message, conversationId, agentId);
     onConversationId?.(conversation._id.toString());
@@ -302,6 +304,7 @@ export class ChatService {
       resolvedAgentId,
       attachmentIds,
       organizationId,
+      pageContext,
     );
 
     return this.finishTurn(conversation, agentReply);
@@ -323,7 +326,8 @@ export class ChatService {
    * reply) at zero additional LLM cost. Always creates fresh (no
    * existing-conversation lookup). Reuses finishTurn() so the Redis cache
    * invalidation added for live chat covers this write path too. */
-  async createSystemConversationRecord(userId: string, organizationId: string, agentId: string, title: string, promptText: string, replyText: string) {
+  // agentId undefined = the general assistant (Haive's spoken briefing, backend/src/assistant).
+  async createSystemConversationRecord(userId: string, organizationId: string, agentId: string | undefined, title: string, promptText: string, replyText: string) {
     const conversation = await this.conversationModel.create({ userId, organizationId, title, agentId, messages: [] });
     conversation.messages.push({
       role: 'user',
@@ -470,6 +474,7 @@ export class ChatService {
     agentId?: string,
     attachmentIds?: string[],
     organizationId?: string,
+    pageContext?: string,
   ): Promise<AgentReply> {
     const startedAt = new Date();
     // Once python-agent has started answering, a failure is a streaming one.
@@ -478,7 +483,7 @@ export class ChatService {
       const response = await firstValueFrom(
         this.http.post(
           `${this.agentUrl}/chat/stream`,
-          { user_id: userId, conversation_id: conversationId, message, agent_id: agentId, attachment_ids: attachmentIds ?? [] },
+          { user_id: userId, conversation_id: conversationId, message, agent_id: agentId, attachment_ids: attachmentIds ?? [], ...(pageContext ? { page_context: pageContext } : {}) },
           { headers: { Authorization: `Bearer ${userJwt}` }, responseType: 'stream' },
         ),
       );

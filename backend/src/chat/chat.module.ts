@@ -13,6 +13,8 @@ import { ChatController } from './chat.controller';
 import { ChatExecutionHistoryService } from './chat-execution-history.service';
 import { ChatGateway } from './chat.gateway';
 import { ChatService } from './chat.service';
+import { ChatContextService } from './chat-context.service';
+import { TeamScopeModule } from '../team-activity/team-scope.module';
 
 @Module({
   imports: [
@@ -39,10 +41,12 @@ import { ChatService } from './chat.service';
     // connect (mirrors JwtStrategy's HTTP-side check) — no cycle: UsersModule
     // imports nothing from this module or AuthModule.
     UsersModule,
+    // Whose calls, deals and findings someone may open, for the page context of a question (ChatContextService).
+    TeamScopeModule,
   ],
   // Attachments first: its 'chat/attachments' routes must not be read as a conversation id.
   controllers: [ChatAttachmentsController, ChatController],
-  providers: [ChatService, ChatAttachmentsService, ChatGateway, RedisCacheService, ChatExecutionHistoryService],
+  providers: [ChatService, ChatAttachmentsService, ChatGateway, RedisCacheService, ChatExecutionHistoryService, ChatContextService],
   // StoreSettingsModule (via DashboardService.recordDailyReport) calls
   // ChatService.createSystemConversationRecord() to give every roster user a
   // copy of the scheduled morning to-do / EOD report in their own Chat

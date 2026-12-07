@@ -1,3 +1,4 @@
+import { ROUTES } from '@/constants/routes';
 import type { NavItem, User } from '@/types';
 import { hasRole } from './roles';
 
@@ -96,4 +97,12 @@ export const SALES_ROLE_LABEL: Record<string, string> = {
 };
 export function isSalesperson(user: { roles: string[]; active?: boolean }): boolean {
   return user.active !== false && user.roles.some((role) => role in SALES_ROLE_LABEL);
+}
+
+/**
+ * Where someone lands after signing in, and on "/": the AI Command Center (Haive's
+ * home) — except an account tied to an AI role, which works in its one chat.
+ */
+export function homePath(user: User | null | undefined): string {
+  return isAiRoleAccount(user) ? ROUTES.chat : ROUTES.commandCenter;
 }

@@ -3,6 +3,7 @@ import { getSocket } from '@/api/socketClient';
 import { agentActivityStatus, planStatus } from '@/features/chat/agentLabels';
 import { applyExecutionEvent, EMPTY_EXECUTION, hasExecution } from '@/features/chat/executionView';
 import { useAuthStore } from '@/stores/authStore';
+import { usePageContextStore } from '@/stores/pageContextStore';
 import { generateId } from '@/utils/id';
 import { commandCenterService } from './commandCenterService';
 import { reportStreamDisconnect } from './streamTelemetry';
@@ -420,6 +421,8 @@ export const chatService = {
       conversationId: isNewConversation ? undefined : conversationId,
       agentId,
       attachmentIds: attachmentIds?.length ? attachmentIds : undefined,
+      // What the person has open (a call, a finding, a deal): the server describes it, if they may see it.
+      context: usePageContextStore.getState().context ?? undefined,
     });
 
     return {

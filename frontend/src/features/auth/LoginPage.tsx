@@ -15,6 +15,7 @@ import { PasswordField } from './components/PasswordField';
 import { TwoFactorChallengeForm } from './components/TwoFactorChallengeForm';
 import { loginSchema, type LoginFormValues } from './schemas';
 import styles from './AuthForm.module.css';
+import { homePath } from '@/utils/access';
 
 type Step = 'credentials' | 'twoFactor';
 
@@ -47,7 +48,8 @@ export function LoginPage() {
   });
 
   const goToChat = () => {
-    const from = (location.state as { from?: Location })?.from?.pathname ?? ROUTES.chat;
+    // Back to the page they were sent from, else their home (the AI Command Center).
+    const from = (location.state as { from?: Location })?.from?.pathname ?? homePath(useAuthStore.getState().user);
     navigate(from, { replace: true });
     toast.success('Welcome back!');
   };

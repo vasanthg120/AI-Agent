@@ -32,7 +32,7 @@ function harness(frames: unknown[] | Error) {
     model as any, {} as any, { post } as any, { get: () => 'http://agent.invalid' } as any,
     { del: jest.fn().mockResolvedValue(undefined) } as any, {} as any, { attach: jest.fn().mockResolvedValue([]) } as any,
   );
-  const gateway = new ChatGateway(service, {} as any, { socketAccess: jest.fn().mockResolvedValue({}) } as any);
+  const gateway = new ChatGateway(service, {} as any, { socketAccess: jest.fn().mockResolvedValue({}) } as any, { describe: jest.fn().mockResolvedValue(undefined) } as any);
   const emitted: [string, any][] = [];
   const client = {
     data: { user: { sub: 'user-1', organizationId: 'org-1', roles: ['user'] }, token: 'jwt' },

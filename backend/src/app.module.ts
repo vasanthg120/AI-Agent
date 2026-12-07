@@ -53,6 +53,9 @@ import { EmailSlaModule } from './email-sla/email-sla.module';
 import { EmailFollowUpModule } from './email-follow-up/email-follow-up.module';
 import { HomeDashboardModule } from './home-dashboard/home-dashboard.module';
 import { AnalyticsDashboardModule } from './analytics-dashboard/analytics-dashboard.module';
+import { AssistantModule } from './assistant/assistant.module';
+import { IntelligenceEventsModule } from './intelligence/events/intelligence-events.module';
+import { IntelligenceModule } from './intelligence/intelligence.module';
 import { RoyaltyModule } from './royalty/royalty.module';
 import { ReportingModule } from './reporting/reporting.module';
 import { VendorsModule } from './vendors/vendors.module';
@@ -71,6 +74,7 @@ import { ApiTokensModule } from './api-tokens/api-tokens.module';
 import { BillingModule } from './billing/billing.module';
 import { AiUsageModule } from './ai-usage/ai-usage.module';
 import { ProviderFinanceModule } from './provider-finance/provider-finance.module';
+import { LiveDataModule } from './live-data/live-data.module';
 import { HealthController } from './health/health.controller';
 import { ModulePermissionInterceptor } from './common/permissions/module-permission.interceptor';
 
@@ -139,6 +143,10 @@ import { ModulePermissionInterceptor } from './common/permissions/module-permiss
     EmailFollowUpModule,
     HomeDashboardModule,
     AnalyticsDashboardModule,
+    AssistantModule,
+    // Haive's background agents, findings and the Action Center (events arrive through the global events module).
+    IntelligenceEventsModule,
+    IntelligenceModule,
     RoyaltyModule,
     ReportingModule,
     VendorsModule,
@@ -147,6 +155,7 @@ import { ModulePermissionInterceptor } from './common/permissions/module-permiss
     BillingModule,
     AiUsageModule,
     ProviderFinanceModule,
+    LiveDataModule,
     // Registers a global audit-logging interceptor (see AuditModule) in
     // addition to its own admin-only GET /audit-logs viewer.
     AuditModule,

@@ -1,4 +1,5 @@
-import { BadRequestException, ForbiddenException, Injectable, Logger, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ForbiddenException, Injectable, Logger, NotFoundException, Optional } from '@nestjs/common';
+import { IntelligenceEventsService } from '../intelligence/events/intelligence-events.service';
 import { ConfigService } from '@nestjs/config';
 import { InjectConnection, InjectModel } from '@nestjs/mongoose';
 import { createHash, randomBytes, timingSafeEqual } from 'crypto';
@@ -58,6 +59,8 @@ export class WebhookSourcesService {
     @InjectConnection() private connection: Connection,
     private dataSources: DataSourcesService,
     config: ConfigService,
+    // Tells Haive's agents new CRM records arrived. Optional: the tests build this service without it.
+    @Optional() private intelligenceEvents?: IntelligenceEventsService,
   ) {
     this.baseUrl = config.get<string>('dataSources.webhookBaseUrl') ?? '';
   }
@@ -366,6 +369,14 @@ export class WebhookSourcesService {
         },
       )
       .exec();
+    // One look per business per minute, however many webhooks arrive.
+    if (stored > 0)
+      void this.intelligenceEvents?.publish({
+        organizationId: String(source.organizationId),
+        type: 'crm.synced',
+        entity: { type: 'data_source', id: source._id.toString() },
+        idempotencyKey: `crm:${String(source.organizationId)}:${now.toISOString().slice(0, 16)}`,
+      });
     return {
       source: source.label,
       module: mod,

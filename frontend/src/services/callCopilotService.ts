@@ -13,6 +13,23 @@ export interface CallTranscriptSegment {
   audioFileId: string;
   recordedAt: string;
   speaker?: string;
+  // An uploaded or phone recording: when the turn starts and ends (seconds into the call).
+  startSeconds?: number;
+  endSeconds?: number;
+}
+
+/** A call's recording for the player (backend recording/call-recording.service.ts). */
+export interface CallRecordingInfo {
+  // original: the uploaded or phone-call file; joined: a live call's parts as one file;
+  // parts: parts that couldn't be joined (played one after another); none: nothing recorded.
+  kind: 'original' | 'joined' | 'parts' | 'none';
+  fileId: string | null;
+  mimeType: string | null;
+  durationSeconds: number | null;
+  // Where each transcript segment starts, in seconds, keyed by its sequence.
+  segmentStarts: Record<string, number>;
+  parts: string[];
+  note?: string;
 }
 
 export interface CallEvent {
@@ -41,7 +58,16 @@ export type CallScoreCategory =
   | 'value_communication'
   | 'objection_handling'
   | 'engagement_confidence'
-  | 'closing_followup';
+  | 'closing_followup'
+  // Call Intelligence's nine (objection_handling is shared with the earlier six).
+  | 'discovery'
+  | 'listening'
+  | 'product_knowledge'
+  | 'communication'
+  | 'value_proposition'
+  | 'trust_building'
+  | 'opportunity'
+  | 'closure';
 
 export interface CallCategoryScore {
   category: CallScoreCategory;
@@ -78,6 +104,213 @@ export interface CoachingReport {
   keyMoments: CallKeyMoment[];
   coachingSummary?: string;
   voiceScript?: string;
+  // Call Intelligence (calls reviewed from 2026-11): the whole report, the score out of 100 and its band.
+  evaluation?: CallEvaluation;
+  score100?: number;
+  scoreBand?: string;
+}
+
+// ---- Performance tab (backend call-copilot/call-performance.ts): saved reviews summed up, scores out of 10 ----
+
+export interface PerformanceTrendPoint {
+  start: string;
+  label: string;
+  calls: number;
+  averageScore: number | null;
+}
+
+export interface PerformanceCategory {
+  key: string;
+  label: string;
+  average: number;
+  calls: number;
+}
+
+export interface PerformanceCallItem {
+  id: string;
+  organizationId: string;
+  ownerId: string;
+  ownerName: string;
+  businessName?: string;
+  headline: string;
+  createdAt: string;
+  kind: 'live' | 'upload' | 'phone';
+  score: number | null;
+  band: string | null;
+  reasons: string[];
+  // The viewer's own call (opens with coaching and voice); otherwise opened read-only.
+  mine: boolean;
+}
+
+export interface PersonPerformance {
+  userId: string;
+  organizationId: string;
+  name: string;
+  businessName?: string;
+  // The viewer themselves; and whether they are in the viewer's own business (Employee Activity is per business).
+  isViewer: boolean;
+  sameBusiness: boolean;
+  calls: number;
+  analysed: number;
+  averageScore: number | null;
+  previousAverage: number | null;
+  change: number | null;
+  direction: 'improving' | 'declining' | 'steady' | null;
+  // too_few: fewer reviewed calls than limits.minCallsToRank — never ranked or labelled.
+  standing: 'high' | 'coaching' | 'steady' | 'too_few';
+  rank: number | null;
+  successRate: number | null;
+  satisfaction: number | null;
+  communication: number | null;
+  listening: number | null;
+  categories: PerformanceCategory[];
+  strengths: PerformanceCategory[];
+  focus: (PerformanceCategory & { training: string })[];
+  recurring: { kind: string; label: string; count: number }[];
+  recognition: { sessionId: string; score: number; text: string; createdAt: string }[];
+  trend: PerformanceTrendPoint[];
+}
+
+export type PerformanceListKey = 'attention' | 'top' | 'negative' | 'unresolved' | 'noFollowUp' | 'recent';
+
+export interface CallPerformance {
+  range: { from: string; to: string; previousFrom: string; previousTo: string; bucket: 'day' | 'week' | 'month' };
+  overview: {
+    calls: number;
+    analysed: number;
+    averageScore: number | null;
+    previousAverage: number | null;
+    change: number | null;
+    successful: number;
+    successRate: number | null;
+    highPerformers: number;
+    needCoaching: number;
+    people: number;
+    sentiment: Record<'positive' | 'neutral' | 'negative' | 'mixed' | 'unclear', number>;
+    trend: PerformanceTrendPoint[];
+  };
+  categories: PerformanceCategory[];
+  people: PersonPerformance[];
+  lists: Record<PerformanceListKey, PerformanceCallItem[]>;
+  limits: { minCallsToRank: number; capped: boolean };
+}
+
+export interface CallPerformanceParams extends CallTeamFilter {
+  dateFrom?: string;
+  dateTo?: string;
+  kind?: 'live' | 'upload' | 'phone';
+  score?: 'good' | 'fair' | 'low';
+  department?: string;
+}
+
+/** The AI Coach's spoken narration (backend call-copilot/coach-narration.ts): the whole report, section by section. */
+export interface CoachNarrationSection {
+  id: 'overview' | 'strengths' | 'improvements' | 'skills' | 'concerns' | 'coaching' | 'next_steps';
+  title: string;
+  text: string;
+}
+
+export interface CoachNarration {
+  languageCode: string;
+  // Changes when the report changes: audio made for one key is never played for another.
+  narrationKey: string;
+  sections: CoachNarrationSection[];
+  // What the voice is sent, in order: each under its limit, never cut mid-sentence.
+  parts: { sectionId: CoachNarrationSection['id']; title: string; text: string }[];
+  voiceScript: string;
+}
+
+// ---- Call Intelligence (python-agent app/agent/call_intelligence.py) ------------------
+
+/** A quote from the call, checked against the transcript: its line, time into the call and speaker. */
+export interface EvaluationEvidence {
+  lineId: string;
+  quote: string;
+  at: number | null;
+  speaker: string;
+  judgement?: 'positive' | 'negative';
+}
+
+export interface EvaluationCategory {
+  key: CallScoreCategory;
+  label: string;
+  weight: number;
+  assessable: boolean;
+  notAssessableReason?: string;
+  // 0-10; null when it could not be judged.
+  score: number | null;
+  rationale: string;
+  evidence: EvaluationEvidence[];
+}
+
+export interface EvaluationAdjustment {
+  category: CallScoreCategory | null;
+  from: number | null;
+  to: number | null;
+  by: 'rule' | 'review';
+  reason: string;
+}
+
+export type EvaluationOutcome =
+  | 'sale_confirmed'
+  | 'strong_progress'
+  | 'next_step_agreed'
+  | 'information_only'
+  | 'no_progress'
+  | 'lost'
+  | 'cut_short'
+  | 'not_a_sales_call'
+  | 'unclear';
+
+export interface CallEvaluation {
+  version: number;
+  assessable: boolean;
+  notAssessableReason?: string | null;
+  // Out of 100, over the categories that could be judged; null when none could.
+  score: number | null;
+  band: 'exceptional' | 'very_good' | 'good' | 'average' | 'poor' | 'critical' | 'not_assessable';
+  bandLabel: string;
+  // Share of the scorecard's weight that could be judged (0-100).
+  coverage: number;
+  lowCoverage?: boolean;
+  categories: EvaluationCategory[];
+  recording: { category: 'live' | 'upload' | 'phone'; categoryLabel?: string; durationSeconds?: number | null; languageCode?: string | null; speakersSeparated?: boolean; lines?: number; transcriptCut?: boolean };
+  understanding: {
+    callPurpose: string;
+    context: string;
+    speakers: { label: string; role: 'agent' | 'customer' | 'other' | 'mixed' | 'unknown'; basis: string }[];
+    customerRequirements: string[];
+  } | null;
+  analysis: {
+    customerQuestions: { question: string; answered: 'yes' | 'partly' | 'no'; at: number | null }[];
+    objections: { objection: string; handling: 'well' | 'partly' | 'not_handled'; how: string; at: number | null }[];
+    buyingSignals: { signal: string; actedOn: boolean; at: number | null }[];
+    commitments: { by: 'agent' | 'customer'; text: string; realistic: boolean; at: number | null }[];
+    communicationIssues: { kind: string; text: string; at: number | null }[];
+    customerEngagement: { level: 'high' | 'medium' | 'low' | 'unclear'; basis: string };
+    customerSentiment: { start: string; end: string; basis: string };
+  } | null;
+  challenge: {
+    missedOpportunities: { kind: string; text: string; betterApproach: string; evidence: EvaluationEvidence | null; at: number | null }[];
+    seriousConcerns: { kind: string; text: string; evidence: EvaluationEvidence }[];
+    expertWouldHaveDone: string[];
+  };
+  conclusion: {
+    outcome?: { result: EvaluationOutcome; explanation: string; performanceVsOutcome: string };
+    verdict: string;
+    strengths: { text: string; evidence: EvaluationEvidence }[];
+    weaknesses: { text: string; severity: 'critical' | 'major' | 'minor'; impact: string; evidence: EvaluationEvidence | null }[];
+    coaching: { change: string; how: string; example: string }[];
+    nextActions: { text: string; owner: 'agent' | 'customer' | 'manager'; priority: 'high' | 'medium' | 'low'; basis: string }[];
+    summaryForAgent: string;
+  };
+  qa: {
+    reviewed: boolean;
+    quotesChecked: number;
+    quotesDropped: number;
+    checks: { check: string; passed: boolean; note: string }[];
+    adjustments: EvaluationAdjustment[];
+  };
 }
 
 // A session is loaded with every coaching field optional (older and still-
@@ -181,7 +414,7 @@ export interface CallTeamInfo {
   team: boolean;
   acrossBusinesses: boolean;
   businesses: { id: string; name: string; isMain: boolean; isCurrent: boolean }[];
-  people: { id: string; name: string; businessId: string; active: boolean }[];
+  people: { id: string; name: string; businessId: string; active: boolean; department?: string }[];
 }
 
 export interface StartCallParams {
@@ -194,6 +427,8 @@ export interface UploadRecordingParams {
   dealId?: string;
   contactId?: string;
   languageCode: string;
+  // How much of the file has gone up (0–1).
+  onProgress?: (fraction: number) => void;
 }
 
 export interface CallCopilotCallbacks {
@@ -281,7 +516,93 @@ function subscribeToSession(
   };
 }
 
+/** One transcript moment an answer about a call rests on, checked against the transcript. */
+export interface DiscussionCitation {
+  lineId: string;
+  quote: string;
+  at: number | null;
+  speaker: string;
+}
+
+export type CoachIntent =
+  | 'opening'
+  | 'quick'
+  | 'explain'
+  | 'improve'
+  | 'moment'
+  | 'challenge'
+  | 'roleplay'
+  | 'full_review'
+  | 'skill'
+  | 'progress'
+  | 'praise'
+  | 'score'
+  | 'draft'
+  | 'general';
+
+export interface DiscussionMessage {
+  role: 'user' | 'assistant';
+  text: string;
+  at: string;
+  citations?: DiscussionCitation[];
+  followUps?: string[];
+  warnings?: string[];
+  grounded?: string;
+  /** What the coach says aloud: a few plain sentences, never the lists on screen. */
+  spoken?: string;
+  intent?: CoachIntent;
+  /** The coach asked something back and is waiting for the answer. */
+  awaitsReply?: boolean;
+  roleplay?: 'none' | 'start' | 'continue' | 'end';
+  byVoice?: boolean;
+  // An opening: the language it is in, and its format (2 = what you missed / what to change / what to do next).
+  language?: string;
+  format?: number;
+}
+
+/** The AI Coach conversation about one call ("Coach me" and Ask Haive): the person's own. */
+export interface CallDiscussion {
+  sessionId: string;
+  messages: DiscussionMessage[];
+  starters: string[];
+  state?: { roleplayActive: boolean; hasOpening: boolean };
+}
+
+/** The coach's opening on a call in this language (three lines: what you missed, what to change, what to do next), if given. */
+export function openingOf(thread: CallDiscussion | undefined, language = 'en'): DiscussionMessage | undefined {
+  return [...(thread?.messages ?? [])]
+    .reverse()
+    .find((m) => m.role === 'assistant' && m.intent === 'opening' && (m.format ?? 1) >= 2 && (m.language ?? 'en') === language);
+}
+
 export const callCopilotService = {
+  async getDiscussion(sessionId: string): Promise<CallDiscussion> {
+    const { data } = await axiosClient.get<CallDiscussion>(`/call-copilot/sessions/${sessionId}/discussion`);
+    return data;
+  },
+
+  async askAboutCall(sessionId: string, question: string, opts: { byVoice?: boolean; language?: string } = {}): Promise<CallDiscussion> {
+    const { data } = await axiosClient.post<CallDiscussion>(
+      `/call-copilot/sessions/${sessionId}/discussion`,
+      { question, ...(opts.byVoice ? { byVoice: true } : {}), ...(opts.language ? { language: opts.language } : {}) },
+      { timeout: 120_000 },
+    );
+    return data;
+  },
+
+  /** "Coach me": the opening coaching (given once; asking again replays it at no cost). */
+  async startCoaching(sessionId: string, language?: string): Promise<CallDiscussion> {
+    const { data } = await axiosClient.post<CallDiscussion>(`/call-copilot/sessions/${sessionId}/discussion/opening`, language ? { language } : {}, {
+      timeout: 120_000,
+    });
+    return data;
+  },
+
+  async clearDiscussion(sessionId: string): Promise<CallDiscussion> {
+    const { data } = await axiosClient.delete<CallDiscussion>(`/call-copilot/sessions/${sessionId}/discussion`);
+    return data;
+  },
+
   async listSessions(): Promise<CallSessionSummary[]> {
     const { data } = await axiosClient.get<CallSessionSummary[]>('/call-copilot/sessions');
     return data;
@@ -355,15 +676,26 @@ export const callCopilotService = {
     throw new Error('The AI Coach is still reviewing this call. Its report will appear in Call Library when it’s ready.');
   },
 
-  // The AI Coach's spoken script rewritten natively in the chosen language
-  // (cached server-side per language) — the caller then speaks the returned
-  // text via voiceService.speak(script, languageCode).
-  async getVoiceScript(sessionId: string, languageCode: string): Promise<string> {
-    const { data } = await axiosClient.post<{ languageCode: string; voiceScript: string }>(
-      `/call-copilot/sessions/${sessionId}/voice-script`,
-      { languageCode },
-    );
-    return data.voiceScript;
+  // The AI Coach's complete spoken narration of this call's report in the
+  // chosen language: every section, in parts the caller speaks in order via
+  // voiceService.speak(part.text, languageCode). Other languages are rewritten
+  // natively once per report (cached server-side per language and report).
+  // The Performance tab: the AI Coach's saved reviews summed up for a period (no AI is run).
+  async getPerformance(params: CallPerformanceParams): Promise<CallPerformance> {
+    const { data } = await axiosClient.get<CallPerformance>('/call-copilot/performance', {
+      params: { ...params, utcOffsetMinutes: -new Date().getTimezoneOffset() },
+    });
+    return data;
+  },
+
+  async getCoachNarration(sessionId: string, languageCode: string): Promise<CoachNarration> {
+    const { data } = await axiosClient.post<Partial<CoachNarration>>(`/call-copilot/sessions/${sessionId}/voice-script`, { languageCode });
+    // A backend from before the full narration answers with its short script only: that is spoken, as one part.
+    if (!data.parts?.length && data.voiceScript) {
+      const part = { sectionId: 'overview' as const, title: 'AI Coach report', text: data.voiceScript };
+      return { languageCode, narrationKey: '', sections: [{ id: part.sectionId, title: part.title, text: part.text }], parts: [part], voiceScript: data.voiceScript };
+    }
+    return data as CoachNarration;
   },
 
   // Deliberately NOT a plain URL string for an <audio src="..."> to hit
@@ -379,6 +711,12 @@ export const callCopilotService = {
     return data as Blob;
   },
 
+  /** The whole call as one recording (a live call's parts joined on the server), its length and where each line starts. */
+  async getRecording(sessionId: string): Promise<CallRecordingInfo> {
+    const { data } = await axiosClient.get<CallRecordingInfo>(`/call-copilot/sessions/${sessionId}/recording`, { timeout: 120_000 });
+    return data;
+  },
+
   /** Uploads a pre-recorded call; responds once the session is created and
    * background processing has started (NOT once processing finishes — that
    * arrives later via watchUploadProgress on the same socket the live path
@@ -389,7 +727,11 @@ export const callCopilotService = {
     if (params.dealId) form.append('dealId', params.dealId);
     if (params.contactId) form.append('contactId', params.contactId);
     form.append('languageCode', params.languageCode);
-    const { data } = await axiosClient.post<{ sessionId: string; status: string }>('/call-copilot/sessions/upload', form);
+    const { data } = await axiosClient.post<{ sessionId: string; status: string }>('/call-copilot/sessions/upload', form, {
+      onUploadProgress: (e) => {
+        if (params.onProgress && e.total) params.onProgress(Math.min(1, e.loaded / e.total));
+      },
+    });
     return data;
   },
 

@@ -9,6 +9,7 @@ from app.observability.tracing import traced_tool_call
 from app.tools import (
     business_search_tool,
     calendar_tool,
+    call_reviews_tool,
     crm_account_tool,
     crm_deal_tool,
     crm_note_tool,
@@ -25,6 +26,7 @@ from app.tools import (
     gmail_tool,
     gorilladash_action_tool,
     gorilladash_lookup_tool,
+    insights_tool,
     integration_capabilities_tool,
     integration_execute_tool,
     memory_tool,
@@ -60,6 +62,9 @@ _MODULES = [
     crm_source_records_tool,
     crm_write_tool,
     zapier_tool,
+    # Haive's own findings and reviewed calls (backend/src/intelligence, Call Intelligence).
+    insights_tool,
+    call_reviews_tool,
 ]
 
 TOOL_DEFINITIONS = [m.SPEC for m in _MODULES]

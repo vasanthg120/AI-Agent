@@ -50,6 +50,11 @@ SPECIALISTS = {
         "tools": _tools("search_business_context", "search_documents", "web_search"),
         "system_prompt": render("specialist_knowledge", base=render("base_system")),
     },
+    "intelligence": {
+        "label": "Business & Call Intelligence (Haive's findings, prepared actions, reviewed calls)",
+        "tools": _tools("business_insights", "call_reviews"),
+        "system_prompt": render("specialist_intelligence", base=render("base_system")),
+    },
     "operations": {
         "label": "Store Operations",
         "tools": _tools("query_database", "employee_lookup", "send_whatsapp_message"),

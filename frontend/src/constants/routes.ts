@@ -8,7 +8,15 @@ export const ROUTES = {
   // SalesBoard's "Copy Guest View Link" — public, token-only, no session.
   quoteGuestView: '/quotes/guest/:token',
 
+  // Haive's home: what its agents found, what waits for approval, what they are doing.
+  commandCenter: '/command-center',
+  actionCenter: '/command-center/actions',
+  agentWorkforce: '/command-center/agents',
   dashboard: '/dashboard',
+  // Employee Activity (was Agent Activity; /agent-activity still lands here) and one employee's page.
+  employeeActivity: '/employee-activity',
+  employeeProfile: '/employee-activity/:userId',
+  employeeProfileOf: (userId: string) => `/employee-activity/${userId}`,
   agentActivity: '/agent-activity',
   callCopilot: '/call-copilot',
   timeline: '/timeline',
@@ -46,6 +54,7 @@ export const ROUTES = {
   settingsGeneral: '/settings/general',
   settingsNotifications: '/settings/notifications',
   settingsVoice: '/settings/voice',
+  settingsAiConversations: '/settings/ai-conversations',
   settingsCalling: '/settings/calling',
   settingsDataSources: '/settings/data-sources',
   settingsSecurity: '/settings/security',

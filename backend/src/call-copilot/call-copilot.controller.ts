@@ -2,6 +2,7 @@ import {
   BadRequestException,
   Body,
   Controller,
+  Delete,
   Get,
   HttpCode,
   HttpStatus,
@@ -15,7 +16,9 @@ import {
   UseInterceptors,
 } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
+import { Throttle } from '@nestjs/throttler';
 import { Response } from 'express';
+import { isValidObjectId } from 'mongoose';
 import { CurrentUser } from '../common/decorators/current-user.decorator';
 import { JwtAuthGuard } from '../common/guards/jwt-auth.guard';
 import { JwtPayload } from '../auth/jwt-payload.interface';
@@ -29,9 +32,13 @@ import { TeamScopeService } from '../team-activity/team-scope.service';
 import { RetryCallSessionDto } from './dto/retry-call-session.dto';
 import { UploadCallRecordingDto } from './dto/upload-call-recording.dto';
 import { VoiceScriptDto } from './dto/voice-script.dto';
+import { CallPerformanceQueryDto } from './dto/call-performance-query.dto';
 import { Feature } from '../common/app-features';
 import { FeatureGuard } from '../common/guards/feature.guard';
 import { Permission } from '../common/permissions/permission.decorator';
+import { CallRecordingService } from './recording/call-recording.service';
+import { CallDiscussionService } from './call-discussion.service';
+import { AskAboutCallDto, StartCoachingDto } from './dto/ask-about-call.dto';
 
 // Covers exactly the formats UploadRecordingModal.tsx's file input accepts
 // ("audio/*,video/mp4,.m4a") — a small local map rather than pulling in the
@@ -73,6 +80,8 @@ export class CallCopilotController {
     private uploadService: CallCopilotUploadService,
     private gridFs: GridFsService,
     private scopes: TeamScopeService,
+    private recordings: CallRecordingService,
+    private discussions: CallDiscussionService,
   ) {}
 
   @Get('sessions')
@@ -90,7 +99,13 @@ export class CallCopilotController {
     if (!scope.team) return { team: false, acrossBusinesses: false, businesses: [], people: [] };
     const people = await Promise.all(
       scope.businesses.map(async (b) =>
-        (await this.scopes.people(scope, b)).map((p) => ({ id: p.id, name: p.mainAccountMember ? `${p.name} (Main Account)` : p.name, businessId: b.id, active: p.active })),
+        (await this.scopes.people(scope, b)).map((p) => ({
+          id: p.id,
+          name: p.mainAccountMember ? `${p.name} (Main Account)` : p.name,
+          businessId: b.id,
+          active: p.active,
+          department: p.department?.trim() || undefined,
+        })),
       ),
     );
     return {
@@ -127,8 +142,26 @@ export class CallCopilotController {
     return this.callCopilotService.getStats(user.organizationId, user.sub);
   }
 
-  /** The filter for the team's calls the caller may see (one business / one person if asked), or null when they only see their own. */
-  private async teamOwners(user: JwtPayload, query: CallTeamQueryDto) {
+  // The Performance tab: the AI Coach's reviews summed up for the caller's own calls, or (scope=team)
+  // the team's they may see — the same people the Call Library's team view shows, optionally one
+  // team (department), one business or one person. Reads saved reviews only (no AI call).
+  @Get('performance')
+  async performance(@CurrentUser() user: JwtPayload, @Query() query: CallPerformanceQueryDto) {
+    const viewer = { organizationId: user.organizationId, userId: user.sub };
+    if (query.scope === 'team') {
+      const team = await this.teamOwners(user, query, query.department);
+      if (team) return this.callCopilotService.getPerformance(team.match, query, { names: team.names, businessNames: team.businessNames, viewer });
+    }
+    const me = await this.scopes.describeOwner(user.organizationId, user.sub);
+    return this.callCopilotService.getPerformance({ organizationId: user.organizationId, userId: user.sub }, query, {
+      names: new Map([[user.sub, me.ownerName]]),
+      businessNames: new Map([[user.organizationId, me.businessName]]),
+      viewer,
+    });
+  }
+
+  /** The filter for the team's calls the caller may see (one business / one person / one department if asked), or null when they only see their own. */
+  private async teamOwners(user: JwtPayload, query: CallTeamQueryDto, department?: string) {
     const scope = await this.scopes.resolve(user);
     if (!scope.team) return null;
     const businesses = this.scopes.pick(scope, query.organizationId);
@@ -137,7 +170,11 @@ export class CallCopilotController {
     for (const business of businesses) {
       const people = await this.scopes.people(scope, business);
       for (const p of people) names.set(p.id, p.name);
-      const ids = people.map((p) => p.id).filter((id) => !query.userId || id === query.userId);
+      const team = department?.trim().toLowerCase();
+      const ids = people
+        .filter((p) => !team || (p.department ?? '').trim().toLowerCase() === team)
+        .map((p) => p.id)
+        .filter((id) => !query.userId || id === query.userId);
       if (ids.length) clauses.push({ organizationId: business.id, userId: { $in: ids } });
     }
     // Nobody in reach (a person of another business asked for): a filter that matches nothing.
@@ -161,6 +198,44 @@ export class CallCopilotController {
     const session = await this.callCopilotService.findSessionById(id);
     if (!session || !(await this.scopes.canSee(user, session.organizationId, session.userId))) return null;
     return session;
+  }
+
+  /** A call the caller may open: their own, or a teammate's they may see (TeamScopeService.canSee). */
+  private async viewableSession(user: JwtPayload, id: string): Promise<CallSessionDocument> {
+    if (!isValidObjectId(id)) throw new NotFoundException('Call session not found');
+    const session = (await this.callCopilotService.getSession(user.organizationId, user.sub, id)) ?? (await this.teamSession(user, id));
+    if (!session) throw new NotFoundException('Call session not found');
+    return session;
+  }
+
+  // "Ask Haive about this call": the caller's own conversation about one call
+  // (theirs, or a teammate's they may open — a manager asking why it scored
+  // what it did). Answers come from the call's own transcript and report.
+  @Get('sessions/:id/discussion')
+  async discussion(@CurrentUser() user: JwtPayload, @Param('id') id: string) {
+    return this.discussions.thread(user, await this.viewableSession(user, id));
+  }
+
+  @Post('sessions/:id/discussion')
+  @Throttle({ default: { limit: 20, ttl: 60_000 } })
+  async askAboutCall(@CurrentUser() user: JwtPayload, @Param('id') id: string, @Body() dto: AskAboutCallDto) {
+    return this.discussions.ask(user, await this.viewableSession(user, id), dto.question, { byVoice: dto.byVoice, language: dto.language });
+  }
+
+  // "Coach me": the AI Coach's opening on this call (one or two points that matter most).
+  // Given once per conversation; asking again replays it without another AI call.
+  @Post('sessions/:id/discussion/opening')
+  @Throttle({ default: { limit: 20, ttl: 60_000 } })
+  async startCoaching(@CurrentUser() user: JwtPayload, @Param('id') id: string, @Body() dto: StartCoachingDto) {
+    return this.discussions.opening(user, await this.viewableSession(user, id), dto.language);
+  }
+
+  // Call Copilot has no 'delete' action (only view and create), so a DELETE would ask for a
+  // permission nobody can be given. Starting over is part of asking: the same 'create' as the POST.
+  @Delete('sessions/:id/discussion')
+  @Permission('call_copilot', 'create')
+  async clearDiscussion(@CurrentUser() user: JwtPayload, @Param('id') id: string) {
+    return this.discussions.clear(user, await this.viewableSession(user, id));
   }
 
   // "Upload a Recording" — processes in the background; responds immediately
@@ -222,21 +297,36 @@ export class CallCopilotController {
     return this.callCopilotService.requestCoaching(session, fullTranscript);
   }
 
-  // The AI Coach's spoken script in the language picked in the panel — the
-  // frontend then speaks the returned text via the existing /voice/speak with
-  // the same languageCode. Cached per language on the session.
+  // The AI Coach's complete spoken narration in the language picked in the
+  // panel: the whole report, section by section, in parts the frontend speaks in
+  // order via the existing /voice/speak with the same languageCode. Only the
+  // person whose call it is (same organization and user): anyone else's call,
+  // or an id that isn't one, is "not found". Cached per language and report
+  // version on the session.
   @Post('sessions/:id/voice-script')
   async voiceScript(@CurrentUser() user: JwtPayload, @Param('id') id: string, @Body() dto: VoiceScriptDto) {
-    const session = await this.callCopilotService.getSession(user.organizationId, user.sub, id);
+    const session = isValidObjectId(id) ? await this.callCopilotService.getSession(user.organizationId, user.sub, id) : null;
     if (!session) throw new NotFoundException('Call session not found');
-    const voiceScript = await this.callCopilotService.getVoiceScript(session, dto.languageCode);
-    return { languageCode: dto.languageCode, voiceScript };
+    return this.callCopilotService.getCoachNarration(session, dto.languageCode);
+  }
+
+  /**
+   * The whole call as one recording, for the player: an upload's or phone call's original
+   * file, or a live call's parts joined into one (built the first time if the call's end
+   * didn't already) — with its length and where each transcript line starts.
+   */
+  @Get('sessions/:id/recording')
+  async recording(@CurrentUser() user: JwtPayload, @Param('id') id: string) {
+    const session = (await this.callCopilotService.getSession(user.organizationId, user.sub, id)) ?? (await this.teamSession(user, id));
+    if (!session) throw new NotFoundException('Call session not found');
+    return this.recordings.recordingFor(session);
   }
 
   @Get('sessions/:id/audio/:fileId')
   async streamAudio(@CurrentUser() user: JwtPayload, @Param('id') id: string, @Param('fileId') fileId: string, @Res() res: Response) {
     const session = (await this.callCopilotService.getSession(user.organizationId, user.sub, id)) ?? (await this.teamSession(user, id));
-    const isKnownFile = fileId === session?.originalRecordingFileId || session?.transcript.some((s) => s.audioFileId === fileId);
+    const isKnownFile =
+      fileId === session?.originalRecordingFileId || fileId === session?.fullRecording?.fileId || session?.transcript.some((s) => s.audioFileId === fileId);
     if (!session || !isKnownFile) {
       throw new NotFoundException('Recording segment not found');
     }

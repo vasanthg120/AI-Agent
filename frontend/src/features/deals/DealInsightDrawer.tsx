@@ -36,6 +36,7 @@ import { DealAgentActions } from './DealAgentActions';
 import { useDealDrawerStore } from '@/stores/dealDrawerStore';
 import { CallSessionViewer } from '@/features/call-copilot/components/CallSessionViewer';
 import styles from './DealInsightDrawer.module.css';
+import { usePageContext } from '@/hooks/usePageContext';
 
 dayjs.extend(relativeTime);
 
@@ -149,6 +150,8 @@ export function DealInsightDrawer() {
     enabled: !!dealId,
   });
 
+  // While a deal is open, Haive knows which deal "this deal" is.
+  usePageContext(dealId ? { kind: 'deal', id: dealId, label: data?.deal.name ?? 'This deal' } : null);
   const analyse = useMutation({
     mutationFn: () => dealInsightService.analyse(dealId!),
     onSuccess: (brief) => {

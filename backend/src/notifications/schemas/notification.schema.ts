@@ -26,6 +26,8 @@ export const NOTIFICATION_ENTITY_TYPES = [
   'dailyReport',
   // Customer Growth (customer-growth/): opens the customer on the Customers page.
   'customer',
+  // Haive reaching out (a scheduled briefing or an alert): entityId is the briefing's slot.
+  'assistantBriefing',
 ] as const;
 export type NotificationEntityType = (typeof NOTIFICATION_ENTITY_TYPES)[number];
 

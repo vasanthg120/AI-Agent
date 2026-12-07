@@ -4,7 +4,7 @@ import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { motion } from 'framer-motion';
 import clsx from 'clsx';
 import dayjs from 'dayjs';
-import { FiAward, FiGrid, FiLayers, FiMail, FiPieChart, FiTarget, FiTruck, FiUsers } from 'react-icons/fi';
+import { FiAward, FiGrid, FiHome, FiLayers, FiMail, FiPieChart, FiTarget, FiTruck, FiUsers } from 'react-icons/fi';
 import { Avatar, EmptyState, SectionCard, Skeleton, Tabs } from '@/components/ui';
 import type { DateRange } from '@/components/ui';
 import { useAuthStore } from '@/stores/authStore';
@@ -13,10 +13,12 @@ import { hasRole } from '@/utils/roles';
 import { formatINR as money } from '@/utils/currency';
 import { organizationsService } from '@/services/organizationsService';
 import { analyticsDashboardService, type AnalyticsDashboardOverview } from '@/services/analyticsDashboardService';
-import { dealsService } from '@/services/dealsService';
+import { closingDayOf, dealsService } from '@/services/dealsService';
 import { quotesService } from '@/services/quotesService';
+import { teamActivityService } from '@/services/teamActivityService';
 import { DealSplitDonut } from './components/DealSplitDonut'; 
 import { DashboardHeroHeader } from './components/DashboardHeroHeader';
+import { BusinessesOverview } from './components/BusinessesOverview';
 import { AiBriefingCard } from './components/AiBriefingCard';
 import { CustomersAndEmailSection } from './components/CustomersAndEmailSection';
 import { DrillDownModal, type DrillDownRow } from './components/DrillDownModal';
@@ -38,6 +40,8 @@ import { SlaDashboardSection } from './components/SlaDashboardSection';
 import styles from './analytics-dashboard.module.css';
 import { countedMonths } from './countedMonths';
 import { can, isPermissionManaged } from '@/utils/access';
+import { LiveIndicator } from '@/components/live/LiveIndicator';
+import { useLiveData } from '@/hooks/useLiveData';
 
 // Local-calendar-date formatter — deliberately NOT `.toISOString().slice(0,10)`,
 // which converts to UTC first: a Date constructed at LOCAL midnight on the
@@ -88,6 +92,7 @@ const TAB_ITEMS = [
 // One line per tab saying which question it answers, shown under the tab bar
 // so nobody has to click through all five to find the right one.
 const TAB_INTRO: Record<string, string> = {
+  businesses: 'Every business at once — Main Account and sub-accounts — each in its own currency; Open goes into one to work there.',
   overview: 'How the month is going — revenue against target, momentum, and what needs a decision today.',
   pipeline: 'Where every deal stands — how they move from opportunity to won, and which quotes got accepted.',
   team: 'Who is closing what — revenue per person, workload, and how fast emails get answered.',
@@ -150,14 +155,32 @@ export function AnalyticsDashboardPage() {
   const dateFrom = range.dateFrom ?? defaultRange().dateFrom!;
   const dateTo = range.dateTo ?? defaultRange().dateTo!;
   const counted = countedMonths(dateFrom, dateTo);
-  const [activeTab, setActiveTab] = useState('overview');
+  // The Main Account owner (signed in to the Main Account itself) first sees every
+  // business at once; the server decides who that is (TeamScopeService).
+  const { data: teamScope } = useQuery({
+    queryKey: ['team-activity-scope'],
+    queryFn: teamActivityService.scope,
+    // Only an owner can be the Main Account owner; nobody else need ask.
+    enabled: hasRole(user, 'owner'),
+    staleTime: 5 * 60_000,
+  });
+  const acrossBusinesses = !!teamScope?.acrossBusinesses;
+  const [chosenTab, setActiveTab] = useState<string | null>(null);
+  const activeTab = chosenTab ?? (acrossBusinesses ? 'businesses' : 'overview');
   const [stores, setStores] = useState<{ id: string; name: string }[]>([]);
   const [drillDown, setDrillDown] = useState<DrillDownTarget | null>(null);
 
   // Someone with their own permission list sees a role-limited tab when they were given its page.
-  const visibleTabs = TAB_ITEMS.filter(
-    (t) => !t.requireRoles || t.requireRoles.some((r) => hasRole(user, r)) || (!!t.module && isPermissionManaged(user) && can(user, t.module)),
-  );
+  const visibleTabs = [
+    ...(acrossBusinesses ? [{ id: 'businesses', label: 'All businesses', icon: <FiHome /> }] : []),
+    ...TAB_ITEMS.filter(
+      (t) => !t.requireRoles || t.requireRoles.some((r) => hasRole(user, r)) || (!!t.module && isPermissionManaged(user) && can(user, t.module)),
+    ),
+  ];
+  const ownName = teamScope?.businesses.find((b) => b.isCurrent)?.name;
+  // Live: opening the Dashboard asks each connected CRM for what changed (every business's, on
+  // the All businesses tab); the figures on screen reload the moment a read lands. No timer.
+  const live = useLiveData({ scope: activeTab === 'businesses' ? 'all' : 'business', invalidate: 'all' });
 
   useEffect(() => {
     if (!canOverrideStore) return;
@@ -174,7 +197,8 @@ export function AnalyticsDashboardPage() {
   const { data, isLoading, dataUpdatedAt } = useQuery({
     queryKey: ['analytics-dashboard-overview', dateFrom, dateTo, storeId],
     queryFn: () => analyticsDashboardService.getOverview(dateFrom, dateTo, storeId),
-    refetchInterval: 60_000,
+    // Not refreshed behind the All businesses tab, which has its own figures.
+    refetchInterval: activeTab === 'businesses' ? false : 60_000,
     placeholderData: keepPreviousData,
   });
 
@@ -220,7 +244,7 @@ export function AnalyticsDashboardPage() {
           dealId: d._id,
           title: d.name,
           subtitle: d.dealStatus,
-          meta: d.expectedClosingDate,
+          meta: closingDayOf(d),
           value: d.monetaryValue,
         }));
       }
@@ -264,11 +288,19 @@ export function AnalyticsDashboardPage() {
           animate={{ opacity: 1 }}
           transition={{ duration: 0.18 }}
         >
-          {TAB_INTRO[activeTab]} <span className={styles.tabHint}>{CLICK_HINT}</span>
+          {TAB_INTRO[activeTab]}
+          {acrossBusinesses && activeTab !== 'businesses' && ownName ? ` These figures are ${ownName}’s own.` : ''} <span className={styles.tabHint}>{CLICK_HINT}</span>
         </motion.p>
+        <div className={styles.liveRow}>
+          <LiveIndicator live={live} showBusiness={activeTab === 'businesses'} />
+        </div>
       </div>
 
-      {isLoading || !data ? (
+      {activeTab === 'businesses' ? (
+        <div className={styles.tabContent}>
+          <BusinessesOverview dateFrom={dateFrom} dateTo={dateTo} onOpenCurrent={() => setActiveTab('overview')} />
+        </div>
+      ) : isLoading || !data ? (
         <div className={styles.tabContent}>
           <Skeleton height={110} />
           <div className={styles.statsGrid}>
@@ -314,11 +346,11 @@ export function AnalyticsDashboardPage() {
                           kind: 'deals',
                           title: 'Won Deals (Revenue)',
                           dealStatus: ['won'],
-                          // Total Revenue itself is summed by expectedClosingDate
+                          // Total Revenue is summed by the day each won deal closed
                           // (SalesAnalyticsService.getAchievement), not createdAt —
-                          // match that field here so the list reconciles with the
-                          // figure that was clicked, instead of showing a
-                          // createdAt-scoped set that can span unrelated months.
+                          // 'expectedClosingDate' is that period rule on the server
+                          // (deal-filter.util.ts), so the list reconciles with the
+                          // figure that was clicked.
                           dateField: 'expectedClosingDate',
                         })
                       }
@@ -402,10 +434,10 @@ export function AnalyticsDashboardPage() {
                           title: key === 'won' ? 'Won Deals' : key === 'lost' ? 'Lost Deals' : 'Open Pipeline',
                           dealStatus: [key as 'won' | 'lost' | 'open'],
                           // Same fix as the Won vs Lost Revenue chart above —
-                          // this donut's own won/lost/open counts are now
-                          // expectedClosingDate-scoped, so the drill-down must
-                          // match or it shows every deal instead of this
-                          // period's.
+                          // this donut's won/lost counts go by the day each deal
+                          // closed and its open count by expected closing date,
+                          // so the drill-down must match or it shows every deal
+                          // instead of this period's.
                           dateField: 'expectedClosingDate',
                         })
                       }
@@ -458,8 +490,8 @@ export function AnalyticsDashboardPage() {
                             title: `${r.userName}'s Won Deals`,
                             dealStatus: ['won'],
                             ownerId: [r.userId],
-                            // Leaderboard revenue is now expectedClosingDate-
-                            // scoped too (same getConsultantPerformance call,
+                            // Leaderboard revenue goes by the closing day
+                            // too (same getConsultantPerformance call,
                             // fed the fixed dealMatch) — same fix as the two
                             // drill-downs above, for the same reason.
                             dateField: 'expectedClosingDate',

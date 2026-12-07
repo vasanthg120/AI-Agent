@@ -37,7 +37,7 @@ function harness(chunks: string[] | (() => never)) {
 
 async function viaSocket(chunks: string[], body: Record<string, unknown> = { message: 'hello' }) {
   const h = harness(chunks);
-  const gateway = new ChatGateway(h.service, {} as any, { socketAccess: jest.fn().mockResolvedValue({}) } as any);
+  const gateway = new ChatGateway(h.service, {} as any, { socketAccess: jest.fn().mockResolvedValue({}) } as any, { describe: jest.fn().mockResolvedValue(undefined) } as any);
   const emitted: [string, any][] = [];
   const client = {
     data: { user: { sub: 'user-1', organizationId: 'org-1', roles: ['user'] }, token: 'jwt' },

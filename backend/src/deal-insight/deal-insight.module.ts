@@ -12,5 +12,7 @@ import { DealInsightService } from './deal-insight.service';
   imports: [HttpModule.register({ timeout: 90_000 }), AuthModule, BillingModule, TeamScopeModule, NotificationsModule, AuditModule],
   controllers: [DealInsightController],
   providers: [DealInsightService],
+  // The Action Center runs approved deal actions through the same service.
+  exports: [DealInsightService],
 })
 export class DealInsightModule {}

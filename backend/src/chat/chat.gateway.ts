@@ -23,6 +23,7 @@ interface ActiveTurn {
   userId: string;
   organizationId?: string;
 }
+import { ChatContextService, cleanPageContext } from './chat-context.service';
 
 interface AuthedSocket extends Socket {
   data: { user?: JwtPayload; token?: string; activeTurns?: Map<string, ActiveTurn> };
@@ -44,6 +45,7 @@ export class ChatGateway implements OnGatewayConnection, OnGatewayDisconnect {
     private chatService: ChatService,
     private jwtService: JwtService,
     private usersService: UsersService,
+    private pageContexts: ChatContextService,
   ) {}
 
   async handleConnection(client: AuthedSocket) {
@@ -121,7 +123,7 @@ export class ChatGateway implements OnGatewayConnection, OnGatewayDisconnect {
   @SubscribeMessage('message')
   async onMessage(
     @ConnectedSocket() client: AuthedSocket,
-    @MessageBody() body: { message: string; conversationId?: string; agentId?: string; attachmentIds?: string[] },
+    @MessageBody() body: { message: string; conversationId?: string; agentId?: string; attachmentIds?: string[]; context?: unknown },
   ) {
     const user = client.data.user;
     const token = client.data.token;
@@ -166,6 +168,8 @@ export class ChatGateway implements OnGatewayConnection, OnGatewayDisconnect {
     // This turn's server-generated id, once python-agent names it (Phase 8.3).
     let requestId: string | undefined;
     client.emit('typing', { typing: true });
+    // What they have open (a call, a finding, a deal): described from records they may see, or nothing.
+    const pageContext = await this.pageContexts.describe(user, cleanPageContext(body.context));
     // Wrapped end-to-end: an unhandled rejection anywhere in this call
     // (Mongoose validation, python-agent unreachable, anything) used to die
     // silently — the client would see 'typing: true' and then nothing ever
@@ -227,6 +231,7 @@ export class ChatGateway implements OnGatewayConnection, OnGatewayDisconnect {
           client.emit('conversationId', { conversationId: resolvedId });
         },
         attachmentIds,
+        pageContext,
       );
       client.emit('typing', { typing: false });
       client.emit('message', result);

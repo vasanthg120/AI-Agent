@@ -9,10 +9,13 @@ import { useAccounts } from '@/features/sub-accounts/useAccounts';
 import { useAuthStore } from '@/stores/authStore';
 import { useCurrencyStore } from '@/stores/currencyStore';
 import { useMediaQuery } from '@/hooks/useMediaQuery';
+import { useUsageTracker } from '@/hooks/useUsageTracker';
 import { useNotificationsStore } from '@/stores/notificationsStore';
 import { useUiStore } from '@/stores/uiStore';
 import { CommandPalette } from '@/components/common/CommandPalette';
 import { FloatingAssistant } from '@/components/assistant/FloatingAssistant';
+import { AssistantVoice } from '@/components/assistant/AssistantVoice';
+import { VoiceDock } from '@/components/assistant/VoiceDock';
 import { DealInsightDrawer } from '@/features/deals/DealInsightDrawer';
 import { ROUTES } from '@/constants/routes';
 import { useWorkSyncOnOpen } from '@/features/work/useWorkSyncOnOpen';
@@ -78,6 +81,8 @@ export function AppLayout() {
   useWorkSyncOnOpen();
   const assistantPanelOpen = useUiStore((state) => state.assistantPanelOpen);
   const setAssistantPanelOpen = useUiStore((state) => state.setAssistantPanelOpen);
+  // Measured time in HaiVE for Employee Activity: only while the page is in front and in use.
+  useUsageTracker();
 
   // The full Chat page already IS the complete Agentic Chat experience —
   // showing the compact global panel on top of it would be a redundant
@@ -159,6 +164,10 @@ export function AppLayout() {
           {/* Floats over the page in the bottom-right corner — it no longer
               docks beside the page and squeezes it narrower. */}
           <FloatingAssistant />
+          {/* Haive’s voice: the daily spoken briefing and spoken answers, on every page. */}
+          <AssistantVoice />
+          {/* Talk to Haive from the bottom-right corner of every page — where it listens, thinks and answers. */}
+          <VoiceDock />
           {/* One deal panel for every list of deals (see stores/dealDrawerStore). */}
           <DealInsightDrawer />
         </div>
@@ -202,6 +211,10 @@ export function AppLayout() {
 
         {/* Same floating window as desktop; on phones its CSS turns it into a bottom sheet. */}
         <FloatingAssistant />
+        {/* Haive’s voice: the daily spoken briefing and spoken answers, on every page. */}
+        <AssistantVoice />
+          {/* Talk to Haive from the bottom-right corner of every page — where it listens, thinks and answers. */}
+          <VoiceDock />
         <DealInsightDrawer />
       </div>
     </MotionConfig>

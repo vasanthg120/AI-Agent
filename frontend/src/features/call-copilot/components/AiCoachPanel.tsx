@@ -25,10 +25,12 @@ import {
   type CallScoreCategory,
   type CoachingReport,
 } from '@/services/callCopilotService';
-import { VOICE_LANGUAGES } from '@/services/voiceService';
 import { EASE_OUT, FADE_UP, ROW_IN, SPRING_SOFT, staggerChildren } from '../motion';
 import { ScoreRing, scoreBand, scoreTone } from './ScoreRing';
-import { VoiceCoachButton } from './VoiceCoachButton';
+import { CoachVoicePanel } from './CoachVoicePanel';
+import { CoachKickoff } from './CoachKickoff';
+import { readCoachLanguage, storeCoachLanguage } from '../coachVoice';
+import { CallIntelligenceReport } from './CallIntelligenceReport';
 import styles from './AiCoachPanel.module.css';
 
 const CATEGORY_LABEL: Record<CallScoreCategory, string> = {
@@ -38,6 +40,15 @@ const CATEGORY_LABEL: Record<CallScoreCategory, string> = {
   objection_handling: 'Objection Handling',
   engagement_confidence: 'Engagement & Confidence',
   closing_followup: 'Closing & Follow-up',
+  // Call Intelligence's nine (shown by CallIntelligenceReport; here for completeness).
+  discovery: 'Requirement Understanding & Discovery',
+  listening: 'Active Listening & Engagement',
+  product_knowledge: 'Product / Service Knowledge',
+  communication: 'Communication & Clarity',
+  value_proposition: 'Persuasion & Value Proposition',
+  trust_building: 'Customer Relationship & Trust Building',
+  opportunity: 'Opportunity Identification & Buying Signals',
+  closure: 'Call Closure & Next Steps',
 };
 
 type Tone = 'success' | 'warning' | 'danger' | 'info' | 'accent';
@@ -54,21 +65,6 @@ const BAND_TEXT: Record<'success' | 'warning' | 'danger', string> = {
   warning: 'Some good moments, with clear room to grow. Start with the improvements below.',
   danger: 'Plenty to build on. The notes below show exactly where to start.',
 };
-
-const COACH_LANGUAGE_STORAGE_KEY = 'haive-ai-coach-voice-language';
-
-// The coach's spoken language is its own remembered choice (not the language
-// the call itself was transcribed in) — a sales rep may run a Tamil call but
-// want the feedback in English, or the reverse. Defaults to English.
-function readStoredCoachLanguage(): string {
-  try {
-    const stored = localStorage.getItem(COACH_LANGUAGE_STORAGE_KEY);
-    if (stored && VOICE_LANGUAGES.some((l) => l.code === stored)) return stored;
-  } catch {
-    // localStorage can throw in a locked-down browser context — fall back silently.
-  }
-  return 'en';
-}
 
 function formatElapsed(occurredAt: string | undefined, createdAt: string | undefined): string | null {
   if (!occurredAt || !createdAt) return null;
@@ -92,20 +88,20 @@ export interface AiCoachPanelProps {
   // A teammate's call: the report is shown, but only its owner can ask for one or hear it spoken.
   readOnly?: boolean;
   ownerName?: string;
+  // Play the call's recording from a moment the report points to (its quote times become buttons).
+  onSeek?: (seconds: number) => void;
+  // Opens the conversation with the coach (Ask Haive). Given when the call has a transcript to talk about.
+  onOpenConversation?: () => void;
 }
 
-export function AiCoachPanel({ sessionId, createdAt, pending, coaching, onGenerated, readOnly, ownerName }: AiCoachPanelProps) {
+export function AiCoachPanel({ sessionId, createdAt, pending, coaching, onGenerated, readOnly, ownerName, onSeek, onOpenConversation }: AiCoachPanelProps) {
   const [generating, setGenerating] = useState(false);
-  const [voiceLanguage, setVoiceLanguage] = useState(readStoredCoachLanguage);
+  const [voiceLanguage, setVoiceLanguage] = useState(readCoachLanguage);
   const [openCategory, setOpenCategory] = useState<CallScoreCategory | null>(null);
 
   const changeVoiceLanguage = (code: string) => {
     setVoiceLanguage(code);
-    try {
-      localStorage.setItem(COACH_LANGUAGE_STORAGE_KEY, code);
-    } catch {
-      // Non-fatal — the selection still works for this session.
-    }
+    storeCoachLanguage(code);
   };
   const hasCoaching = coaching?.overallScore !== undefined;
 
@@ -152,7 +148,8 @@ export function AiCoachPanel({ sessionId, createdAt, pending, coaching, onGenera
         <div className={styles.emptyText}>
           <strong>This call hasn&apos;t been coached yet</strong>
           <span>
-            Your AI Coach reviews the conversation, scores it on six sales skills and tells you what to try next.
+            Your AI Coach reviews the conversation like a demanding sales manager — nine weighted skills, scored out of 10,
+            every mark backed by a quote — and tells you exactly what to change.
           </span>
         </div>
         {readOnly ? (
@@ -173,6 +170,29 @@ export function AiCoachPanel({ sessionId, createdAt, pending, coaching, onGenera
   const notScored = report.categoryScores.length > 0 && report.categoryScores.every((c) => c.score === 0);
   const tone = scoreTone(overall);
 
+  // For the person whose call it is: the coach's opening ("Coach me" — the one thing that matters,
+  // never the report read out). A call with nothing to talk about (no transcript) gets the
+  // 30-second spoken summary instead.
+  const voiceRow =
+    sessionId && !readOnly ? (
+      onOpenConversation ? (
+        <CoachKickoff
+          sessionId={sessionId}
+          languageCode={voiceLanguage}
+          onLanguageChange={changeVoiceLanguage}
+          onOpenConversation={onOpenConversation}
+          onSeek={onSeek}
+        />
+      ) : (
+        <CoachVoicePanel sessionId={sessionId} languageCode={voiceLanguage} onLanguageChange={changeVoiceLanguage} />
+      )
+    ) : null;
+
+  // Call Intelligence: the full, evidence-checked report (every call reviewed from 2026-11).
+  if (report.evaluation && report.evaluation.version >= 2) {
+    return <CallIntelligenceReport evaluation={report.evaluation} voice={voiceRow} onSeek={onSeek} />;
+  }
+
   return (
     <motion.div className={styles.panel} variants={staggerChildren(0.08)} initial="hidden" animate="show">
       <motion.section variants={FADE_UP} className={styles.scoreCard}>
@@ -185,29 +205,12 @@ export function AiCoachPanel({ sessionId, createdAt, pending, coaching, onGenera
           <p className={styles.scoreCopy}>
             {notScored ? 'There was no sales conversation to score in this call.' : BAND_TEXT[tone]}
           </p>
-          {report.voiceScript && !readOnly && (
-            <div className={styles.voiceRow}>
-              <span className={styles.voiceLabel}>Hear it from your coach</span>
-              <select
-                className={styles.languageSelect}
-                value={voiceLanguage}
-                onChange={(e) => changeVoiceLanguage(e.target.value)}
-                aria-label="Language for the spoken coaching"
-                title="Language for the spoken coaching"
-              >
-                {VOICE_LANGUAGES.map((l) => (
-                  <option key={l.code} value={l.code}>
-                    {l.label}
-                  </option>
-                ))}
-              </select>
-              <VoiceCoachButton
-                sessionId={sessionId}
-                englishScript={report.voiceScript}
-                languageCode={voiceLanguage}
-                languageLabel={VOICE_LANGUAGES.find((l) => l.code === voiceLanguage)?.label ?? voiceLanguage}
-              />
-            </div>
+          {voiceRow}
+          {/* Reviewed before Call Intelligence: the earlier, gentler scoring. Run the new review on it. */}
+          {!readOnly && sessionId && (
+            <Button type="button" size="sm" variant="secondary" leftIcon={<FiZap />} loading={generating} onClick={() => void handleGenerate()}>
+              Review again — stricter scoring
+            </Button>
           )}
         </div>
       </motion.section>

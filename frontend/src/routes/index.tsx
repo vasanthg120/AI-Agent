@@ -7,6 +7,8 @@ import { RequireFeature, RequireModule, RequireRole } from './RequireRole';
 import { BlockRole } from './BlockRole';
 import { Spinner } from '@/components/ui';
 import { ROUTES } from '@/constants/routes';
+import { useAuthStore } from '@/stores/authStore';
+import { homePath } from '@/utils/access';
 
 const AdminRoutes = lazy(() => import('@/features/admin-haive/AdminRoutes').then((m) => ({ default: m.AdminRoutes })));
 
@@ -34,8 +36,14 @@ const QuoteGuestViewPage = lazy(() =>
 const DashboardRouterPage = lazy(() =>
   import('@/features/business-dashboard/DashboardRouterPage').then((m) => ({ default: m.DashboardRouterPage })),
 );
-const AgentWorkforceDashboardPage = lazy(() =>
-  import('@/features/dashboard/DashboardPage').then((m) => ({ default: m.DashboardPage })),
+const CommandCenterPage = lazy(() =>
+  import('@/features/command-center/CommandCenterPage').then((m) => ({ default: m.CommandCenterPage })),
+);
+const EmployeeActivityPage = lazy(() =>
+  import('@/features/team-activity/EmployeeActivityPage').then((m) => ({ default: m.EmployeeActivityPage })),
+);
+const EmployeeProfilePage = lazy(() =>
+  import('@/features/team-activity/EmployeeProfilePage').then((m) => ({ default: m.EmployeeProfilePage })),
 );
 const TimelinePage = lazy(() => import('@/features/timeline/TimelinePage').then((m) => ({ default: m.TimelinePage })));
 const CallCopilotPage = lazy(() =>
@@ -97,6 +105,9 @@ const NotificationSettings = lazy(() =>
 const VoiceSettings = lazy(() =>
   import('@/features/settings/tabs/VoiceSettings').then((m) => ({ default: m.VoiceSettings })),
 );
+const AiConversationSettings = lazy(() =>
+  import('@/features/settings/tabs/AiConversationSettings').then((m) => ({ default: m.AiConversationSettings })),
+);
 const DataSourcesSettings = lazy(() =>
   import('@/features/settings/tabs/DataSourcesSettings').then((m) => ({ default: m.DataSourcesSettings })),
 );
@@ -145,6 +156,12 @@ function PageFallback() {
   );
 }
 
+/** "/" lands each person on their home: the AI Command Center (an AI-role account: its chat). */
+function HomeRedirect() {
+  const user = useAuthStore((state) => state.user);
+  return <Navigate to={homePath(user)} replace />;
+}
+
 export function AppRoutes() {
   return (
     <Suspense fallback={<PageFallback />}>
@@ -178,10 +195,17 @@ export function AppRoutes() {
 
         <Route element={<ProtectedRoute />}>
           <Route element={<AppLayout />}>
-            <Route index element={<Navigate to={ROUTES.chat} replace />} />
+            <Route index element={<HomeRedirect />} />
+            {/* Haive's home: findings, the Action Center and Agent Workforce (one page, three tabs). */}
+            <Route path={ROUTES.commandCenter} element={<CommandCenterPage />} />
+            <Route path={ROUTES.actionCenter} element={<CommandCenterPage />} />
+            <Route path={ROUTES.agentWorkforce} element={<CommandCenterPage />} />
             <Route path={ROUTES.dashboard} element={<DashboardRouterPage />} />
             <Route element={<RequireModule module="dashboard" />}>
-              <Route path={ROUTES.agentActivity} element={<AgentWorkforceDashboardPage />} />
+              <Route path={ROUTES.employeeActivity} element={<EmployeeActivityPage />} />
+              <Route path={ROUTES.employeeProfile} element={<EmployeeProfilePage />} />
+              {/* The page's old name: bookmarks and links land on Employee Activity. */}
+              <Route path={ROUTES.agentActivity} element={<Navigate to={ROUTES.employeeActivity} replace />} />
             </Route>
             <Route element={<RequireFeature feature="call_copilot" />}>
               <Route path={ROUTES.callCopilot} element={<CallCopilotPage />} />
@@ -256,6 +280,7 @@ export function AppRoutes() {
                 </Route>
                 <Route path="notifications" element={<NotificationSettings />} />
                 <Route path="voice" element={<VoiceSettings />} />
+                <Route path="ai-conversations" element={<AiConversationSettings />} />
                 <Route path="security" element={<SecuritySettings />} />
                 {/* No role gate here: everyone follows their own approval requests,
                     and the server decides what else each person may see or do. */}

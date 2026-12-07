@@ -9,7 +9,7 @@ import logging
 from typing import Literal
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from starlette.concurrency import run_in_threadpool
 
 from app.agent.call_copilot_analysis import (
@@ -20,6 +20,9 @@ from app.agent.call_copilot_analysis import (
 )
 from app.agent.governance import config as governance_config
 from app.billing import attribution
+from app.agent.call_intelligence import evaluate_call, legacy_fields
+from app.agent.call_discussion import discuss_call
+from app.agent.coach_narration import translate_narration
 from app.config import settings
 from app.integrations.sarvam_client import (
     SUPPORTED_LANGUAGES,
@@ -317,9 +320,127 @@ def coach(body: CoachRequest, user: dict = Depends(get_current_user)):
     )
 
 
+
+# --- Call Intelligence: the one evaluation every call goes through ---------------------
+#
+# Live calls, uploaded recordings and phone calls (Plivo / Twilio) all come here from
+# CallCopilotService.runCoaching with the same shape: numbered transcript lines with
+# their time into the call and speaker. See app.agent.call_intelligence for the stages.
+
+
+class EvaluateLine(BaseModel):
+    id: str
+    at: float | None = None
+    speaker: str | None = None
+    text: str
+
+
+class EvaluateMeta(BaseModel):
+    # live | upload | phone — the three kinds of recording, one evaluation.
+    category: Literal["live", "upload", "phone"]
+    categoryLabel: str = ""
+    durationSeconds: float | None = None
+    languageCode: str | None = None
+    speakersSeparated: bool = False
+
+
+class EvaluateRequest(BaseModel):
+    sessionId: str
+    lines: list[EvaluateLine]
+    meta: EvaluateMeta
+    contextBlob: str = ""
+    detectedEvents: list[str] = []
+    summary: str = ""
+
+
+@router.post("/call-copilot/evaluate")
+def evaluate(body: EvaluateRequest, user: dict = Depends(get_current_user)) -> dict:
+    """The full report, plus the same thing in the AI Coach's earlier fields (which the
+    Dialer, the spoken coach and the Call Library read)."""
+    evaluation = evaluate_call(
+        [line.model_dump() for line in body.lines],
+        body.meta.model_dump(),
+        body.contextBlob,
+        body.detectedEvents,
+        body.summary,
+        organization_id=user.get("organizationId"),
+        user_id=user["sub"],
+    )
+    return {"evaluation": evaluation, **legacy_fields(evaluation)}
+
+class DiscussTurn(BaseModel):
+    role: Literal["user", "assistant"]
+    text: str = Field(max_length=8000)
+    # The coach's earlier replies: what kind of reply each was, and whether it was a role-play line.
+    intent: str | None = None
+    roleplay: str | None = None
+
+
+class DiscussRequest(BaseModel):
+    sessionId: str
+    # Empty only for the opening coaching (mode="opening").
+    question: str = Field("", max_length=2000)
+    mode: Literal["opening"] | None = None
+    language: str | None = None
+    byVoice: bool = False
+    lines: list[EvaluateLine]
+    # The ranked coaching brief NestJS builds from the saved review (backend coaching-brief.ts), and the call's facts.
+    brief: dict = {}
+    # A raw saved report, for a caller that sends no brief.
+    report: dict = {}
+    meta: dict = {}
+    # Who is asking (the salesperson, or a manager about their call).
+    asker: dict = {}
+    # The salesperson's earlier reviewed calls, worked out from saved reviews (coachingHistory).
+    longitudinal: dict = {}
+    # What this conversation has covered so far (coachState).
+    state: dict = {}
+    history: list[DiscussTurn] = []
+    request_id: str = ""
+
+
+@router.post("/call-copilot/discuss")
+def discuss(body: DiscussRequest, user: dict = Depends(get_current_user)) -> dict:
+    """One reply from the AI Coach in a conversation about one reviewed call: the kind of
+    reply the person needs, from the call's own transcript and review, with every quote
+    checked against the transcript (app.agent.call_discussion)."""
+    try:
+        return discuss_call(
+            body.question,
+            [line.model_dump() for line in body.lines],
+            body.brief,
+            body.meta,
+            [t.model_dump() for t in body.history],
+            state=body.state,
+            longitudinal=body.longitudinal,
+            mode=body.mode,
+            language=body.language,
+            by_voice=body.byVoice,
+            asker=body.asker,
+            report=body.report or None,
+            organization_id=user.get("organizationId"),
+            user_id=user["sub"],
+            request_id=body.request_id,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from None
+    except Exception as exc:  # noqa: BLE001 - worded for the person; the cause is logged
+        logger.warning("Call discussion for session %s failed: %s", body.sessionId, exc)
+        raise HTTPException(status_code=502, detail="Haive couldn't answer about this call right now. Please try again.") from None
+
+
+class NarrationSection(BaseModel):
+    id: str = Field(..., min_length=1, max_length=40)
+    title: str = Field("", max_length=120)
+    text: str = Field(..., min_length=1, max_length=20000)
+
+
 class VoiceScriptRequest(BaseModel):
     sessionId: str
     languageCode: str
+    # The complete narration NestJS built from the saved report (coach-narration.ts). When given,
+    # every section is rewritten in the language; without it, the earlier short script is written.
+    sections: list[NarrationSection] = Field(default_factory=list, max_length=12)
     overallScore: float | None = None
     categoryScores: list[CoachCategoryScore] = []
     whatWentWell: list[str] = []
@@ -333,6 +454,7 @@ class VoiceScriptRequest(BaseModel):
 class VoiceScriptResponse(BaseModel):
     languageCode: str
     voiceScript: str
+    sections: list[NarrationSection] = []
 
 
 @router.post("/call-copilot/voice-script", response_model=VoiceScriptResponse)
@@ -343,6 +465,23 @@ def voice_script(body: VoiceScriptRequest, user: dict = Depends(get_current_user
     languageCode."""
     if body.languageCode not in SUPPORTED_LANGUAGES:
         raise HTTPException(status_code=400, detail=f"'{body.languageCode}' is not a supported voice language.")
+
+    if body.sections:
+        try:
+            sections = translate_narration(
+                body.languageCode,
+                [s.model_dump() for s in body.sections],
+                organization_id=user.get("organizationId"),
+                user_id=user["sub"],
+            )
+        except Exception as exc:  # noqa: BLE001 - worded for the person; the cause is logged
+            logger.warning("Coach narration %s for session %s failed: %s", body.languageCode, body.sessionId, exc)
+            raise HTTPException(status_code=502, detail="The AI Coach report couldn't be prepared in this language. Please try again.") from None
+        return VoiceScriptResponse(
+            languageCode=body.languageCode,
+            voiceScript=" ".join(s["text"] for s in sections),
+            sections=[NarrationSection(**s) for s in sections],
+        )
 
     script = localize_voice_script(
         body.languageCode,

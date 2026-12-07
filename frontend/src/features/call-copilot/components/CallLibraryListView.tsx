@@ -571,9 +571,20 @@ function CallRow({ item, opening, showOwner, onOpen }: { item: CallSessionSummar
           ) : coached ? (
             <span
               className={styles.score}
-              title={notScored ? 'Not scored — no sales conversation' : `Coach score ${item.overallScore} out of 10`}
+              title={
+                notScored
+                  ? 'Not scored — too little conversation to judge'
+                  : item.score100 !== undefined
+                    ? `AI Coach score ${item.score100 / 10} out of 10`
+                    : `Coach score ${item.overallScore} out of 10 (earlier scoring)`
+              }
             >
-              <ScoreRing value={item.overallScore ?? 0} size={46} strokeWidth={5} showOutOf={false} muted={notScored} />
+              {/* Every score out of 10: Call Intelligence's 0–100 divided by 10; earlier reviews were already out of 10. */}
+              {item.score100 !== undefined && !notScored ? (
+                <ScoreRing value={Math.round(item.score100) / 10} size={46} strokeWidth={5} showOutOf={false} />
+              ) : (
+                <ScoreRing value={item.overallScore ?? 0} size={46} strokeWidth={5} showOutOf={false} muted={notScored} />
+              )}
             </span>
           ) : (
             <span className={styles.noScore} title="Not coached yet">

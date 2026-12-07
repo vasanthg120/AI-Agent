@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import { MotionConfig, motion } from 'framer-motion';
-import { FiFolder, FiMic, FiRadio, FiUploadCloud, FiVolume2 } from 'react-icons/fi';
+import { FiBarChart2, FiFolder, FiMic, FiRadio, FiUploadCloud, FiVolume2 } from 'react-icons/fi';
 import { Button, PageHeader } from '@/components/ui';
 import { ROUTES } from '@/constants/routes';
 import { useCallSessionStore } from '@/stores/callSessionStore';
@@ -14,6 +14,8 @@ import type { SelectedCustomer } from './components/CustomerPicker';
 import { CallSummaryModal } from './components/CallSummaryModal';
 import { UploadRecordingModal } from './components/UploadRecordingModal';
 import { CallLibraryListView } from './components/CallLibraryListView';
+import { PerformanceView } from './components/PerformanceView';
+import { CallSessionViewer } from './components/CallSessionViewer';
 import { useSegmentedRecording, micErrorMessage } from './hooks/useSegmentedRecording';
 import styles from './CallCopilotPage.module.css';
 
@@ -37,7 +39,11 @@ function readStoredLanguage(): string {
 // component only renders what the store already has and issues start/stop.
 export function CallCopilotPage() {
   const navigate = useNavigate();
-  const [activeTab, setActiveTab] = useState('live');
+  // A link to one call (Haive's findings: ?call=<id>&tab=ask|coach) or to a section (?tab=performance|library).
+  const [searchParams, setSearchParams] = useSearchParams();
+  const linkedCall = searchParams.get('call');
+  const linkedTab = searchParams.get('tab');
+  const [activeTab, setActiveTab] = useState(() => (linkedCall ? 'library' : linkedTab === 'performance' || linkedTab === 'library' ? linkedTab : 'live'));
   const [customer, setCustomer] = useState<SelectedCustomer | null>(null);
   const [language, setLanguage] = useState(readStoredLanguage);
   const [elapsedSeconds, setElapsedSeconds] = useState(0);
@@ -88,7 +94,7 @@ export function CallCopilotPage() {
   // Never leave a mic hot if the user navigates away mid-call.
   useEffect(() => {
     return () => {
-      recording.stop();
+      void recording.stop();
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -115,8 +121,8 @@ export function CallCopilotPage() {
   };
 
   const handleEnd = () => {
-    recording.stop();
-    endCall();
+    // The call ends after its last few seconds have been sent (never cut off).
+    void endCall(recording.stop());
   };
 
   const handleCloseSummary = () => {
@@ -180,11 +186,16 @@ export function CallCopilotPage() {
             items={[
               { id: 'live', label: 'Live Call', icon: <FiRadio aria-hidden />, live: isLive },
               { id: 'library', label: 'Call Library', icon: <FiFolder aria-hidden /> },
+              { id: 'performance', label: 'Performance', icon: <FiBarChart2 aria-hidden /> },
             ]}
           />
 
           <>
-            {activeTab === 'library' ? (
+            {activeTab === 'performance' ? (
+              <motion.div key="performance" {...SCREEN}>
+                <PerformanceView />
+              </motion.div>
+            ) : activeTab === 'library' ? (
               <motion.div key="library" {...SCREEN}>
                 <CallLibraryListView key={librarySwitch} onStartCall={() => setActiveTab('live')} />
               </motion.div>
@@ -235,6 +246,12 @@ export function CallCopilotPage() {
           coachingPending={status === 'ended' && !coaching}
           coaching={coaching ?? undefined}
           onCoachingGenerated={(report) => useCallSessionStore.setState({ coaching: report })}
+        />
+
+        <CallSessionViewer
+          sessionId={linkedCall}
+          initialTab={linkedTab === 'coach' ? 'coach' : linkedTab === 'ask' ? 'ask' : undefined}
+          onClose={() => setSearchParams({}, { replace: true })}
         />
 
         <UploadRecordingModal

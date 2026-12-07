@@ -283,6 +283,7 @@ suite('backend failure capture (integration, real MongoDB)', () => {
         { sendMessageStreaming: async () => { throw thrown; } } as any,
         {} as any,
         { socketAccess: async () => ({}), aiRoleUnavailable: async () => false } as any,
+        { describe: async () => undefined } as any,
       );
       const sent: [string, any][] = [];
       await gateway.onMessage(

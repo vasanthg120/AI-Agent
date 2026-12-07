@@ -64,7 +64,7 @@ function harness() {
     {} as any,
     { attach: jest.fn().mockResolvedValue([]) } as any,
   );
-  const gateway = new ChatGateway(service, {} as any, { socketAccess: jest.fn().mockResolvedValue({}) } as any);
+  const gateway = new ChatGateway(service, {} as any, { socketAccess: jest.fn().mockResolvedValue({}) } as any, { describe: jest.fn().mockResolvedValue(undefined) } as any);
 
   const socket = (sub = 'user-1', organizationId = 'org-1') => {
     const emitted: [string, any][] = [];
