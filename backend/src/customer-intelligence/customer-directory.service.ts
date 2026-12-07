@@ -1336,7 +1336,8 @@ export class CustomerDirectoryService {
           if (!(stage in STAGE_OPTIONS) || !value) continue;
           const at = asDate(value.at);
           const known = overrides[stage as StageKey];
-          if (!known || time(at) > time(known.at)) overrides[stage as StageKey] = { status: text(value.status), by: text(value.byName) || undefined, at };
+          if (!known || time(at) > time(known.at))
+            overrides[stage as StageKey] = { status: text(value.status), by: text(value.byName) || undefined, at, systemsSaid: text(value.systemsSaid) || undefined };
         }
       }
       const ownerOn = (kind: Piece['kind'], field: string) =>
@@ -1914,6 +1915,17 @@ export class CustomerDirectoryService {
     };
   }
 
+//   export pagseSize = async =>{
+//     try{
+// const Pagesizes = await create()
+//     }
+//     catch(err){    
+//     }
+//    }
+
+
+
+
   /** The board as a spreadsheet: every customer the query asks for (all pages), one line each, in the board's words. */
   async export(organizationId: string, query: CustomerQuery): Promise<string> {
     const { directory, sorted } = await this.select(organizationId, query);
@@ -2035,6 +2047,13 @@ export class CustomerDirectoryService {
         .flatMap((p) => [p.doc._id.toString(), text(p.doc.externalId)])
         .filter(Boolean);
     return { id: entry.id, name: entry.name, keys: entry.keys, emails: entry.emails, dealIds: idsOf('deal', 'enquiry'), quoteIds: idsOf('quote') };
+  }
+
+  /** What the connected systems say for one step of one customer now, ignoring any status the team set by hand. */
+  async automaticStatus(organizationId: string, id: string, stage: StageKey): Promise<string | undefined> {
+    const { entry } = await this.found(organizationId, id);
+    const step = entry.profile.stages.find((s) => s.key === stage);
+    return step ? (step.manual?.automaticStatus ?? (step.manual ? undefined : step.status)) : undefined;
   }
 
   /**

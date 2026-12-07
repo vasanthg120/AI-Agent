@@ -13,6 +13,7 @@ import { ACCOUNTING_PROVIDERS, AccountingProvider } from '../customer-intelligen
 import { AccountingPaymentsService } from './accounting-payments.service';
 import { FollowUpAutomationService } from './follow-up-automation.service';
 import { GmailCustomerSyncService } from './gmail-customer-sync.service';
+import { JobAutomationService } from './job-automation.service';
 import { RemittanceService } from './remittance.service';
 import { RemittanceAction } from './remittance';
 import { SyncStatusService } from './sync-status.service';
@@ -52,6 +53,10 @@ export class AutomationSettingsDto {
   @IsOptional() @IsInt() @Min(1) @Max(1000) maxTasksPerRun?: number;
 }
 
+export class JobAutomationSettingsDto {
+  @IsBoolean() enabled: boolean;
+}
+
 export class OptOutDto {
   @IsBoolean() optedOut: boolean;
   @IsOptional() @IsString() @MaxLength(500) reason?: string;
@@ -75,6 +80,7 @@ export class CustomerAutomationController {
     private gmail: GmailCustomerSyncService,
     private automation: FollowUpAutomationService,
     private syncStatus: SyncStatusService,
+    private jobAutomation: JobAutomationService,
   ) {}
 
   @Get('sync-status')
@@ -158,6 +164,28 @@ export class CustomerAutomationController {
   @Permission('customers', 'edit')
   runAutomation(@CurrentUser() user: JwtPayload) {
     return this.automation.runOrganization(user.organizationId);
+  }
+
+  // ---- Job board automation (Active Clients ← Hoops, Overall Status ← provider payments, Purchasing ← POs) ---------
+
+  @Get('job-automation')
+  jobAutomationState(@CurrentUser() user: JwtPayload) {
+    return this.jobAutomation.state(user.organizationId);
+  }
+
+  @Put('job-automation/settings')
+  @Roles('owner', 'admin')
+  @Permission('customers', 'edit')
+  saveJobAutomation(@CurrentUser() user: JwtPayload, @Body() body: JobAutomationSettingsDto) {
+    return this.jobAutomation.setEnabled(user, body.enabled);
+  }
+
+  @Post('job-automation/run')
+  @Roles('owner', 'admin')
+  @Throttle({ default: { limit: 2, ttl: 60_000 } })
+  @Permission('customers', 'edit')
+  runJobAutomation(@CurrentUser() user: JwtPayload) {
+    return this.jobAutomation.runOrganization(user.organizationId);
   }
 
   @Get('customers/:customerId/follow-ups')

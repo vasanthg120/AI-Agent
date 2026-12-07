@@ -545,7 +545,11 @@ export class CustomerWorkspaceService {
       .toArray();
     const at = new Date();
     const byName = await this.nameOf(caller);
-    const change = { stage, status, by: caller.sub, byName, at };
+    // What the connected systems say for this step as it is set: when they later say something materially different,
+    // the board shows their newer fact and marks this choice as set aside (customer-profile.builder overrideSuperseded).
+    const systemsSaid = status === null ? undefined : await this.directory.automaticStatus(organizationId, customerId, stage).catch(() => undefined);
+    const change = { stage, status, by: caller.sub, byName, at, ...(systemsSaid ? { systemsSaid } : {}) };
+    const chosen = { status, by: caller.sub, byName, at, ...(systemsSaid ? { systemsSaid } : {}) };
     const [record, ...older] = records;
     if (!record && status === null) return { stage, status };
     if (!record) {
@@ -553,7 +557,7 @@ export class CustomerWorkspaceService {
         organizationId,
         customerId: customer.id,
         customerKeys: customer.keys,
-        stages: { [stage]: { status, by: caller.sub, byName, at } },
+        stages: { [stage]: chosen },
         history: [change],
         createdAt: at,
         updatedAt: at,
@@ -565,7 +569,7 @@ export class CustomerWorkspaceService {
           customerId: customer.id,
           customerKeys: keys,
           updatedAt: at,
-          ...(status === null ? {} : { [`stages.${stage}`]: { status, by: caller.sub, byName, at } }),
+          ...(status === null ? {} : { [`stages.${stage}`]: chosen }),
         },
         ...(status === null ? { $unset: { [`stages.${stage}`]: '' } } : {}),
         $push: { history: { $each: [change], $slice: -STATUS_HISTORY_LIMIT } },

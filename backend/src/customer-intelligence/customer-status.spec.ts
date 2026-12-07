@@ -65,7 +65,7 @@ describe('statuses set by hand', () => {
       label: 'Paid',
       tone: 'done',
       detail: 'Set by Sanjay Kumar · 10 Oct',
-      manual: { label: 'Paid', by: 'Sanjay Kumar', at: NOW, automatic: 'Overdue' },
+      manual: { label: 'Paid', by: 'Sanjay Kumar', at: NOW, automatic: 'Overdue', automaticStatus: 'overdue' },
     });
     expect(p.flags).toEqual([]);
     expect(p.nextAction).toMatchObject({ urgency: 'none', title: 'Nothing needed right now' });

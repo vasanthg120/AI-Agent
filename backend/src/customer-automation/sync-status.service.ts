@@ -6,6 +6,7 @@ import { CRM_PROVIDERS } from '../data-sources/provider-catalog';
 import { ACCOUNTING_PAYMENTS, ACCOUNTING_SYNC_STATE } from './accounting-payments.service';
 import { AUTOMATION_SETTINGS } from './follow-up-automation.service';
 import { GMAIL_SYNC_STATE } from './gmail-customer-sync.service';
+import { JOB_AUTOMATION_STATE } from './job-automation.service';
 import { REMITTANCES } from './remittance.service';
 
 type Doc = Record<string, any>;
@@ -130,6 +131,22 @@ export class SyncStatusService {
       status: gmailStates.length === 0 ? 'not_connected' : gmailStates.some((g) => g.lastStatus === 'needs_reauth') ? 'needs_reauth' : gmailStates.some((g) => g.lastStatus === 'error') ? 'error' : 'ok',
       ...(gmailStates.find((g) => g.lastMessage) ? { message: String(gmailStates.find((g) => g.lastMessage)!.lastMessage) } : {}),
       records: gmailStates.length,
+    });
+
+    // Job board columns kept in step with Hoops, provider payments and the job's own POs (job-automation.service.ts).
+    const jobAuto = await c(JOB_AUTOMATION_STATE).findOne({ organizationId }, { projection: { enabled: 1, lastStatus: 1, lastMessage: 1, lastSuccessAt: 1, lastCounts: 1 } });
+    const jobAutoOn = jobAuto?.enabled !== false;
+    sources.push({
+      key: 'job_automation',
+      label: 'Job board automation',
+      kind: 'automation',
+      connected: jobAutoOn,
+      mechanism: 'polling',
+      mechanismNote: `${MECHANISM_NOTE.polling} Every 15 minutes, and shortly after any payment arrives. Active Clients follows Hoops' job, Overall Status follows provider-confirmed payments, Purchasing follows the job's purchase orders.`,
+      lastSyncAt: jobAuto?.lastSuccessAt,
+      status: !jobAutoOn ? 'disabled' : !jobAuto?.lastStatus ? 'never_run' : jobAuto.lastStatus === 'ok' ? 'ok' : 'error',
+      ...(jobAuto?.lastMessage ? { message: String(jobAuto.lastMessage) } : {}),
+      ...(jobAuto?.lastCounts ? { records: Number(jobAuto.lastCounts.jobs) || 0 } : {}),
     });
 
     return {

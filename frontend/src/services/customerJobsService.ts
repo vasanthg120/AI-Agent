@@ -40,6 +40,8 @@ export interface JobStatusChip {
   label: string;
   full: string;
   tone: StageTone;
+  // Present while the value is the one a connected system set ("Set automatically from Hoops on 2026-12-07").
+  sourceNote?: string;
 }
 
 // The lists every dropdown of the Job board and the job panel reads.

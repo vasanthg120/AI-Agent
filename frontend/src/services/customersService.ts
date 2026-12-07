@@ -64,7 +64,9 @@ export interface Stage {
   // The status as a value ("sent", "paid"…).
   status: string;
   // Present when the team set this step by hand: its full name, who and when, and what the connected systems say instead.
-  manual?: { label: string; by?: string; at?: string; automatic: string };
+  manual?: { label: string; by?: string; at?: string; automatic: string; automaticStatus?: string };
+  // Present when a status the team set by hand was set aside because the connected systems changed since.
+  superseded?: { label: string; by?: string; at?: string; systemsSaid: string };
 }
 // What a status can be set to by hand, as the panel's dropdowns offer it.
 export interface StageOption {

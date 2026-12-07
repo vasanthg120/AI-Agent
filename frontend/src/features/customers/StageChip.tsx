@@ -5,16 +5,23 @@ import styles from './StageChip.module.css';
 
 // What a chip needs: one of a customer's six steps is one, and so is one of a job's seven statuses.
 export type ChipStage = Pick<Stage, 'title' | 'label' | 'tone'> &
-  Partial<Pick<Stage, 'detail' | 'manual'>> & {
+  Partial<Pick<Stage, 'detail' | 'manual' | 'superseded'>> & {
     // The status in full, where the chip itself carries a shorter form.
     full?: string;
+    // Where the value came from, when a connected system set it (a job status set from Hoops or a payment provider).
+    sourceNote?: string;
   };
 
 // What a chip says in full: its step, its status, and — when the team set it by hand — who did, and what the
 // connected systems say instead.
 export function stageSummary(stage: ChipStage): string {
   const said = [stage.title, stage.manual?.label ?? stage.full ?? stage.label].join(': ');
-  if (!stage.manual) return [said, stage.detail].filter(Boolean).join(' · ');
+  if (!stage.manual) {
+    const aside = stage.superseded
+      ? `the connected systems changed since ${stage.superseded.by ?? 'your team'} set “${stage.superseded.label}”, so their newer status is shown`
+      : undefined;
+    return [said, stage.detail, stage.sourceNote, aside].filter(Boolean).join(' · ');
+  }
   return `${said} · set by ${stage.manual.by ?? 'your team'} (the connected systems say: ${stage.manual.automatic})`;
 }
 

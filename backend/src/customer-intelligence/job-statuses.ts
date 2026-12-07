@@ -1,6 +1,9 @@
 // What a job can be said to be. A job is HaiVE's own record — a quotation the
-// team decided to produce — and none of the connected systems says where it
-// stands in production, so every status here is set by hand from a dropdown.
+// team decided to produce. Most statuses are set by hand from a dropdown; three
+// columns are also kept up to date automatically where a connected system or the
+// job's own records state the fact (customer-automation/job-automation.ts):
+// Active Clients from Hoops' job state, Overall Status from provider-verified
+// payments, Purchasing from the job's purchase orders.
 // Defined once: the board, the panel and the validation all read these lists.
 
 import { StageTone } from './customer-profile.builder';
@@ -187,6 +190,28 @@ export interface JobStatusChip {
   /** The option's full name, for the menu and the tooltip. */
   full: string;
   tone: StageTone;
+  /** Present while the value is the one a connected system set (customer-automation/job-automation): where it came from. */
+  sourceNote?: string;
+}
+
+/** What the job automation remembers per column (job.automation.<key>): the provider fact it last acted on and the value it wrote. */
+export interface JobAutomationMemory {
+  fact: string;
+  applied?: string;
+  source: string;
+  at: Date;
+}
+
+/** Marks each chip whose current value is still the one the automation wrote — "provider-sourced", not set by hand. */
+export function annotateAutomated(chips: JobStatusChip[], automation: unknown): JobStatusChip[] {
+  if (!automation || typeof automation !== 'object') return chips;
+  const memory = automation as Record<string, Partial<JobAutomationMemory> | undefined>;
+  return chips.map((chip) => {
+    const m = memory[chip.key];
+    if (!m?.applied || m.applied !== chip.status) return chip;
+    const at = m.at instanceof Date && !Number.isNaN(m.at.getTime()) ? ` on ${m.at.toISOString().slice(0, 10)}` : '';
+    return { ...chip, sourceNote: `Set automatically from ${m.source || 'a connected system'}${at}` };
+  });
 }
 
 export function jobStatusChips(statuses: Record<string, unknown> | undefined): JobStatusChip[] {

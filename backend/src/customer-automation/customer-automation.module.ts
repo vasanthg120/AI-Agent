@@ -10,6 +10,7 @@ import { AccountingPaymentsService } from './accounting-payments.service';
 import { CustomerAutomationController } from './customer-automation.controller';
 import { FollowUpAutomationService } from './follow-up-automation.service';
 import { GmailCustomerSyncService } from './gmail-customer-sync.service';
+import { JobAutomationService } from './job-automation.service';
 import { RemittanceService } from './remittance.service';
 import { SyncStatusService } from './sync-status.service';
 
@@ -22,6 +23,6 @@ import { SyncStatusService } from './sync-status.service';
 @Module({
   imports: [HttpModule.register({ timeout: 30_000 }), AuthModule, AuditModule, IntegrationsModule, CrmModule, CustomerIntelligenceModule, GmailModule],
   controllers: [CustomerAutomationController],
-  providers: [AccountingPaymentsService, GmailCustomerSyncService, RemittanceService, FollowUpAutomationService, SyncStatusService],
+  providers: [AccountingPaymentsService, GmailCustomerSyncService, RemittanceService, FollowUpAutomationService, SyncStatusService, JobAutomationService],
 })
 export class CustomerAutomationModule {}

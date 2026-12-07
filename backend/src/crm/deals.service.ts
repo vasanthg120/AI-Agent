@@ -1,4 +1,4 @@
-import { Injectable, Logger, NotFoundException, Optional } from '@nestjs/common';
+import { BadRequestException, Injectable, Logger, NotFoundException, Optional } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { FilterQuery, Model } from 'mongoose';
 import { Deal, DealDocument } from './schemas/deal.schema';
@@ -16,6 +16,12 @@ export interface AssignmentActor {
 }
 
 export const ASSIGNMENT_HISTORY_COLLECTION = 'deal_assignment_history';
+
+// Fields the external CRM sync writes on every run (crm_mongo_sync.py _deal_update). On a deal synced from a CRM
+// (externalId set) an edit to one of them would be silently overwritten by the next sync, so it is refused (400),
+// the same rule quotes.service.ts applies to its own SYNC_OWNED_FIELDS. Change these in the CRM itself; the sync
+// brings the change into Haive. Native deals (no externalId) are unaffected. Owner has its own flow (assignOwner).
+export const DEAL_SYNC_OWNED_FIELDS = ['name', 'dealStatus', 'monetaryValue', 'expectedClosingDate', 'stageId', 'pipelineId'] as const;
 
 @Injectable()
 export class DealsService {
@@ -95,6 +101,15 @@ export class DealsService {
 
   async update(id: string, organizationId: string, dto: UpdateDealDto, storeConstraint?: string, actorUserId?: string) {
     const filter = { _id: id, organizationId, ...(storeConstraint ? { storeId: storeConstraint } : {}) };
+    const attempted = DEAL_SYNC_OWNED_FIELDS.filter((f) => dto[f] !== undefined);
+    if (attempted.length > 0) {
+      // Scope first (404 for a deal out of reach), then the sync-owned-field rule (400).
+      const current = await this.dealModel.findOne(filter).select({ externalId: 1 }).lean().exec();
+      if (!current) throw new NotFoundException('Deal not found');
+      if (current.externalId) {
+        throw new BadRequestException(`Cannot edit ${attempted.join(', ')} on a deal synced from the external CRM — the sync owns these fields. Change it in the CRM.`);
+      }
+    }
     // lostReasonSource is never client-settable (see UpdateDealDto's
     // comment) — server-stamped 'rep_reported' the moment a real reason
     // arrives, reserving 'ai_inferred' for a future inference job only.

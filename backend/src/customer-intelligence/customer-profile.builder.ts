@@ -135,6 +135,10 @@ export interface StageOverride {
   status: string;
   by?: string;
   at?: Date;
+  /** What the connected systems said for this step when the team set it (absent on statuses set before this was kept).
+   * When the systems later say something materially different, the provider has moved on and the hand-set status is
+   * set aside instead of silently hiding the change — see `superseded` on the stage. */
+  systemsSaid?: string;
 }
 
 // ---- what comes out --------------------------------------------------------------
@@ -157,7 +161,10 @@ export interface Stage {
   /** The status as a value ("sent", "paid"…): what the board's filters compare. */
   status: string;
   /** Present when the team set this step by hand: its full name, who and when, and what the connected systems say instead. */
-  manual?: { label: string; by?: string; at?: Date; automatic: string };
+  manual?: { label: string; by?: string; at?: Date; automatic: string; automaticStatus?: string };
+  /** Present when the team had set this step by hand but the connected systems have changed since: the step shows what
+   * the systems say now, and this says which hand-set status was set aside. Cleared by setting the step again. */
+  superseded?: { label: string; by?: string; at?: Date; systemsSaid: string };
 }
 
 // What the team can set a step to, in place of what the connected systems
@@ -222,6 +229,31 @@ export const STAGE_OPTIONS: Record<StageKey, StageOption[]> = {
 };
 /** An inquiry the team closed by hand is no longer an open one. */
 const INQUIRY_CLOSED = ['converted', 'not_interested'];
+
+// Automatic statuses that differ only because time passed — the same provider facts, a later day. Moving between them
+// is not "the connected systems changed", so it never sets a hand-set status aside.
+// (Overdue follows either unpaid or part paid once a due date passes, so it pairs with both.)
+const TIME_ONLY: Partial<Record<StageKey, [string, string][]>> = {
+  inquiry: [['new', 'open']],
+  quote: [['sent', 'expired']],
+  payment: [
+    ['unpaid', 'overdue'],
+    ['partially_paid', 'overdue'],
+  ],
+  email: [['not_replied', 'follow_up']],
+};
+
+/**
+ * Whether a status the team set by hand has been overtaken by the connected systems: what they said when it was set
+ * (`systemsSaid`) and what they say now are materially different. Unknown `systemsSaid` (statuses set before it was
+ * recorded) is never treated as overtaken, so those keep their earlier behaviour. The follow-up step is the team's
+ * own tasks, not a provider's, and is never overtaken here.
+ */
+export function overrideSuperseded(key: StageKey, systemsSaid: string | undefined, systemsNow: string): boolean {
+  if (!systemsSaid || key === 'followUp' || systemsSaid === systemsNow) return false;
+  const timeOnly = (TIME_ONLY[key] ?? []).some(([a, b]) => (a === systemsSaid && b === systemsNow) || (b === systemsSaid && a === systemsNow));
+  return !timeOnly;
+}
 export const STAGE_TITLE: Record<StageKey, string> = {
   inquiry: 'Inquiry',
   quote: 'Quote',
@@ -722,10 +754,29 @@ export function buildCustomerProfile(input: ProfileInput): CustomerProfile {
 
   // -- statuses the team set by hand. Each replaces what the systems say for its step, and the reminders
   // follow: a settled step asks for nothing, a step marked as needing action asks for it.
+  // What the connected systems say for each step right now (the same values the chips below show without a hand-set status).
+  const systemsNow: Record<StageKey, string> = {
+    inquiry: latestEnquiry ? (!enquiryOpen ? 'converted' : !!latestEnquiry.date && days(latestEnquiry.date, now) <= NEW_ENQUIRY_DAYS ? 'new' : 'open') : 'none',
+    quote: quotations[0]?.state ?? 'none',
+    order: orderStatus,
+    payment: paymentStatus,
+    email: emailStatus,
+    followUp: followUpStatus,
+  };
+  // A hand-set status stands until the connected systems change. It is recorded with what they said when it was set;
+  // when they now say something materially different (a payment or refund arrived, the customer wrote, the quote was
+  // decided in the CRM…), the provider's newer fact wins and the team's status is set aside, never silently kept over
+  // it. Changes that only the passing of time makes (unpaid → overdue, new → open, sent → expired) do not count.
+  const superseded: Partial<Record<StageKey, StageOverride & { choice: StageOption }>> = {};
   const chosen = (key: StageKey) => {
     const override = input.overrides?.[key];
     const choice = override && STAGE_OPTIONS[key].find((o) => o.status === override.status);
-    return override && choice ? { ...override, choice } : undefined;
+    if (!override || !choice) return undefined;
+    if (overrideSuperseded(key, override.systemsSaid, systemsNow[key])) {
+      superseded[key] = { ...override, choice };
+      return undefined;
+    }
+    return { ...override, choice };
   };
   const set = {
     inquiry: chosen('inquiry'),
@@ -979,7 +1030,12 @@ export function buildCustomerProfile(input: ProfileInput): CustomerProfile {
   // A step set by hand shows the team's status, and under it who set it and when — not a figure that may now disagree.
   const stages: Stage[] = automatic.map((stage) => {
     const mine = set[stage.key];
-    if (!mine) return stage;
+    if (!mine) {
+      const aside = superseded[stage.key];
+      if (!aside) return stage;
+      gaps.push(`${stage.title}: your team’s “${aside.choice.label}” was set aside because the connected systems changed since it was set (they now say “${stage.label}”).`);
+      return { ...stage, superseded: { label: aside.choice.label, by: aside.by, at: aside.at, systemsSaid: aside.systemsSaid ?? '' } };
+    }
     return {
       key: stage.key,
       title: stage.title,
@@ -987,7 +1043,7 @@ export function buildCustomerProfile(input: ProfileInput): CustomerProfile {
       label: mine.choice.short ?? mine.choice.label,
       tone: mine.choice.tone,
       detail: `Set by ${mine.by ? clip(mine.by, 18) : 'your team'}${mine.at ? ` · ${shortDate(mine.at)}` : ''}`,
-      manual: { label: mine.choice.label, by: mine.by, at: mine.at, automatic: stage.label },
+      manual: { label: mine.choice.label, by: mine.by, at: mine.at, automatic: stage.label, automaticStatus: stage.status },
     };
   });
   const byHand = stages.filter((s) => s.manual).map((s) => `${s.title} — ${s.manual!.label}`);

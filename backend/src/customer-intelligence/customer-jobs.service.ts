@@ -15,6 +15,7 @@ import { CustomerFile, CustomerNote, CustomerTask, CustomerWorkspace, CustomerWo
 import { UpdateJobDto } from './dto/customer-jobs.dto';
 import { CreateCustomerTaskDto, UpdateCustomerTaskDto } from './dto/customer-workspace.dto';
 import {
+  annotateAutomated,
   CREDIT_STATUSES,
   ITEM_STATUSES,
   JOB_STATUS_COLUMNS,
@@ -425,7 +426,7 @@ export class CustomerJobsService implements OnModuleInit {
       },
       amount: amountOf(doc.amount),
       currency: text(doc.currency) || 'INR',
-      statuses: jobStatusChips(statuses),
+      statuses: annotateAutomated(jobStatusChips(statuses), doc.automation),
       createdBy: text(doc.createdByName) || undefined,
       productionHouseVendorId: text(doc.productionHouseVendorId) || undefined,
       productionHouseVendorName: text(doc.productionHouseVendorName) || undefined,
