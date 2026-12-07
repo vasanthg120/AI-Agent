@@ -4,7 +4,7 @@ import userEvent from '@testing-library/user-event';
 import type { CustomerIntelligence, FollowUp, GrowthDashboard } from '@/services/customerGrowthService';
 import type { CustomerDetail } from '@/services/customersService';
 import { renderWithProviders } from '@/test/renderWithProviders';
-.
+
 vi.mock('@/services/customerGrowthService', async (orig) => {
   const actual = await orig<typeof import('@/services/customerGrowthService')>();
   return {

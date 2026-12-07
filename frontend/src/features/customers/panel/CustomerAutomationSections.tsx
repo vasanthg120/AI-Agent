@@ -326,7 +326,8 @@ export function ConnectedSourcesSection() {
   const queryClient = useQueryClient();
   const query = useQuery({ queryKey: ['customer-sync-status'], queryFn: customerAutomationService.syncStatus, staleTime: 60_000 });
   const sync = useMutation({
-    mutationFn: (key: string) => (key === 'gmail' ? customerAutomationService.syncGmail() : customerAutomationService.syncAccounting(key as 'xero' | 'zohobooks' | 'myob')),
+    // The two syncs return different shapes; nothing below reads the result.
+    mutationFn: (key: string): Promise<unknown> => (key === 'gmail' ? customerAutomationService.syncGmail() : customerAutomationService.syncAccounting(key as 'xero' | 'zohobooks' | 'myob')),
     onSuccess: () => {
       toast.success('Sync finished');
       void queryClient.invalidateQueries({ queryKey: ['customer-sync-status'] });

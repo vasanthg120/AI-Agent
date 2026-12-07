@@ -8,6 +8,7 @@ export type NotificationEntityType =
   | 'deal'
   | 'task'
   | 'outlookAccount'
+  | 'dailyReport'
   | 'customer'
   // Haive reaching out (a scheduled briefing or an alert): entityId is the briefing's slot.
   | 'assistantBriefing';
