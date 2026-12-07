@@ -420,30 +420,41 @@
   background: var(--color-info);
 }
 
-.tableWrap {
-  overflow-x: auto;
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-lg);
-  background: var(--color-bg-surface);
-  transition: opacity var(--duration-normal) var(--ease-out);
-}
-
-.tableWrap[aria-busy='true'],
 .cards[aria-busy='true'] {
   opacity: 0.55;
+}
+
+/* The board's frame (BoardScroller) for these tables: the bar on top holds the count and the legend. */
+.grid .listHead {
+  min-height: 22px;
+}
+
+/* Where there is no room for columns, the cards stand in for the board (see "narrower layouts"). */
+.cardsView {
+  display: none;
+  flex-direction: column;
+  gap: var(--space-2);
 }
 
 .table {
   /* A solid colour, not a see-through wash: the pinned column must hide what scrolls beneath it. */
   --row-hover: color-mix(in srgb, var(--color-accent) 7%, var(--color-bg-surface));
+  --th-bg: color-mix(in srgb, var(--color-text-primary) 2.5%, var(--color-bg-surface));
+  /* Shadows that appear only once something passes beneath a pinned edge (set by the frame, below). */
+  --head-shadow: 0 0 0 transparent;
+  --pin-shadow: 0 0 0 transparent;
+  --pin-shadow-right: 0 0 0 transparent;
   width: 100%;
-  min-width: 820px;
   border-collapse: separate;
   border-spacing: 0;
   font-size: var(--text-sm);
 }
 
 .table th {
+  /* The header row stays in view while the rows scroll beneath it (inside the board's own frame). */
+  position: sticky;
+  top: 0;
+  z-index: 2;
   padding: 9px 10px;
   text-align: left;
   font-size: var(--text-xs);
@@ -451,8 +462,9 @@
   text-transform: uppercase;
   letter-spacing: 0.04em;
   color: var(--color-text-muted);
-  background: var(--color-bg-surface);
-  border-bottom: 1px solid var(--color-border);
+  /* Solid, not see-through: the rows pass beneath it. */
+  background: var(--th-bg);
+  box-shadow: inset 0 -1px 0 var(--color-border), var(--head-shadow);
   white-space: nowrap;
 }
 
@@ -558,30 +570,62 @@
   position: sticky;
   left: 0;
   z-index: 1;
-  min-width: 200px;
-  max-width: 260px;
-  box-shadow: 1px 0 0 var(--color-border);
+  box-shadow:
+    var(--stripe, 0 0 0 transparent),
+    1px 0 0 var(--color-border),
+    var(--pin-shadow);
 }
 
+/* The corner: pinned both ways, above everything that scrolls. */
 .table th:first-child {
-  position: sticky;
   left: 0;
-  z-index: 2;
-  box-shadow: 1px 0 0 var(--color-border);
+  z-index: 3;
+  box-shadow:
+    inset 0 -1px 0 var(--color-border),
+    1px 0 0 var(--color-border),
+    var(--pin-shadow),
+    var(--head-shadow);
 }
 
 /* A stripe down the left edge says how pressing the next step is. */
-.table tr.urgency_overdue .customerCell {
-  box-shadow:
-    inset 3px 0 0 var(--color-danger),
-    1px 0 0 var(--color-border);
+.table tr.urgency_overdue {
+  --stripe: inset 3px 0 0 var(--color-danger);
 }
 
-.table tr.urgency_today .customerCell {
-  box-shadow:
-    inset 3px 0 0 var(--color-warning),
-    1px 0 0 var(--color-border);
+.table tr.urgency_today {
+  --stripe: inset 3px 0 0 var(--color-warning);
 }
+
+/* The row's menu stays at the right edge, whatever columns are in view. */
+.table th.menuCol,
+.table td.menuCol {
+  position: sticky;
+  right: 0;
+  z-index: 1;
+  box-shadow: var(--pin-shadow-right);
+}
+
+.table th.menuCol {
+  z-index: 3;
+  box-shadow:
+    inset 0 -1px 0 var(--color-border),
+    var(--pin-shadow-right),
+    var(--head-shadow);
+}
+
+/* Something has passed beneath a pinned edge: that edge lifts a little. */
+.grid[data-x] .table {
+  --pin-shadow: 8px 0 14px -10px rgba(0, 0, 0, 0.35);
+}
+
+.grid[data-right] .table {
+  --pin-shadow-right: -1px 0 0 var(--color-border), -8px 0 14px -10px rgba(0, 0, 0, 0.35);
+}
+
+.grid[data-y] .table {
+  --head-shadow: 0 8px 12px -12px rgba(0, 0, 0, 0.4);
+}
+
 
 .who {
   display: flex;
@@ -614,24 +658,6 @@
   color: var(--color-text-muted);
 }
 
-/* One step of the work: every chip column is the same width, so the board reads as a grid. */
-.table th.stageCol,
-.table td.stageCol {
-  width: 140px;
-  min-width: 140px;
-  max-width: 140px;
-  padding-left: 6px;
-  padding-right: 6px;
-}
-
-.colActivity {
-  min-width: 150px;
-}
-
-.ownerCell {
-  min-width: 132px;
-  max-width: 180px;
-}
 
 .owner {
   display: flex;
@@ -649,7 +675,6 @@
 
 .table th.menuCol,
 .table td.menuCol {
-  width: 44px;
   padding-left: 0;
   padding-right: var(--space-2);
   text-align: right;
@@ -690,10 +715,6 @@
   line-height: 18px;
   color: var(--color-text-muted);
   white-space: nowrap;
-}
-
-.nextCell {
-  min-width: 176px;
 }
 
 .nextAction {
@@ -830,15 +851,6 @@
   overflow-wrap: anywhere;
 }
 
-.pagination {
-  display: flex;
-  align-items: center;
-  justify-content: flex-end;
-  gap: var(--space-2);
-  font-size: var(--text-xs);
-  color: var(--color-text-muted);
-}
-
 @keyframes rise {
   from {
     opacity: 0;
@@ -938,21 +950,17 @@
   .legend {
     display: none;
   }
-
-  .pagination {
-    justify-content: space-between;
-  }
-
-  .pagination > span {
-    margin-right: auto;
-  }
 }
 
 /* The board scrolls sideways when its columns need more room than there is (the customer stays
    pinned); below this it is cards: two across on a tablet, one on a phone. */
 @container customers (max-width: 940px) {
-  .tableWrap {
+  .grid {
     display: none;
+  }
+
+  .cardsView {
+    display: flex;
   }
 
   .cards {
@@ -1017,93 +1025,6 @@
   flex-wrap: wrap;
 }
 
-/* What a folded column said, inside the customer's own cell: hidden until its column gives up its room. */
-.whoText .foldedA,
-.whoText .foldedB {
-  display: none;
-}
-
-.table th.stageCol,
-.table td.stageCol {
-  width: 124px;
-  min-width: 124px;
-  max-width: 124px;
-  padding-left: 5px;
-  padding-right: 5px;
-}
-
-/* Owner and Type first. */
-@container customers (max-width: 1540px) {
-  .table th.foldA,
-  .table td.foldA {
-    display: none;
-  }
-
-  .whoText .foldedA {
-    display: block;
-  }
-
-  .whoText .whoName .foldedA {
-    display: inline-flex;
-  }
-
-  .table th.stageCol,
-  .table td.stageCol {
-    width: 112px;
-    min-width: 112px;
-    max-width: 112px;
-  }
-
-  .customerCell {
-    max-width: 280px;
-  }
-}
-
-/* Then the last activity — and the chips draw in a little: a small laptop shows the whole board. */
-@container customers (max-width: 1245px) {
-  .table {
-    --chip-pad: 6px;
-    min-width: 0;
-  }
-
-  .table th.foldB,
-  .table td.foldB {
-    display: none;
-  }
-
-  .whoText .foldedB {
-    display: block;
-  }
-
-  .table th,
-  .table td {
-    padding-left: 8px;
-    padding-right: 8px;
-  }
-
-  .table th.stageCol,
-  .table td.stageCol {
-    width: 106px;
-    min-width: 106px;
-    max-width: 106px;
-    padding-left: 4px;
-    padding-right: 4px;
-  }
-
-  .customerCell {
-    min-width: 190px;
-  }
-
-  .nextCell {
-    min-width: 144px;
-  }
-
-  .table th.menuCol,
-  .table td.menuCol {
-    width: 40px;
-    padding-right: 4px;
-  }
-}
 
 /* ---- the tiles: four across down to a small laptop, three across below that, a row to swipe on a phone ----
    (the 1040px step itself lives with its own rule above, under "narrower layouts" — this used to be a
@@ -1142,33 +1063,7 @@
 
 /* -- second round -- */
 
-/* A folded line keeps to one line: the whole of it is on hover. */
-.whoText > .foldedA,
-.whoText > .foldedB {
-  /* Takes the cell's width without asking for any: a long line is cut short, it never widens the column. */
-  width: 0;
-  min-width: 100%;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
 
-/* The smallest screens that still show the table: the row's menu steps aside (a click on the row opens
-   everything it offered), and the first and last columns draw in. */
-@container customers (max-width: 1010px) {
-  .table th.menuCol,
-  .table td.menuCol {
-    display: none;
-  }
-
-  .customerCell {
-    min-width: 170px;
-  }
-
-  .nextCell {
-    min-width: 130px;
-  }
-}
 
 /* A narrow card: two steps across, so each keeps room for its words. */
 @container customers (max-width: 350px) {
@@ -1237,12 +1132,10 @@
 }
 
 /* The list dims only when an answer is slow in coming: a quick one changes it without a blink. */
-.tableWrap,
 .cards {
   transition: opacity 180ms var(--ease-out);
 }
 
-.tableWrap[aria-busy='true'],
 .cards[aria-busy='true'] {
   opacity: 0.6;
   transition-delay: 220ms;
@@ -1251,5 +1144,270 @@
 @media (prefers-reduced-motion: reduce) {
   .switched > * {
     animation: none;
+  }
+}
+
+/* ==== Column widths, and folding to fit ==== */
+
+/* Every column has a set width (padding included), so what a tier needs is a known sum: with "Fit to
+   screen" on (.fit), each tier's columns add up to less than the room it is used in, and the board never
+   scrolls sideways. Off, nothing folds and the board scrolls instead. The sums are noted at each step. */
+
+.customerCell {
+  min-width: 232px;
+  max-width: 300px;
+}
+
+.table .ownerCell {
+  width: 140px;
+  min-width: 140px;
+  max-width: 140px;
+}
+
+.table .phoneCell {
+  width: 124px;
+  min-width: 124px;
+  white-space: nowrap;
+}
+
+.table .numCell {
+  width: 88px;
+  min-width: 88px;
+  font-variant-numeric: tabular-nums;
+}
+
+.table .typeCell {
+  width: 96px;
+  min-width: 96px;
+}
+
+.table .colActivity {
+  width: 150px;
+  min-width: 150px;
+}
+
+/* One step of the work: every chip column is the same width, so the board reads as a grid. */
+.table th.stageCol,
+.table td.stageCol {
+  width: 118px;
+  min-width: 118px;
+  max-width: 118px;
+  padding-left: 5px;
+  padding-right: 5px;
+}
+
+.table .gatewayCell {
+  width: 140px;
+  min-width: 140px;
+}
+
+/* The next step takes whatever room is left over. */
+.table .nextCell {
+  min-width: 190px;
+}
+
+.table th.menuCol,
+.table td.menuCol {
+  width: 40px;
+  min-width: 40px;
+}
+
+/* All of it: 232 + 140 + 124 + 88 + 96 + 150 + 6 × 118 + 140 + 190 + 40 = 1908px. */
+
+/* What a folded column said, in the customer's cell (or under the Payment chip): hidden until the column
+   gives up its room. One line each, cut short with the whole of it on hover — never wider than the cell. */
+.whoText .foldedA,
+.whoText .foldedB,
+.whoText .foldedC,
+.table .foldedD {
+  display: none;
+}
+
+.whoText > .foldedA,
+.whoText > .foldedB,
+.whoText > .foldedC,
+.stageCol > .foldedD {
+  width: 0;
+  min-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* The folded line runs on as text: the rep (shown once Rep has folded), then the phone and contacts. */
+.repPart {
+  display: none;
+}
+
+.repPart:not(:last-child)::after {
+  content: ' · ';
+}
+
+/* 1. Phone and Contacts: 1908 − 124 − 88 = 1696px. */
+@container customers (max-width: 1915px) {
+  .fit th.foldA,
+  .fit td.foldA {
+    display: none;
+  }
+
+  .fit .whoText .foldedA {
+    display: block;
+  }
+}
+
+/* 2. Rep and Type (the type goes beside the name): 1696 − 140 − 96 = 1460px. */
+@container customers (max-width: 1703px) {
+  .fit th.foldB,
+  .fit td.foldB {
+    display: none;
+  }
+
+  .fit .whoText .foldedB {
+    display: block;
+  }
+
+  .fit .whoText .whoName .foldedB {
+    display: inline-flex;
+  }
+
+  .fit .repPart {
+    display: inline;
+  }
+}
+
+/* 3. The last activity; the chips and the next step draw in: 1460 − 150 − 6 × 6 − 14 = 1260px. */
+@container customers (max-width: 1467px) {
+  .fit th.foldC,
+  .fit td.foldC {
+    display: none;
+  }
+
+  .fit .whoText .foldedC {
+    display: block;
+  }
+
+  .table th.stageCol,
+  .table td.stageCol {
+    width: 112px;
+    min-width: 112px;
+    max-width: 112px;
+  }
+
+  .table .nextCell {
+    min-width: 176px;
+  }
+}
+
+/* 4. The gateway payment goes under the Payment chip, and everything draws in a little — a 1440px screen
+   with the sidebar open: 1260 − 140 − 6 × 6 − 12 − 16 = 1056px. */
+@container customers (max-width: 1267px) {
+  .table {
+    --chip-pad: 6px;
+  }
+
+  .fit th.foldD,
+  .fit td.foldD {
+    display: none;
+  }
+
+  .fit td .foldedD {
+    display: block;
+  }
+
+  .table th,
+  .table td {
+    padding-left: 8px;
+    padding-right: 8px;
+  }
+
+  .table th.stageCol,
+  .table td.stageCol {
+    width: 106px;
+    min-width: 106px;
+    max-width: 106px;
+    padding-left: 4px;
+    padding-right: 4px;
+  }
+
+  .customerCell {
+    min-width: 220px;
+  }
+
+  .table .nextCell {
+    min-width: 160px;
+  }
+
+  /* The initials step aside, so the name, its type and the job tags keep to a line each. */
+  .table .whoAvatar {
+    display: none;
+  }
+}
+
+/* 5. The smallest screens that still show the table (below this, cards): the row's menu steps aside — a
+   click on the row opens everything it offered — and the rest draws in: 1056 − 40 − 6 × 8 − 16 − 14 = 938px. */
+@container customers (max-width: 1063px) {
+  .table th.menuCol,
+  .table td.menuCol {
+    display: none;
+  }
+
+  .table th.stageCol,
+  .table td.stageCol {
+    width: 98px;
+    min-width: 98px;
+    max-width: 98px;
+    padding-left: 3px;
+    padding-right: 3px;
+  }
+
+  .customerCell {
+    min-width: 204px;
+  }
+
+  .table .nextCell {
+    min-width: 146px;
+  }
+}
+
+/* ---- the "Fit to screen" switch, at the top of the Columns menu ---- */
+
+.pickerFit {
+  align-items: flex-start;
+  margin-bottom: var(--space-1);
+  padding-bottom: var(--space-2);
+  border-bottom: 1px solid var(--color-border);
+  border-radius: var(--radius-sm) var(--radius-sm) 0 0;
+}
+
+.pickerFit input {
+  margin-top: 3px;
+}
+
+.pickerFit span {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  font-weight: 600;
+}
+
+.pickerFit small {
+  max-width: 200px;
+  font-size: 11px;
+  font-weight: 400;
+  line-height: 1.35;
+  color: var(--color-text-muted);
+}
+
+/* ---- on a laptop the toolbar keeps to one row: the less-used tools show their icon, named on hover ---- */
+
+@container customers-page (min-width: 601px) and (max-width: 1380px) {
+  .toolbar .toolLabel {
+    display: none;
+  }
+
+  .toolbar .tool:has(.toolLabel) {
+    justify-content: center;
+    width: 40px;
+    padding: 0;
   }
 }

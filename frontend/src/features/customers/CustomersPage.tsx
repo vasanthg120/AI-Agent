@@ -16,8 +16,6 @@ import {
   FiCalendar,
   FiCheckCircle,
   FiCheckSquare,
-  FiChevronLeft,
-  FiChevronRight,
   FiClock,
   FiColumns,
   FiCpu,
@@ -63,6 +61,7 @@ import {
   Tabs,
 } from '@/components/ui';
 import type { DateRange, DropdownItem, MultiSelectOption } from '@/components/ui';
+import { BoardScroller, Pagination } from '@/components/board';
 import { getSocket } from '@/api/socketClient';
 import { ROUTES } from '@/constants/routes';
 import { useClickOutside } from '@/hooks/useClickOutside';
@@ -217,27 +216,40 @@ const VIEWS: { id: string; label: string }[] = [
 // customer is always the first column; any of the others can be hidden.
 type ColumnId = 'owner' | 'phone' | 'contacts' | 'type' | 'activity' | StageKey | 'next' | 'gatewayPayment';
 const STAGE_COLUMNS: StageKey[] = ['inquiry', 'quote', 'order', 'payment', 'email', 'followUp'];
-const COLUMNS: { id: ColumnId; label: string; hint: string; sort?: CustomerSort }[] = [
+// `fold`: where the board has less room (and "Fit to screen" is on), the column gives up its place and what it
+// says moves into the customer's own cell — Phone and Contacts first (A), then Rep and Type (B), then the last
+// activity (C), then the gateway payment, which moves under the Payment chip (D). customers.module.css sets
+// the widths each step needs. The heading and the cells both read it from here, so a column can never fold
+// in one and not the other.
+type Fold = 'A' | 'B' | 'C' | 'D';
+const COLUMNS: { id: ColumnId; label: string; hint: string; sort?: CustomerSort; fold?: Fold }[] = [
   {
     id: 'owner',
     label: 'Customer Rep',
     hint: 'Who looks after them — set by hand, or who looks after them in your CRM',
     sort: 'owner',
+    fold: 'B',
   },
-  { id: 'phone', label: 'Phone', hint: 'Their phone number' },
-  { id: 'contacts', label: 'Contacts', hint: 'Everyone on record for them — add more from their detail page' },
+  { id: 'phone', label: 'Phone', hint: 'Their phone number', fold: 'A' },
+  { id: 'contacts', label: 'Contacts', hint: 'Everyone on record for them — add more from their detail page', fold: 'A' },
   {
     id: 'type',
     label: 'Type',
     hint: 'New: no order yet · Existing: has ordered · Returning: ordered and came back',
     sort: 'type',
+    fold: 'B',
   },
-  { id: 'activity', label: 'Last activity', hint: 'The latest thing that happened with them', sort: 'activity' },
+  { id: 'activity', label: 'Last activity', hint: 'The latest thing that happened with them', sort: 'activity', fold: 'C' },
   { id: 'inquiry', label: 'Inquiry', hint: 'Their latest inquiry, and whether an order has come of it' },
   { id: 'quote', label: 'Quote', hint: 'Their latest quotation and where it stands', sort: 'quotes' },
   { id: 'order', label: 'Order', hint: 'Whether they have ordered, and how much', sort: 'orders' },
   { id: 'payment', label: 'Payment', hint: 'What is paid and what is still owed on their orders', sort: 'payment' },
-  { id: 'gatewayPayment', label: 'Gateway Payment', hint: 'Real payments received through a connected payment provider (e.g. Square) — separate from the Payment column above' },
+  {
+    id: 'gatewayPayment',
+    label: 'Gateway Payment',
+    hint: 'Real payments received through a connected payment provider (e.g. Square) — separate from the Payment column above',
+    fold: 'D',
+  },
   { id: 'email', label: 'Email', hint: 'Whether they answered you, or you owe them an answer' },
   {
     id: 'followUp',
@@ -310,14 +322,28 @@ const FILTERS: {
 const PAGE_SIZE = 25;
 const NONE = <span className={styles.none}>—</span>;
 
-// Where the board has less room, these columns give theirs up: what they say moves into the customer's own
-// cell (customers.module.css decides when). Owner and type go first, then the last activity.
-const FOLDS: Partial<Record<ColumnId, string>> = { owner: styles.foldA, type: styles.foldA, activity: styles.foldB };
+// A column's classes — its width, and whether it folds (see COLUMNS) — for its heading and its cells alike.
+const FOLD_CLASS: Record<Fold, string> = { A: styles.foldA, B: styles.foldB, C: styles.foldC, D: styles.foldD };
+const WIDTH_CLASS: Partial<Record<ColumnId, string>> = {
+  owner: styles.ownerCell,
+  phone: styles.phoneCell,
+  contacts: styles.numCell,
+  type: styles.typeCell,
+  activity: styles.colActivity,
+  gatewayPayment: styles.gatewayCell,
+  next: styles.nextCell,
+};
+const colClass = (id: ColumnId) => {
+  const fold = COLUMNS.find((c) => c.id === id)?.fold;
+  return clsx(STAGE_COLUMNS.includes(id as StageKey) ? styles.stageCol : WIDTH_CLASS[id], fold && FOLD_CLASS[fold]);
+};
 
-// How the viewer left the board: which columns they hid, and how tall the rows are.
+// How the viewer left the board: which columns they hid, how tall the rows are, and whether columns fold
+// into the customer's cell to fit the screen or all stay, with the board scrolling sideways.
 type RowHeight = 'comfortable' | 'compact';
 const HIDDEN_KEY = 'haive:customers:hidden-columns';
 const HEIGHT_KEY = 'haive:customers:row-height';
+const FIT_KEY = 'haive:customers:fit-columns';
 function remembered<T>(key: string, fallback: T): T {
   try {
     const raw = window.localStorage.getItem(key);
@@ -550,6 +576,7 @@ const CustomersBoard = memo(function CustomersBoard({
   const [rowHeight, setRowHeight] = useState<RowHeight>(() =>
     remembered<RowHeight>(HEIGHT_KEY, 'comfortable') === 'compact' ? 'compact' : 'comfortable',
   );
+  const [fit, setFit] = useState<boolean>(() => remembered<boolean>(FIT_KEY, true) !== false);
   const [page, setPage] = useState(1);
   const [exporting, setExporting] = useState(false);
   // Live: opening the page asks each connected CRM for what changed; the board reloads when it lands.
@@ -652,6 +679,11 @@ const CustomersBoard = memo(function CustomersBoard({
     setHidden([]);
     remember(HIDDEN_KEY, []);
   };
+  const toggleFit = () =>
+    setFit((current) => {
+      remember(FIT_KEY, !current);
+      return !current;
+    });
   const toggleRowHeight = () =>
     setRowHeight((current) => {
       const next = current === 'compact' ? 'comfortable' : 'compact';
@@ -796,7 +828,6 @@ const CustomersBoard = memo(function CustomersBoard({
   }
 
   const { stats, items, total } = data;
-  const pages = Math.max(1, Math.ceil(total / PAGE_SIZE));
   const periodSet = !!(period.dateFrom || period.dateTo);
   const filterCount = Object.values(filters).reduce((sum, values) => sum + (values?.length ?? 0), 0);
   const filtered = view !== 'all' || search !== '' || periodSet || filterCount > 0;
@@ -808,8 +839,40 @@ const CustomersBoard = memo(function CustomersBoard({
     pick(() => setView('all'));
   };
   const columns = COLUMNS.filter((c) => !hidden.includes(c.id));
+  const columnIds = columns.map((c) => c.id);
   const openCustomer = (who: Customer, tab?: PanelTab) =>
     onOpenCustomer(who.id, tab, { name: who.name, company: who.company, owner: who.owner, sources: who.sources });
+
+  // How many, and what the colours mean: the bar on top of the board (and above the cards).
+  const listHead = (
+    <div className={styles.listHead}>
+      <span>
+        <strong>{total.toLocaleString()}</strong> {total === 1 ? 'customer' : 'customers'}
+        {filtered ? ' in this view' : ''} · click one to see everything about them
+      </span>
+      <span className={styles.legend} aria-hidden>
+        <span>
+          <i className={styles.legendDone} /> Done
+        </span>
+        <span>
+          <i className={styles.legendProgress} /> In progress
+        </span>
+        <span>
+          <i className={styles.legendToday} /> Needs attention
+        </span>
+        <span>
+          <i className={styles.legendOverdue} /> Act now
+        </span>
+        <span>
+          <FiEdit3 /> Set by hand
+        </span>
+      </span>
+    </div>
+  );
+  const pager =
+    total > PAGE_SIZE ? (
+      <Pagination page={page} pageSize={PAGE_SIZE} total={total} itemLabel="customers" onPageChange={setPage} jump />
+    ) : null;
 
   const toggleArchive = async (who: Customer) => {
     try {
@@ -925,39 +988,48 @@ const CustomersBoard = memo(function CustomersBoard({
             <FiFilter aria-hidden /> Filters
             {filterCount > 0 && <span className={styles.toolCount}>{filterCount}</span>}
           </button>
-          <ColumnPicker hidden={hidden} onToggle={toggleColumn} onReset={showAllColumns} />
+          <ColumnPicker hidden={hidden} onToggle={toggleColumn} onReset={showAllColumns} fit={fit} onToggleFit={toggleFit} />
           <button
             type="button"
             className={clsx(styles.tool, includeArchived && styles.toolOn)}
             aria-pressed={includeArchived}
+            aria-label="Archived"
             title="Include customers that have been archived"
             onClick={() => pick(() => setIncludeArchived((v) => !v))}
           >
-            <FiArchive aria-hidden /> Archived
+            <FiArchive aria-hidden /> <span className={styles.toolLabel}>Archived</span>
           </button>
           <button
             type="button"
             className={clsx(styles.tool, styles.tableOnly, rowHeight === 'compact' && styles.toolOn)}
             aria-pressed={rowHeight === 'compact'}
+            aria-label="Compact rows"
             title="Switch between tall rows with details and short rows that fit more customers"
             onClick={toggleRowHeight}
           >
-            <FiAlignJustify aria-hidden /> Compact rows
+            <FiAlignJustify aria-hidden /> <span className={styles.toolLabel}>Compact rows</span>
           </button>
           {can(useAuthStore.getState().user, 'customers', 'export') && (
             <button
               type="button"
               className={styles.tool}
               disabled={exporting || total === 0}
+              aria-label="Export"
               title="Download these customers as a spreadsheet (CSV)"
               onClick={() => void exportBoard()}
             >
-              <FiDownload aria-hidden /> {exporting ? 'Exporting…' : 'Export'}
+              <FiDownload aria-hidden /> <span className={styles.toolLabel}>{exporting ? 'Exporting…' : 'Export'}</span>
             </button>
           )}
           {can(useAuthStore.getState().user, 'customers', 'create') && (
-            <button type="button" className={styles.tool} title="Add customers in bulk from a CSV file" onClick={() => setImporting(true)}>
-              <FiUpload aria-hidden /> Import
+            <button
+              type="button"
+              className={styles.tool}
+              aria-label="Import"
+              title="Add customers in bulk from a CSV file"
+              onClick={() => setImporting(true)}
+            >
+              <FiUpload aria-hidden /> <span className={styles.toolLabel}>Import</span>
             </button>
           )}
           {filtered && (
@@ -1014,32 +1086,15 @@ const CustomersBoard = memo(function CustomersBoard({
         />
       ) : (
         <div className={styles.wrap} ref={listRef}>
-          <div className={styles.listHead}>
-            <span>
-              <strong>{total.toLocaleString()}</strong> {total === 1 ? 'customer' : 'customers'}
-              {filtered ? ' in this view' : ''} · click one to see everything about them
-            </span>
-            <span className={styles.legend} aria-hidden>
-              <span>
-                <i className={styles.legendDone} /> Done
-              </span>
-              <span>
-                <i className={styles.legendProgress} /> In progress
-              </span>
-              <span>
-                <i className={styles.legendToday} /> Needs attention
-              </span>
-              <span>
-                <i className={styles.legendOverdue} /> Act now
-              </span>
-              <span>
-                <FiEdit3 /> Set by hand
-              </span>
-            </span>
-          </div>
-
-          <div className={styles.tableWrap} aria-busy={isFetching}>
-            <table className={clsx(styles.table, rowHeight === 'compact' && styles.compact)}>
+          <BoardScroller
+            className={styles.grid}
+            head={listHead}
+            foot={pager}
+            busy={isFetching}
+            resetKey={page}
+            label="Customers board"
+          >
+            <table className={clsx(styles.table, rowHeight === 'compact' && styles.compact, fit && styles.fit)}>
               <thead>
                 <tr>
                   <HeadCell
@@ -1059,7 +1114,7 @@ const CustomersBoard = memo(function CustomersBoard({
                       sort={sort}
                       direction={direction}
                       onSort={sortBy}
-                      className={STAGE_COLUMNS.includes(column.id as StageKey) ? styles.stageCol : FOLDS[column.id]}
+                      className={colClass(column.id)}
                     />
                   ))}
                   <th scope="col" className={styles.menuCol}>
@@ -1073,7 +1128,7 @@ const CustomersBoard = memo(function CustomersBoard({
                     key={customer.id}
                     customer={customer}
                     index={index}
-                    columns={columns.map((c) => c.id)}
+                    columns={columnIds}
                     detailed={rowHeight !== 'compact'}
                     onOpen={(tab) => openCustomer(customer, tab)}
                     onOpenJob={onOpenJob}
@@ -1082,48 +1137,24 @@ const CustomersBoard = memo(function CustomersBoard({
                 ))}
               </tbody>
             </table>
-          </div>
+          </BoardScroller>
 
           {/* The same customers as cards, where there is no room for the columns. */}
-          <div className={styles.cards} role="list" aria-busy={isFetching}>
-            {items.map((customer, index) => (
-              <CustomerCard
-                key={customer.id}
-                customer={customer}
-                index={index}
-                onOpen={() => openCustomer(customer)}
-                onOpenJob={onOpenJob}
-              />
-            ))}
+          <div className={styles.cardsView}>
+            {listHead}
+            <div className={styles.cards} role="list" aria-busy={isFetching}>
+              {items.map((customer, index) => (
+                <CustomerCard
+                  key={customer.id}
+                  customer={customer}
+                  index={index}
+                  onOpen={() => openCustomer(customer)}
+                  onOpenJob={onOpenJob}
+                />
+              ))}
+            </div>
+            {pager}
           </div>
-        </div>
-      )}
-
-      {total > PAGE_SIZE && (
-        <div className={styles.pagination}>
-          <span>
-            {(page - 1) * PAGE_SIZE + 1}–{Math.min(page * PAGE_SIZE, total)} of {total.toLocaleString()}
-          </span>
-          <Button
-            type="button"
-            variant="ghost"
-            size="sm"
-            leftIcon={<FiChevronLeft />}
-            disabled={page <= 1}
-            onClick={() => setPage((p) => p - 1)}
-          >
-            Previous
-          </Button>
-          <Button
-            type="button"
-            variant="ghost"
-            size="sm"
-            rightIcon={<FiChevronRight />}
-            disabled={page >= pages}
-            onClick={() => setPage((p) => p + 1)}
-          >
-            Next
-          </Button>
         </div>
       )}
 
@@ -1191,10 +1222,14 @@ function ColumnPicker({
   hidden,
   onToggle,
   onReset,
+  fit,
+  onToggleFit,
 }: {
   hidden: ColumnId[];
   onToggle: (id: ColumnId) => void;
   onReset: () => void;
+  fit: boolean;
+  onToggleFit: () => void;
 }) {
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
@@ -1216,6 +1251,13 @@ function ColumnPicker({
       </button>
       {open && (
         <div className={styles.pickerMenu} role="group" aria-label="Show or hide columns">
+          <label className={clsx(styles.pickerOption, styles.pickerFit)} title="On: where the screen is narrower, Rep, Phone, Contacts, Type and Last activity move into the customer's own cell so the whole board fits. Off: every column keeps its place and the board scrolls sideways.">
+            <input type="checkbox" checked={fit} onChange={onToggleFit} />
+            <span>
+              Fit to screen
+              <small>Fold columns into the customer cell when space is short</small>
+            </span>
+          </label>
           {COLUMNS.map((column) => (
             <label key={column.id} className={styles.pickerOption}>
               <input type="checkbox" checked={!hidden.includes(column.id)} onChange={() => onToggle(column.id)} />
@@ -1318,12 +1360,29 @@ function CustomerRow({
   onToggleArchive: (customer: Customer) => void;
 }) {
   const stage = (key: StageKey) => customer.stages.find((s) => s.key === key);
+  const rep = customer.repName ?? customer.owner;
+  // What the Phone and Contacts columns say, for the customer's own cell once those columns have folded.
+  const reach = [
+    columns.includes('phone') && customer.phone ? customer.phone : '',
+    columns.includes('contacts') && customer.contactsCount > 0
+      ? `${customer.contactsCount} contact${customer.contactsCount === 1 ? '' : 's'}`
+      : '',
+  ].filter(Boolean);
+  const showRep = columns.includes('owner') && !!rep;
+  const g = customer.gatewayPaymentSummary;
+  const paymentSources = customer.paymentSources ?? [];
+  // What the Gateway Payment column says, under the Payment chip once that column has folded.
+  const gatewayLine =
+    paymentSources.length > 0
+      ? paymentSources.map((source) => (source.verified ? source.name : `${source.name} (reported)`)).join(', ')
+      : g && g.transactionCount > 0
+        ? (g.providers?.length ? g.providers : [GATEWAY_PAYMENT_LABEL[g.status]]).join(', ')
+        : '';
   const cell = (id: ColumnId) => {
     switch (id) {
       case 'owner': {
-        const rep = customer.repName ?? customer.owner;
         return (
-          <td key={id} className={clsx(styles.ownerCell, styles.foldA)}>
+          <td key={id} className={colClass(id)}>
             {rep ? (
               <span className={styles.owner} title={customer.repName ? `${rep} (set by hand)` : rep}>
                 <Avatar name={rep} size="sm" />
@@ -1337,26 +1396,26 @@ function CustomerRow({
       }
       case 'phone':
         return (
-          <td key={id} className={styles.foldA}>
+          <td key={id} className={colClass(id)}>
             {customer.phone ?? NONE}
           </td>
         );
       case 'contacts':
         return (
-          <td key={id} className={styles.foldA}>
+          <td key={id} className={colClass(id)}>
             {customer.contactsCount > 0 ? customer.contactsCount : NONE}
           </td>
         );
       case 'type':
         return (
-          <td key={id} className={styles.foldA}>
+          <td key={id} className={colClass(id)}>
             <Badge variant={TYPE_VARIANT[customer.type]}>{customer.typeLabel}</Badge>
             {detailed && <div className={styles.cellSub}>{customer.active ? 'Active' : 'Inactive'}</div>}
           </td>
         );
       case 'activity':
         return (
-          <td key={id} className={clsx(styles.colActivity, styles.foldB)}>
+          <td key={id} className={colClass(id)}>
             {customer.lastActivity ? (
               <>
                 <div className={styles.cellMain}>{customer.lastActivity.label}</div>
@@ -1369,24 +1428,23 @@ function CustomerRow({
         );
       case 'next':
         return (
-          <td key={id} className={styles.nextCell}>
+          <td key={id} className={colClass(id)}>
             <NextStep customer={customer} detailed={detailed} />
           </td>
         );
       case 'gatewayPayment': {
-        const g = customer.gatewayPaymentSummary;
         // The reconciled sources behind this customer's payments: real providers (Square…), recorded remittances, and
         // — marked "reported" — a CRM that says it was paid with no transaction to back it.
-        const sources = customer.paymentSources ?? [];
+        const sources = paymentSources;
         if ((!g || g.transactionCount === 0) && sources.length === 0) {
           return (
-            <td key={id} className={styles.foldB}>
+            <td key={id} className={colClass(id)}>
               {NONE}
             </td>
           );
         }
         return (
-          <td key={id} className={styles.foldB}>
+          <td key={id} className={colClass(id)}>
             {/* Where the money was recorded: the real source name(s), never a generic "Paid". The status is the Payment column's job; it stays as the tooltip here. */}
             {sources.length > 0
               ? sources.map((source) => (
@@ -1416,6 +1474,11 @@ function CustomerRow({
         return (
           <td key={id} className={styles.stageCol}>
             {step ? <StageChip stage={step} showDetail={detailed} /> : NONE}
+            {id === 'payment' && detailed && columns.includes('gatewayPayment') && gatewayLine && (
+              <div className={clsx(styles.cellSub, styles.foldedD)} title={`Gateway payment: ${gatewayLine}`}>
+                Gateway: {gatewayLine}
+              </div>
+            )}
           </td>
         );
       }
@@ -1426,7 +1489,11 @@ function CustomerRow({
       tabIndex={0}
       className={clsx(styles.row, styles[`urgency_${customer.nextAction.urgency}`])}
       style={arrival(index)}
-      onClick={() => onOpen()}
+      onClick={() => {
+        // Selecting text in a row (to copy a phone number, say) is not a click on it.
+        if (window.getSelection()?.toString()) return;
+        onOpen();
+      }}
       onKeyDown={opensOnKey(() => onOpen())}
     >
       <td className={styles.customerCell}>
@@ -1436,21 +1503,26 @@ function CustomerRow({
             <div className={styles.whoName}>
               <strong>{customer.name}</strong>
               {columns.includes('type') && (
-                <Badge variant={TYPE_VARIANT[customer.type]} className={styles.foldedA}>
+                <Badge variant={TYPE_VARIANT[customer.type]} className={styles.foldedB}>
                   {customer.typeLabel}
                 </Badge>
               )}
             </div>
             {customer.company && <div className={styles.cellSub}>{customer.company}</div>}
-            {/* What the Owner and Last activity columns say, where those columns have given up their room. */}
-            {detailed && columns.includes('owner') && (customer.repName ?? customer.owner) && (
-              <div className={clsx(styles.cellSub, styles.foldedA)} title={`Customer Rep: ${customer.repName ?? customer.owner}`}>
-                Customer Rep: {customer.repName ?? customer.owner}
+            {/* What the Rep, Phone, Contacts and Last activity columns say, where they have given up their room. */}
+            {/* One line: the rep (once Rep has folded), then the phone and contacts (which fold first). */}
+            {detailed && (showRep || reach.length > 0) && (
+              <div
+                className={clsx(styles.cellSub, styles.foldLine, reach.length > 0 ? styles.foldedA : styles.foldedB)}
+                title={[showRep ? `Customer Rep: ${rep}` : '', ...reach].filter(Boolean).join(' · ')}
+              >
+                {showRep && <span className={styles.repPart}>Rep: {rep}</span>}
+                {reach.length > 0 && <span>{reach.join(' · ')}</span>}
               </div>
             )}
             {detailed && columns.includes('activity') && customer.lastActivity && (
               <div
-                className={clsx(styles.cellSub, styles.foldedB)}
+                className={clsx(styles.cellSub, styles.foldedC)}
                 title={`${customer.lastActivity.label} · ${formatRelativeTime(customer.lastActivity.at)}`}
               >
                 {customer.lastActivity.label} · {formatRelativeTime(customer.lastActivity.at)}
@@ -1463,13 +1535,16 @@ function CustomerRow({
                     {label}
                   </span>
                 ))}
-                {/* The quotations of theirs that are being produced. */}
-                {customer.jobs.slice(0, 2).map((job) => (
+                {/* The quotations of theirs that are being produced: the newest, and how many more (all on hover). */}
+                {customer.jobs.slice(0, 1).map((job) => (
                   <JobTag key={job.id} job={job} onOpen={onOpenJob} />
                 ))}
-                {customer.jobs.length > 2 && (
-                  <span className={styles.source} title={customer.jobs.map((job) => `Job ${job.number}`).join(', ')}>
-                    +{customer.jobs.length - 2} jobs
+                {customer.jobs.length > 1 && (
+                  <span
+                    className={styles.source}
+                    title={`${customer.jobs.length} jobs: ${customer.jobs.map((job) => `Job ${job.number}`).join(', ')}`}
+                  >
+                    +{customer.jobs.length - 1}
                   </span>
                 )}
               </div>
@@ -1503,7 +1578,7 @@ function CustomerCard({
   onOpenJob: (jobId: string, number?: string) => void;
 }) {
   const facts = [
-    customer.owner ? `Owner: ${customer.owner}` : '',
+    (customer.repName ?? customer.owner) ? `Rep: ${customer.repName ?? customer.owner}` : '',
     customer.lastActivity ? `${customer.lastActivity.label} · ${formatRelativeTime(customer.lastActivity.at)}` : '',
   ].filter(Boolean);
   return (

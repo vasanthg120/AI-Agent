@@ -6,8 +6,6 @@ import {
   FiAlertTriangle,
   FiArrowDown,
   FiCheckCircle,
-  FiChevronLeft,
-  FiChevronRight,
   FiCreditCard,
   FiFilter,
   FiImage,
@@ -20,6 +18,7 @@ import {
 import type { IconType } from 'react-icons';
 import clsx from 'clsx';
 import { AnimatedNumber, Avatar, Badge, Button, EmptyState, Input, PageHeader, Skeleton } from '@/components/ui';
+import { BoardScroller, Pagination } from '@/components/board';
 import { customerJobsService, type Job, type JobSort, type JobStatusKey } from '@/services/customerJobsService';
 import { decorationsService } from '@/services/decorationsService';
 import { vendorsService } from '@/services/vendorsService';
@@ -217,7 +216,6 @@ export const JobBoard = memo(function JobBoard({
     );
   }
 
-  const pages = Math.max(1, Math.ceil(total / PAGE_SIZE));
   const filterCount =
     Object.values(statuses).filter(Boolean).length +
     (owner ? 1 : 0) +
@@ -228,6 +226,33 @@ export const JobBoard = memo(function JobBoard({
     (xeroLinked ? 1 : 0) +
     (hasReference ? 1 : 0);
   const filtered = view !== 'all' || search !== '' || filterCount > 0;
+  // How many, and what the colours mean: the bar on top of the board (and above the cards).
+  const listHead = (
+    <div className={styles.listHead}>
+      <span>
+        <strong>{total.toLocaleString()}</strong> {total === 1 ? 'job' : 'jobs'}
+        {filtered ? ' in this view' : ''} · click one to open it and set its statuses
+      </span>
+      <span className={styles.legend} aria-hidden>
+        <span>
+          <i className={styles.legendDone} /> Done
+        </span>
+        <span>
+          <i className={styles.legendProgress} /> In progress
+        </span>
+        <span>
+          <i className={styles.legendToday} /> Waiting
+        </span>
+        <span>
+          <i className={styles.legendOverdue} /> Needs attention
+        </span>
+      </span>
+    </div>
+  );
+  const pager =
+    total > PAGE_SIZE ? (
+      <Pagination page={page} pageSize={PAGE_SIZE} total={total} itemLabel="jobs" onPageChange={setPage} jump />
+    ) : null;
   const clearFilters = () => {
     setProductionHouseVendorId('');
     setShowVoided(false);
@@ -453,36 +478,22 @@ export const JobBoard = memo(function JobBoard({
         />
       ) : (
         <div className={styles.wrap} ref={listRef}>
-          <div className={styles.listHead}>
-            <span>
-              <strong>{total.toLocaleString()}</strong> {total === 1 ? 'job' : 'jobs'}
-              {filtered ? ' in this view' : ''} · click one to open it and set its statuses
-            </span>
-            <span className={styles.legend} aria-hidden>
-              <span>
-                <i className={styles.legendDone} /> Done
-              </span>
-              <span>
-                <i className={styles.legendProgress} /> In progress
-              </span>
-              <span>
-                <i className={styles.legendToday} /> Waiting
-              </span>
-              <span>
-                <i className={styles.legendOverdue} /> Needs attention
-              </span>
-            </span>
-          </div>
-
-          <div className={styles.tableWrap} aria-busy={isFetching}>
+          <BoardScroller
+            className={styles.grid}
+            head={listHead}
+            foot={pager}
+            busy={isFetching}
+            resetKey={page}
+            label="Job board"
+          >
             <table className={clsx(styles.table, jobStyles.table)}>
               <thead>
                 <tr>
                   {head('Job', 'The job’s number and name', 'number')}
-                  {head('Quote', 'The quotation it was made from', undefined, jobStyles.foldA)}
-                  {head('Created', 'When the quotation became a job', 'created', jobStyles.foldA)}
+                  {head('Quote', 'The quotation it was made from', undefined, jobStyles.foldD)}
+                  {head('Created', 'When the quotation became a job', 'created', jobStyles.foldD)}
                   {head('Due date', 'When the job has to be finished', 'due', jobStyles.foldC)}
-                  {head('Owner', 'Who looks after the quotation in your CRM', 'owner', jobStyles.foldA)}
+                  {head('Owner', 'Who looks after the quotation in your CRM', 'owner', jobStyles.foldD)}
                   {head('Customer', 'Who the job is for', 'customer', jobStyles.foldB)}
                   {head('Created by', 'Who converted the quotation into this job', undefined, jobStyles.foldA)}
                   {head('In Hands', 'When the finished goods must be with the customer', undefined, jobStyles.foldA)}
@@ -528,28 +539,30 @@ export const JobBoard = memo(function JobBoard({
                           {job.overdue ? ' · overdue' : ''}
                         </div>
                       )}
-                      <div className={clsx(styles.cellSub, jobStyles.foldedA)}>
-                        {[
-                          job.quotationNumber ? `From ${job.quotationNumber}` : '',
-                          job.owner ? `Owner: ${job.owner}` : '',
-                          job.createdBy ? `Created by ${job.createdBy}` : '',
-                          job.productionHouseVendorName ? `Production: ${job.productionHouseVendorName}` : '',
-                          job.inHandsDate ? `In hands ${formatDate(job.inHandsDate)}` : '',
-                          job.decorationName ? `Decoration: ${job.decorationName}` : '',
-                          job.vendorNames.length > 0 ? `Vendors: ${job.vendorNames.join(', ')}` : '',
-                          job.referenceFileId ? 'Reference attached' : '',
-                          job.xeroInvoiceNumber ? `Xero invoice ${job.xeroInvoiceNumber}` : '',
-                        ]
-                          .filter(Boolean)
-                          .join(' · ')}
-                      </div>
+                      {/* Quote, Created and Owner fold last; the job's other details first. */}
+                      {(job.quotationNumber || job.owner) && (
+                        <div className={clsx(styles.cellSub, jobStyles.foldedD)}>
+                          {[
+                            job.quotationNumber ? `From ${job.quotationNumber}` : '',
+                            `created ${formatDate(job.createdAt)}`,
+                            job.owner ? `Owner: ${job.owner}` : '',
+                          ]
+                            .filter(Boolean)
+                            .join(' · ')}
+                        </div>
+                      )}
+                      {jobDetails(job) && (
+                        <div className={clsx(styles.cellSub, jobStyles.foldedA)} title={jobDetails(job)}>
+                          {jobDetails(job)}
+                        </div>
+                      )}
                     </td>
-                    <td className={clsx(jobStyles.dateCell, jobStyles.foldA)}>{job.quotationNumber ?? NONE}</td>
-                    <td className={clsx(jobStyles.dateCell, jobStyles.foldA)}>{formatDate(job.createdAt)}</td>
+                    <td className={clsx(jobStyles.dateCell, jobStyles.foldD)}>{job.quotationNumber ?? NONE}</td>
+                    <td className={clsx(jobStyles.dateCell, jobStyles.foldD)}>{formatDate(job.createdAt)}</td>
                     <td className={clsx(jobStyles.dateCell, jobStyles.foldC)}>
                       <DueDate job={job} />
                     </td>
-                    <td className={clsx(styles.ownerCell, jobStyles.foldA)}>
+                    <td className={clsx(styles.ownerCell, jobStyles.foldD)}>
                       {job.owner ? (
                         <span className={styles.owner} title={job.owner}>
                           <Avatar name={job.owner} size="sm" />
@@ -585,87 +598,79 @@ export const JobBoard = memo(function JobBoard({
                 ))}
               </tbody>
             </table>
-          </div>
+          </BoardScroller>
 
           {/* The same jobs as cards, where there is no room for the columns. */}
-          <div className={styles.cards} role="list" aria-busy={isFetching}>
-            {items.map((job, index) => (
-              <div
-                key={job.id}
-                role="listitem"
-                tabIndex={0}
-                className={clsx(styles.card, job.overdue && styles.urgency_overdue)}
-                style={arrival(index)}
-                onClick={() => onOpenJob(job.id, job.number, job)}
-                onKeyDown={opensOnKey(() => onOpenJob(job.id, job.number, job))}
-              >
-                <div className={styles.cardHead}>
-                  <div className={styles.cardName}>
-                    <strong>
-                      {job.number} · {job.title}
-                    </strong>
-                    <span>
-                      {[
-                        job.customer.name !== job.title ? job.customer.name : '',
-                        job.quotationNumber ? `from ${job.quotationNumber}` : '',
-                        job.owner ? `Owner: ${job.owner}` : '',
-                      ]
-                        .filter(Boolean)
-                        .join(' · ')}
-                    </span>
+          <div className={styles.cardsView}>
+            {listHead}
+            <div className={styles.cards} role="list" aria-busy={isFetching}>
+              {items.map((job, index) => (
+                <div
+                  key={job.id}
+                  role="listitem"
+                  tabIndex={0}
+                  className={clsx(styles.card, job.overdue && styles.urgency_overdue)}
+                  style={arrival(index)}
+                  onClick={() => onOpenJob(job.id, job.number, job)}
+                  onKeyDown={opensOnKey(() => onOpenJob(job.id, job.number, job))}
+                >
+                  <div className={styles.cardHead}>
+                    <div className={styles.cardName}>
+                      <strong>
+                        {job.number} · {job.title}
+                      </strong>
+                      <span>
+                        {[
+                          job.customer.name !== job.title ? job.customer.name : '',
+                          job.quotationNumber ? `from ${job.quotationNumber}` : '',
+                          job.owner ? `Owner: ${job.owner}` : '',
+                        ]
+                          .filter(Boolean)
+                          .join(' · ')}
+                      </span>
+                    </div>
+                    {job.voided ? (
+                      <Badge variant="danger">Voided</Badge>
+                    ) : job.done ? (
+                      <Badge variant="success">Done</Badge>
+                    ) : job.overdue ? (
+                      <Badge variant="danger">Overdue</Badge>
+                    ) : null}
                   </div>
-                  {job.voided ? (
-                    <Badge variant="danger">Voided</Badge>
-                  ) : job.done ? (
-                    <Badge variant="success">Done</Badge>
-                  ) : job.overdue ? (
-                    <Badge variant="danger">Overdue</Badge>
-                  ) : null}
+                  <div className={styles.cardStages}>
+                    {job.statuses.map((chip) => (
+                      <StageChip key={chip.key} stage={chip} showTitle showDetail={false} />
+                    ))}
+                  </div>
+                  <div className={styles.cardFoot}>
+                    {job.dueDate ? `Due ${formatDate(job.dueDate)}` : 'No due date'} · created {formatDate(job.createdAt)}
+                  </div>
                 </div>
-                <div className={styles.cardStages}>
-                  {job.statuses.map((chip) => (
-                    <StageChip key={chip.key} stage={chip} showTitle showDetail={false} />
-                  ))}
-                </div>
-                <div className={styles.cardFoot}>
-                  {job.dueDate ? `Due ${formatDate(job.dueDate)}` : 'No due date'} · created {formatDate(job.createdAt)}
-                </div>
-              </div>
-            ))}
+              ))}
+            </div>
+            {pager}
           </div>
         </div>
       )}
 
-      {total > PAGE_SIZE && (
-        <div className={styles.pagination}>
-          <span>
-            {(page - 1) * PAGE_SIZE + 1}–{Math.min(page * PAGE_SIZE, total)} of {total.toLocaleString()}
-          </span>
-          <Button
-            type="button"
-            variant="ghost"
-            size="sm"
-            leftIcon={<FiChevronLeft />}
-            disabled={page <= 1}
-            onClick={() => setPage((p) => p - 1)}
-          >
-            Previous
-          </Button>
-          <Button
-            type="button"
-            variant="ghost"
-            size="sm"
-            rightIcon={<FiChevronRight />}
-            disabled={page >= pages}
-            onClick={() => setPage((p) => p + 1)}
-          >
-            Next
-          </Button>
-        </div>
-      )}
     </div>
   );
 });
+
+// The job's lesser details in one line, for its own cell once their columns have folded.
+function jobDetails(job: Job) {
+  return [
+    job.createdBy ? `Created by ${job.createdBy}` : '',
+    job.productionHouseVendorName ? `Production: ${job.productionHouseVendorName}` : '',
+    job.inHandsDate ? `In hands ${formatDate(job.inHandsDate)}` : '',
+    job.decorationName ? `Decoration: ${job.decorationName}` : '',
+    job.vendorNames.length > 0 ? `Vendors: ${job.vendorNames.join(', ')}` : '',
+    job.referenceFileId ? 'Reference attached' : '',
+    job.xeroInvoiceNumber ? `Xero invoice ${job.xeroInvoiceNumber}` : '',
+  ]
+    .filter(Boolean)
+    .join(' · ');
+}
 
 // When the job is due: plain while there is time, red and marked once the day has passed.
 function DueDate({ job }: { job: Job }) {

@@ -79,6 +79,11 @@ button.jobTag:focus-visible {
   overflow: hidden;
 }
 
+/* A status name too long for its column is cut short (the whole of it is on hover), never run into the next. */
+.table th.chipCol {
+  text-overflow: ellipsis;
+}
+
 .dateCell {
   white-space: nowrap;
 }
@@ -322,22 +327,45 @@ button.jobTag:focus-visible {
 
 /* What a folded column said, inside the job's own cell: hidden until its column gives up its room. */
 .jobCell .foldedA,
-.jobCell .foldedB {
+.jobCell .foldedB,
+.jobCell .foldedD {
   display: none;
+}
+
+/* The lesser details keep to two lines; the whole of them is on hover. */
+.jobCell .foldedA {
+  display: none;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
 }
 
 .infoSpan2 {
   grid-column: span 2;
 }
 
-/* The board's columns give way in steps. Quote, Created and Owner first… */
-@container customers (max-width: 1560px) {
+/* The board's columns give way in steps, so the seven statuses always fit. First the lesser details —
+   Created by, In hands, Production house, Decoration, Vendors, Reference, Xero invoice: every column
+   together needs about 2,340px… */
+@container customers (max-width: 2360px) {
   .table th.foldA,
   .table td.foldA {
     display: none;
   }
 
   .jobCell .foldedA {
+    display: -webkit-box;
+  }
+}
+
+/* …then Quote, Created and Owner… */
+@container customers (max-width: 1560px) {
+  .table th.foldD,
+  .table td.foldD {
+    display: none;
+  }
+
+  .jobCell .foldedD {
     display: block;
   }
 

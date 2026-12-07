@@ -10,3 +10,4 @@ export * from './CommentSection';
 export * from './TaskList';
 export * from './FilePreview';
 export * from './FileUploader';
+export * from './BoardScroller';
