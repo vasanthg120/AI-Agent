@@ -10,7 +10,7 @@ import { EodSections } from './schemas/eod-report.schema';
 
 export interface MeetingsResult {
   connected: boolean;
-  meetings: { title: string; start: string; end: string; organizer?: string }[];
+  meetings: { id?: string; title: string; start: string; end: string; organizer?: string; response?: string; webLink?: string }[];
 }
 
 /** Calls to python-agent for the two AI-side pieces of the EOD. Business logic and persistence stay in NestJS. */

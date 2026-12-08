@@ -67,7 +67,6 @@ const ReportingPage = lazy(() =>
   import('@/features/reporting/ReportingPage').then((m) => ({ default: m.ReportingPage })),
 );
 const TodoEodPage = lazy(() => import('@/features/todo-eod/TodoEodPage').then((m) => ({ default: m.TodoEodPage })));
-const MyWorkPage = lazy(() => import('@/features/work/MyWorkPage').then((m) => ({ default: m.MyWorkPage })));
 const TeamWorkPage = lazy(() => import('@/features/work/TeamWorkPage').then((m) => ({ default: m.TeamWorkPage })));
 const WorkAutomationSettings = lazy(() =>
   import('@/features/settings/tabs/WorkAutomationSettings').then((m) => ({ default: m.WorkAutomationSettings })),
@@ -237,7 +236,8 @@ export function AppRoutes() {
             </Route>
             <Route path={ROUTES.todoEod} element={<TodoEodPage />} />
             <Route path={ROUTES.eod} element={<EodPage />} />
-            <Route path={ROUTES.myWork} element={<MyWorkPage />} />
+            {/* My Work is the automatic To-Do itself now: one page, no manual task actions. */}
+            <Route path={ROUTES.myWork} element={<Navigate to={ROUTES.todoEod} replace />} />
             <Route element={<RequireRole role={['owner', 'admin', 'manager']} />}>
               <Route path={ROUTES.teamWork} element={<TeamWorkPage />} />
             </Route>

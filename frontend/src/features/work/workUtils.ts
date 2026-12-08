@@ -1,5 +1,5 @@
 import type { BadgeVariant } from '@/components/ui';
-import type { EodAssessment, EodDeliveryRow, HierarchyPerson, ReportState, WorkAction, WorkEffectiveStatus, WorkPriority, WorkTask } from '@/services/workAutomationService';
+import type { EodAssessment, EodDeliveryRow, HierarchyPerson, ReportState, SourceConnection, WorkEffectiveStatus, WorkPriority, WorkTask } from '@/services/workAutomationService';
 
 export const STATUS_LABEL: Record<WorkEffectiveStatus, string> = {
   pending: 'Pending',
@@ -7,7 +7,8 @@ export const STATUS_LABEL: Record<WorkEffectiveStatus, string> = {
   completed: 'Completed',
   overdue: 'Overdue',
   blocked: 'Blocked',
-  awaiting_verification: 'Awaiting verification',
+  awaiting_verification: 'Pending',
+  unable_to_verify: 'Unable to verify',
 };
 
 export const STATUS_VARIANT: Record<WorkEffectiveStatus, BadgeVariant> = {
@@ -16,7 +17,8 @@ export const STATUS_VARIANT: Record<WorkEffectiveStatus, BadgeVariant> = {
   completed: 'success',
   overdue: 'danger',
   blocked: 'warning',
-  awaiting_verification: 'accent',
+  awaiting_verification: 'neutral',
+  unable_to_verify: 'accent',
 };
 
 export const PRIORITY_VARIANT: Record<WorkPriority, BadgeVariant> = { urgent: 'danger', high: 'warning', medium: 'info', low: 'neutral' };
@@ -57,29 +59,60 @@ const SKIP_REASON: Record<string, string> = {
 
 export const skipReasonLabel = (reason?: string): string => (reason ? (SKIP_REASON[reason] ?? reason.replace(/_/g, ' ')) : '');
 
-const PLATFORM_LABEL: Record<string, string> = { pantheras: 'Pantheras', hoops: 'Hoops', outlook: 'Outlook', gmail: 'Gmail', haive: 'Haive' };
+const PLATFORM_LABEL: Record<string, string> = {
+  pantheras: 'Pantheras',
+  hoops: 'Hoops',
+  outlook: 'Outlook',
+  outlook_calendar: 'Microsoft calendar',
+  gmail: 'Gmail',
+  haive: 'Haive CRM',
+  hubspot: 'HubSpot',
+  zoho: 'Zoho',
+  salesforce: 'Salesforce',
+};
 export const platformLabel = (p: string): string => PLATFORM_LABEL[p] ?? p.charAt(0).toUpperCase() + p.slice(1);
 
 const EVIDENCE_LABEL: Record<string, string> = { source_status: 'Confirmed by the source', source_event: 'Recorded in the source', manual_verified: 'Verified by a person' };
 export const evidenceLabel = (type: string): string => EVIDENCE_LABEL[type] ?? type;
 
-/** What a person (or a manager) may do next with a task, from its status and who is looking. Mirrors the server rules; the server still enforces them. */
-export function availableActions(task: Pick<WorkTask, 'status'>, who: { isAssignee: boolean; canVerify: boolean }): { action: WorkAction; label: string; needsNote: boolean }[] {
-  const out: { action: WorkAction; label: string; needsNote: boolean }[] = [];
-  if (who.isAssignee) {
-    if (task.status === 'pending' || task.status === 'blocked') out.push({ action: 'start', label: 'Start', needsNote: false });
-    if (task.status === 'pending' || task.status === 'in_progress') out.push({ action: 'block', label: 'Mark blocked', needsNote: true });
-    if (task.status === 'blocked') out.push({ action: 'unblock', label: 'Unblock', needsNote: false });
-    if (task.status === 'pending' || task.status === 'in_progress' || task.status === 'blocked') out.push({ action: 'request_verification', label: 'Request verification', needsNote: true });
-  }
-  if (who.canVerify) {
-    if (task.status === 'awaiting_verification') {
-      out.push({ action: 'verify', label: 'Verify done', needsNote: true });
-      out.push({ action: 'reject_verification', label: 'Send back', needsNote: true });
-    }
-    if (task.status === 'completed') out.push({ action: 'reopen', label: 'Reopen', needsNote: true });
-  }
-  return out;
+export const CONNECTION_LABEL: Record<SourceConnection['state'], string> = {
+  connected: 'Connected',
+  not_connected: 'Not connected',
+  needs_reauth: 'Reconnect needed',
+  error: 'Failing',
+};
+
+export const CONNECTION_VARIANT: Record<SourceConnection['state'], BadgeVariant> = {
+  connected: 'success',
+  not_connected: 'neutral',
+  needs_reauth: 'warning',
+  error: 'danger',
+};
+
+/** Whether the person may explain this task: only their own, and only while it is unfinished. Mirrors the server; the server still enforces it. */
+export function canGiveReason(task: Pick<WorkTask, 'assignedTo' | 'effectiveStatus'>, userId: string): boolean {
+  return task.assignedTo === userId && task.effectiveStatus !== 'completed';
+}
+
+/** A CSV of tasks for download (what the page shows; nothing is edited). */
+export function tasksToCsv(tasks: WorkTask[]): string {
+  const cell = (v: unknown) => {
+    const s = v == null ? '' : String(v);
+    return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+  };
+  const head = ['Title', 'Status', 'Priority', 'Platform', 'Assigned', 'Due', 'Last verified', 'Evidence', 'Reason'];
+  const rows = tasks.map((t) => [
+    t.title,
+    STATUS_LABEL[t.effectiveStatus],
+    t.priority,
+    platformLabel(t.sourcePlatform),
+    t.assignedDate ?? '',
+    t.dueDate ?? '',
+    t.lastVerifiedAt ?? '',
+    t.completionEvidence?.detail ?? t.verificationNote ?? '',
+    t.reason?.reason ?? '',
+  ]);
+  return [head, ...rows].map((r) => r.map(cell).join(',')).join('\n');
 }
 
 /** People who could become `userId`'s manager: active, not themself, and not anyone who already reports (directly or not) to them. */

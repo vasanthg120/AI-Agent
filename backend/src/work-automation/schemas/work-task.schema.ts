@@ -1,7 +1,7 @@
 import { Prop, Schema, SchemaFactory } from '@nestjs/mongoose';
 import { Document, SchemaTypes, Types } from 'mongoose';
-import { EVIDENCE_TYPES, TASK_PRIORITIES, TASK_STATUSES } from '../task-types';
-import type { CompletionEvidence, TaskPriority, TaskStatus } from '../task-types';
+import { EVIDENCE_TYPES, TASK_PRIORITIES, TASK_STATUSES, VERIFICATION_STATES } from '../task-types';
+import type { CompletionEvidence, TaskPriority, TaskStatus, VerificationState } from '../task-types';
 
 export type WorkTaskDocument = WorkTask & Document<Types.ObjectId>;
 
@@ -50,9 +50,21 @@ export class WorkTask {
   @Prop({ type: CompletionEvidenceSchema, _id: false })
   completionEvidence?: CompletionEvidence;
   @Prop() completedAt?: Date;
+  /** When this task's verified completion earned its assignee gamification points (set once; see VerifiedRewardsService). */
+  @Prop() pointsAwardedAt?: Date;
 
   // Free-form context for the EOD (e.g. customer name, amounts). Display only.
   @Prop({ type: SchemaTypes.Mixed, default: {} }) meta: Record<string, unknown>;
+
+  // The business day ("YYYY-MM-DD", organization timezone) the work first appeared on this person's To-Do.
+  @Prop({ index: true }) assignedDate?: string;
+
+  // Source verification: whether the last synchronization could check this task
+  // against its source, when it last did, and why it could not. 'unavailable'
+  // reads as "Unable to verify" — never as done or not done.
+  @Prop({ enum: VERIFICATION_STATES }) verification?: VerificationState;
+  @Prop() lastVerifiedAt?: Date;
+  @Prop() verificationNote?: string;
 
   @Prop() firstSyncedAt?: Date;
   @Prop() lastSyncedAt?: Date;

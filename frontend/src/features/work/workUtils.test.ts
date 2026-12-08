@@ -1,37 +1,51 @@
 import { describe, expect, it } from 'vitest';
 import type { HierarchyPerson } from '@/services/workAutomationService';
-import { availableActions, dueLabel, evidenceLabel, managerCandidates, platformLabel, skipReasonLabel } from './workUtils';
+import type { WorkTask } from '@/services/workAutomationService';
+import { canGiveReason, dueLabel, evidenceLabel, managerCandidates, platformLabel, skipReasonLabel, STATUS_LABEL, tasksToCsv } from './workUtils';
 import { shouldSyncFor } from './useWorkSyncOnOpen';
 
-const names = (a: { action: string }[]) => a.map((x) => x.action);
+const t = (over: Partial<WorkTask> = {}): WorkTask => ({
+  id: 't1',
+  assignedTo: 'u1',
+  title: 'Call Asha',
+  priority: 'high',
+  status: 'pending',
+  effectiveStatus: 'pending',
+  sourcePlatform: 'hoops',
+  sourceType: 'deal',
+  sourceRecordId: 'd1',
+  ...over,
+});
 
-describe('availableActions', () => {
-  it('lets the assignee start, block and request verification — never complete', () => {
-    expect(names(availableActions({ status: 'pending' }, { isAssignee: true, canVerify: false }))).toEqual(['start', 'block', 'request_verification']);
-    expect(names(availableActions({ status: 'in_progress' }, { isAssignee: true, canVerify: false }))).toEqual(['block', 'request_verification']);
-    expect(names(availableActions({ status: 'blocked' }, { isAssignee: true, canVerify: false }))).toEqual(['start', 'unblock', 'request_verification']);
-    for (const status of ['pending', 'in_progress', 'blocked', 'awaiting_verification', 'completed'] as const) {
-      expect(names(availableActions({ status }, { isAssignee: true, canVerify: false }))).not.toContain('verify');
-    }
+describe('canGiveReason (the only employee input)', () => {
+  it('lets the assignee explain unfinished, blocked, overdue or unverifiable work', () => {
+    for (const s of ['pending', 'in_progress', 'blocked', 'overdue', 'unable_to_verify'] as const) expect(canGiveReason(t({ effectiveStatus: s }), 'u1')).toBe(true);
   });
-
-  it('gives a verifier verify / send back only for work awaiting verification, and reopen for completed work', () => {
-    expect(names(availableActions({ status: 'awaiting_verification' }, { isAssignee: false, canVerify: true }))).toEqual(['verify', 'reject_verification']);
-    expect(names(availableActions({ status: 'completed' }, { isAssignee: false, canVerify: true }))).toEqual(['reopen']);
-    expect(availableActions({ status: 'pending' }, { isAssignee: false, canVerify: true })).toEqual([]);
+  it('never for completed work, and never for someone else’s task (managers included)', () => {
+    expect(canGiveReason(t({ status: 'completed', effectiveStatus: 'completed' }), 'u1')).toBe(false);
+    expect(canGiveReason(t(), 'boss')).toBe(false);
   });
+});
 
-  it('shows nothing to someone with no relationship to the task', () => {
-    expect(availableActions({ status: 'awaiting_verification' }, { isAssignee: false, canVerify: false })).toEqual([]);
+describe('statuses', () => {
+  it('names every system status, including unable to verify', () => {
+    expect(STATUS_LABEL.unable_to_verify).toBe('Unable to verify');
+    expect(STATUS_LABEL.overdue).toBe('Overdue');
+    expect(STATUS_LABEL.blocked).toBe('Blocked');
   });
+});
 
-  it('requires a note for every action that changes meaning (block, verify, send back, reopen, request verification)', () => {
-    const all = [
-      ...availableActions({ status: 'pending' }, { isAssignee: true, canVerify: false }),
-      ...availableActions({ status: 'awaiting_verification' }, { isAssignee: false, canVerify: true }),
-    ];
-    expect(all.filter((a) => a.action !== 'start').every((a) => a.needsNote)).toBe(true);
-    expect(all.find((a) => a.action === 'start')?.needsNote).toBe(false);
+describe('tasksToCsv', () => {
+  it('exports what is shown, quoting commas, and includes evidence and the reason', () => {
+    const csv = tasksToCsv([
+      t({ title: 'Close deal, Caps', reason: { reason: 'Customer did not answer the call.', date: '2026-11-24', at: '2026-11-24T10:00:00Z' } }),
+      t({ id: 't2', title: 'Won', status: 'completed', effectiveStatus: 'completed', completionEvidence: { type: 'source_status', detail: 'Deal marked won in hoops.', at: '2026-11-24T09:00:00Z' } }),
+    ]);
+    const lines = csv.split('\n');
+    expect(lines[0]).toBe('Title,Status,Priority,Platform,Assigned,Due,Last verified,Evidence,Reason');
+    expect(lines[1]).toContain('"Close deal, Caps"');
+    expect(lines[1]).toContain('Customer did not answer the call.');
+    expect(lines[2]).toContain('Deal marked won in hoops.');
   });
 });
 

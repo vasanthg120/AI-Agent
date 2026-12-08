@@ -19,6 +19,7 @@ import { IdentityService } from './identity.service';
 import { WorkSyncRun, WorkSyncRunDocument } from './schemas/work-sync.schema';
 import { TaskSyncService } from './task-sync.service';
 import { WorkSchedulerService } from './work-scheduler.service';
+import { ALL, sourceEnabled } from './task-types';
 
 // Admin-only configuration and monitoring for the automatic To-Do / EOD
 // system. Decided by role (owner/admin), never delegated by a permission list.
@@ -47,7 +48,7 @@ export class WorkAutomationController {
       config,
       effectiveTimezone: await this.config.effectiveTimezone(user.organizationId, config),
       // Every source that exists, whether or not it is enabled — so an admin can see what can be switched on.
-      sources: this.adapters.map((a) => ({ id: a.id, label: a.label, description: a.description, enabled: config.enabledSources.includes(a.id) })),
+      sources: this.adapters.map((a) => ({ id: a.id, label: a.label, description: a.description, enabled: sourceEnabled(config, a.id) })),
       // Requested sources that cannot be collected from, with the exact reason.
       unsupported: UNSUPPORTED_SOURCES,
     };
@@ -56,7 +57,8 @@ export class WorkAutomationController {
   @Put('config')
   async updateConfig(@CurrentUser() user: JwtPayload, @Body() dto: UpdateAutomationConfigDto) {
     const known = new Set(this.adapters.map((a) => a.id));
-    const config = await this.config.update(user.organizationId, { ...dto, ...(dto.enabledSources ? { enabledSources: dto.enabledSources.filter((s) => known.has(s)) } : {}) }, user.sub);
+    // '*' keeps every registered source on, including ones added later (dynamic discovery).
+    const config = await this.config.update(user.organizationId, { ...dto, ...(dto.enabledSources ? { enabledSources: dto.enabledSources.filter((s) => s === ALL || known.has(s)) } : {}) }, user.sub);
     return { config, effectiveTimezone: await this.config.effectiveTimezone(user.organizationId, config) };
   }
 
@@ -71,7 +73,7 @@ export class WorkAutomationController {
     return {
       adapters: this.adapters.map((a) => {
         const last = lastByAdapter.get(a.id);
-        return { id: a.id, label: a.label, enabled: cfg.enabledSources.includes(a.id), last: last ? runView(last) : null };
+        return { id: a.id, label: a.label, enabled: sourceEnabled(cfg, a.id), last: last ? runView(last) : null };
       }),
       unresolvedIdentities: await this.identities.unresolvedCount(user.organizationId),
       recent: recent.map(runView),
@@ -86,10 +88,21 @@ export class WorkAutomationController {
 
   // ---- EOD ----
 
-  /** Generates and delivers today's reports now, e.g. after a long outage (only today's business day is covered). Safe to repeat: nothing is generated or sent twice. */
+  /**
+   * Catches up today's scheduled EOD run after an outage. It does exactly what the
+   * scheduler does and nothing more: before the configured EOD time it generates
+   * nothing (no early or hand-made reports), and it never regenerates or rewrites
+   * a report that exists. Safe to repeat.
+   */
   @Post('eod/run')
   runEod(@CurrentUser() user: JwtPayload) {
-    return this.scheduler.runEodForOrganization(user.organizationId, { force: true });
+    return this.scheduler.runEodForOrganization(user.organizationId);
+  }
+
+  /** Catches up today's start-of-day To-Do generation if it has not run (no-op once done). */
+  @Post('todo/run')
+  runDailyTodo(@CurrentUser() user: JwtPayload) {
+    return this.scheduler.ensureDailyGeneration(user.organizationId);
   }
 
   /** Gives failed deliveries of a report a fresh set of attempts and sends them. */

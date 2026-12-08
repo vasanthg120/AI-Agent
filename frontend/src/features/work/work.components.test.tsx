@@ -10,12 +10,13 @@ vi.mock('@/services/workAutomationService', async (orig) => {
     ...actual,
     workAutomationService: {
       syncMe: vi.fn(async () => ({})),
-      syncMeNow: vi.fn(async () => ({})),
       myDay: vi.fn(),
+      myIntegrations: vi.fn(async () => ({ sources: [], unsupported: [] })),
+      userIntegrations: vi.fn(async () => ({ sources: [], unsupported: [] })),
+      submitReason: vi.fn(),
       myActivity: vi.fn(async () => []),
       myReports: vi.fn(async () => []),
       userDay: vi.fn(),
-      act: vi.fn(),
       team: vi.fn(),
       report: vi.fn(),
       deliveries: vi.fn(async () => []),
@@ -26,7 +27,6 @@ vi.mock('@/stores/authStore', () => ({ useAuthStore: (sel: (s: unknown) => unkno
 vi.mock('react-hot-toast', () => ({ default: { error: vi.fn(), success: vi.fn() } }));
 
 import { workAutomationService as api } from '@/services/workAutomationService';
-import { MyWorkPage } from './MyWorkPage';
 import { TeamWorkPage } from './TeamWorkPage';
 import { WorkTaskRow } from './WorkTaskRow';
 import { EodReportView } from './EodReportView';
@@ -51,8 +51,9 @@ const day = (over: Partial<WorkDay> = {}): WorkDay => ({
   timezone: 'Asia/Kolkata',
   open: [],
   overdue: [],
+  unableToVerify: [],
   completed: [],
-  counts: { open: 0, overdue: 0, completed: 0, blocked: 0, awaitingVerification: 0 },
+  counts: { open: 0, pending: 0, inProgress: 0, overdue: 0, completed: 0, blocked: 0, unableToVerify: 0, awaitingVerification: 0 },
   ...over,
 });
 
@@ -61,13 +62,11 @@ beforeEach(() => {
 });
 
 describe('WorkTaskRow', () => {
-  it('shows source, status and the evidence that proves completed work', () => {
+  it('shows source, status and the evidence that proves completed work, with no buttons', () => {
     renderWithProviders(
       <WorkTaskRow
         task={task({ status: 'completed', effectiveStatus: 'completed', completionEvidence: { type: 'source_event', detail: 'Reply recorded (outlook).', at: '2026-11-24T10:00:00Z' } })}
-        isAssignee
-        canVerify={false}
-        onChanged={() => undefined}
+        viewerId="u1"
       />,
     );
     expect(screen.getByText('Reply to Asha: Quote please')).toBeInTheDocument();
@@ -75,61 +74,39 @@ describe('WorkTaskRow', () => {
     expect(screen.getByText('Completed')).toBeInTheDocument();
     expect(screen.getByText(/Recorded in the source: Reply recorded/)).toBeInTheDocument();
     expect(screen.getByRole('link', { name: /open source/i })).toHaveAttribute('href', '/ai-email-inbox');
-  });
-
-  it('starts a task with one click, but asks for a note before requesting verification', async () => {
-    vi.mocked(api.act).mockResolvedValue(task({ status: 'in_progress' }));
-    const onChanged = vi.fn();
-    const user = userEvent.setup();
-    renderWithProviders(<WorkTaskRow task={task()} isAssignee canVerify={false} onChanged={onChanged} />);
-
-    await user.click(screen.getByRole('button', { name: 'Start' }));
-    await waitFor(() => expect(api.act).toHaveBeenCalledWith('t1', 'start', undefined));
-    await waitFor(() => expect(onChanged).toHaveBeenCalled());
-
-    await user.click(screen.getByRole('button', { name: 'Request verification' }));
-    const confirm = await screen.findAllByRole('button', { name: 'Request verification' });
-    const submit = confirm[confirm.length - 1];
-    expect(submit).toBeDisabled(); // no note yet
-    await user.type(screen.getByLabelText('Note'), 'Sent the quote by email');
-    expect(submit).toBeEnabled();
-    await user.click(submit);
-    await waitFor(() => expect(api.act).toHaveBeenCalledWith('t1', 'request_verification', 'Sent the quote by email'));
-  });
-
-  it('never offers a way to complete work to its own assignee', () => {
-    renderWithProviders(<WorkTaskRow task={task({ status: 'awaiting_verification', effectiveStatus: 'awaiting_verification' })} isAssignee canVerify={false} onChanged={() => undefined} />);
-    expect(screen.queryByRole('button', { name: /verify done/i })).not.toBeInTheDocument();
     expect(screen.queryByRole('button')).not.toBeInTheDocument();
   });
 
-  it('offers a manager verify / send back for work awaiting verification', () => {
-    renderWithProviders(<WorkTaskRow task={task({ assignedTo: 'u9', status: 'awaiting_verification', effectiveStatus: 'awaiting_verification' })} isAssignee={false} canVerify onChanged={() => undefined} />);
-    expect(screen.getByRole('button', { name: 'Verify done' })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Send back' })).toBeInTheDocument();
-  });
-});
-
-describe('MyWorkPage', () => {
-  it('collects on open and lists overdue work before the rest, with counts', async () => {
-    vi.mocked(api.myDay).mockResolvedValue(
-      day({
-        overdue: [task({ id: 'o1', title: 'Collect payment: quote #88', effectiveStatus: 'overdue', priority: 'high', dueDate: '2026-11-20T00:00:00Z' })],
-        open: [task({ id: 'p1', title: 'Reply to Asha: Quote please' })],
-        counts: { open: 2, overdue: 1, completed: 0, blocked: 0, awaitingVerification: 0 },
-      }),
-    );
-    renderWithProviders(<MyWorkPage />);
-    await waitFor(() => expect(api.syncMe).toHaveBeenCalledTimes(1));
-    const overdue = await screen.findByRole('region', { name: 'Overdue' });
-    expect(within(overdue).getByText('Collect payment: quote #88')).toBeInTheDocument();
-    expect(within(screen.getByRole('region', { name: 'To do' })).getByText('Reply to Asha: Quote please')).toBeInTheDocument();
+  it('offers the assignee only a reason — never start, complete, edit or delete', () => {
+    renderWithProviders(<WorkTaskRow task={task()} viewerId="u1" />);
+    const buttons = screen.getAllByRole('button');
+    expect(buttons.map((b) => b.textContent)).toEqual(['Add reason']);
+    for (const name of [/start/i, /complete/i, /done/i, /edit/i, /delete/i, /sync/i, /verif/i]) expect(screen.queryByRole('button', { name })).not.toBeInTheDocument();
   });
 
-  it('says plainly when nothing is assigned', async () => {
-    vi.mocked(api.myDay).mockResolvedValue(day());
-    renderWithProviders(<MyWorkPage />);
-    expect(await screen.findByText('Nothing assigned to you right now')).toBeInTheDocument();
+  it('saves a reason without changing anything else', async () => {
+    vi.mocked(api.submitReason).mockResolvedValue({ id: 'x', taskId: 't1', userId: 'u1', date: '2026-11-24', reason: 'Customer did not answer.', at: '2026-11-24T10:00:00Z' });
+    const onSaved = vi.fn();
+    const user = userEvent.setup();
+    renderWithProviders(<WorkTaskRow task={task({ effectiveStatus: 'overdue' })} viewerId="u1" onReasonSaved={onSaved} />);
+    await user.click(screen.getByRole('button', { name: 'Add reason' }));
+    const save = await screen.findByRole('button', { name: 'Save reason' });
+    expect(save).toBeDisabled();
+    await user.type(screen.getByLabelText('Reason'), 'Customer did not answer.');
+    await user.click(save);
+    await waitFor(() => expect(api.submitReason).toHaveBeenCalledWith('t1', 'Customer did not answer.'));
+    await waitFor(() => expect(onSaved).toHaveBeenCalled());
+  });
+
+  it('explains why a task cannot be verified', () => {
+    renderWithProviders(<WorkTaskRow task={task({ effectiveStatus: 'unable_to_verify', verificationNote: 'Gmail needs to be reconnected.' })} viewerId="u1" />);
+    expect(screen.getByText('Unable to verify')).toBeInTheDocument();
+    expect(screen.getByTestId('task-unverifiable')).toHaveTextContent('Gmail needs to be reconnected.');
+  });
+
+  it('gives a manager looking at someone else’s task no controls at all', () => {
+    renderWithProviders(<WorkTaskRow task={task({ assignedTo: 'u9', effectiveStatus: 'blocked' })} viewerId="u1" />);
+    expect(screen.queryByRole('button')).not.toBeInTheDocument();
   });
 });
 
@@ -139,10 +116,10 @@ describe('TeamWorkPage', () => {
     timezone: 'Asia/Kolkata',
     eodTime: '18:00',
     admin: false,
-    totals: { people: 2, open: 5, overdue: 1, completedToday: 3, reportsGenerated: 1, reportsMissing: 1 },
+    totals: { people: 2, open: 5, overdue: 1, completedToday: 3, blocked: 0, unableToVerify: 1, reasons: 1, integrationIssues: 1, reportsGenerated: 1, reportsMissing: 1 },
     rows: [
-      { userId: 'a', name: 'Asha', email: 'asha@x.io', counts: { open: 3, overdue: 1, completedToday: 2, blocked: 0, awaitingVerification: 1 }, report: { state: 'generated', reportId: 'r1', deliveries: { employee: 'sent', manager: 'sent' } } },
-      { userId: 'b', name: 'Ravi', email: 'ravi@x.io', counts: { open: 2, overdue: 0, completedToday: 1, blocked: 0, awaitingVerification: 0 }, report: { state: 'missing', deliveries: {} } },
+      { userId: 'a', name: 'Asha', email: 'asha@x.io', counts: { open: 3, overdue: 1, completedToday: 2, blocked: 0, unableToVerify: 1, reasons: 1, completionPct: 40, awaitingVerification: 0 }, integrationIssues: [], report: { state: 'generated', reportId: 'r1', deliveries: { employee: 'sent', manager: 'sent' } } },
+      { userId: 'b', name: 'Ravi', email: 'ravi@x.io', counts: { open: 2, overdue: 0, completedToday: 1, blocked: 0, unableToVerify: 0, reasons: 0, completionPct: 33, awaitingVerification: 0 }, integrationIssues: ['Gmail needs to be reconnected.'], report: { state: 'missing', deliveries: {} } },
     ],
   };
 
@@ -157,15 +134,26 @@ describe('TeamWorkPage', () => {
     expect(within(rows[1]).queryByText('View')).not.toBeInTheDocument();
   });
 
-  it('opens a person to review and verify their tasks', async () => {
+  it('flags integration problems per person', async () => {
     vi.mocked(api.team).mockResolvedValue(team);
-    vi.mocked(api.userDay).mockResolvedValue(day({ userId: 'a', open: [task({ id: 'v1', assignedTo: 'a', status: 'awaiting_verification', effectiveStatus: 'awaiting_verification', title: 'Send revised quote' })] }));
+    renderWithProviders(<TeamWorkPage />);
+    const rows = await screen.findAllByTestId('team-row');
+    expect(within(rows[0]).getByText('OK')).toBeInTheDocument();
+    expect(within(rows[1]).getByText('1 problem(s)')).toBeInTheDocument();
+  });
+
+  it('opens a person read-only: their tasks and reasons, with no way to change or complete them', async () => {
+    vi.mocked(api.team).mockResolvedValue(team);
+    vi.mocked(api.userDay).mockResolvedValue(
+      day({ userId: 'a', open: [task({ id: 'v1', assignedTo: 'a', title: 'Send revised quote', reason: { reason: 'Waiting for pricing approval.', date: '2026-11-24', at: '2026-11-24T10:00:00Z' } })] }),
+    );
     const user = userEvent.setup();
     renderWithProviders(<TeamWorkPage />);
     await user.click((await screen.findAllByTestId('team-row'))[0]);
     expect(await screen.findByText('Send revised quote')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Verify done' })).toBeInTheDocument();
-    expect(api.userDay).toHaveBeenCalledWith('a');
+    expect(screen.getByTestId('task-reason')).toHaveTextContent('Employee’s reason (2026-11-24): Waiting for pricing approval.');
+    expect(within(screen.getByTestId('work-task-row')).queryByRole('button')).not.toBeInTheDocument();
+    expect(api.userDay).toHaveBeenCalledWith('a', undefined);
   });
 
   it('explains how to get a team when no one reports to the viewer', async () => {
@@ -180,7 +168,7 @@ describe('EodReportView zero-activity reading', () => {
   const sections = (headline: string, extra = {}) => ({
     completed: [], pending: [], overdue: [], blocked: [], awaitingVerification: [],
     meetings: { source: 'outlook_calendar', items: [] }, customerFollowUps: { repliesSent: 0, completed: [], pending: [] }, crmUpdates: [], nextDayPriorities: [],
-    counts: { completed: 0, pending: 0, overdue: 0, blocked: 0, awaitingVerification: 0 },
+    counts: { completed: 0, pending: 0, overdue: 0, blocked: 0, unableToVerify: 0, awaitingVerification: 0 },
     assessment: { headline, assignedWork: false, completedWork: false, activityDetected: false, activitySignals: 'complete', syncHealth: 'ok', syncNotes: [], ...extra },
   });
 

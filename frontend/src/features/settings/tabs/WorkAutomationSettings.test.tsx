@@ -30,6 +30,7 @@ import { WorkAutomationSettings } from './WorkAutomationSettings';
 
 const config: AutomationConfig = {
   enabled: true,
+  workdayStart: '09:00',
   eodTime: '18:00',
   timezone: '',
   enabledSources: ['crm', 'email'],
@@ -82,6 +83,18 @@ describe('WorkAutomationSettings', () => {
     await user.click(screen.getByRole('button', { name: 'Save settings' }));
     await waitFor(() => expect(api.updateConfig).toHaveBeenCalled());
     expect(vi.mocked(api.updateConfig).mock.calls[0][0]).toMatchObject({ eodTime: '19:30', sendToManager: true, deliveryChannels: ['gmail', 'outlook', 'smtp'] });
+  });
+
+  it('sets the working week (every day until changed) and saves it', async () => {
+    const user = userEvent.setup();
+    renderWithProviders(<WorkAutomationSettings />);
+    const days = await screen.findByTestId('working-days');
+    expect(within(days).getAllByRole('switch').every((s) => s.getAttribute('aria-checked') === 'true')).toBe(true);
+    await user.click(within(days).getByRole('switch', { name: 'Sat' }));
+    await user.click(within(days).getByRole('switch', { name: 'Sun' }));
+    await user.click(screen.getByRole('button', { name: 'Save settings' }));
+    await waitFor(() => expect(api.updateConfig).toHaveBeenCalled());
+    expect(vi.mocked(api.updateConfig).mock.calls[0][0]).toMatchObject({ workingDays: [1, 2, 3, 4, 5] });
   });
 
   it('states which sources cannot be collected from and why, instead of implying support', async () => {

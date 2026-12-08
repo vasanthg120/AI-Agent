@@ -17,6 +17,17 @@ const CHANNELS: { id: AutomationConfig['deliveryChannels'][number]; label: strin
   { id: 'smtp', label: 'Haive SMTP (fallback)' },
 ];
 
+const ALL_DAYS = [0, 1, 2, 3, 4, 5, 6];
+const WEEKDAYS: { day: number; label: string }[] = [
+  { day: 1, label: 'Mon' },
+  { day: 2, label: 'Tue' },
+  { day: 3, label: 'Wed' },
+  { day: 4, label: 'Thu' },
+  { day: 5, label: 'Fri' },
+  { day: 6, label: 'Sat' },
+  { day: 0, label: 'Sun' },
+];
+
 const NUMBER_FIELDS: { key: keyof AutomationConfig; label: string; hint: string }[] = [
   { key: 'dealCloseWindowDays', label: 'Deal closing window (days)', hint: 'Open deals expected to close within this many days become tasks.' },
   { key: 'staleDealDays', label: 'Quiet deal after (days)', hint: 'A deal with no activity for this long becomes a follow-up task.' },
@@ -47,6 +58,9 @@ function ConfigSection() {
   const set = <K extends keyof AutomationConfig>(key: K, value: AutomationConfig[K]) => setDraft({ ...draft, [key]: value });
   const toggleChannel = (id: AutomationConfig['deliveryChannels'][number]) =>
     set('deliveryChannels', draft.deliveryChannels.includes(id) ? draft.deliveryChannels.filter((c) => c !== id) : [...draft.deliveryChannels, id]);
+  const workingDays = draft.workingDays ?? ALL_DAYS;
+  const toggleDay = (day: number) =>
+    set('workingDays', workingDays.includes(day) ? workingDays.filter((d) => d !== day) : [...workingDays, day].sort((a, b) => a - b));
 
   return (
     <SettingsSection
@@ -61,6 +75,9 @@ function ConfigSection() {
       }
     >
       <div className={work.formGrid}>
+        <SettingsField label="Working day starts" hint="Each employee's To-Do is generated automatically from this local time.">
+          <Input type="time" aria-label="Working day starts" value={draft.workdayStart} onChange={(e) => set('workdayStart', e.target.value)} />
+        </SettingsField>
         <SettingsField label="End-of-day time" hint="Reports are generated at this local time.">
           <Input type="time" aria-label="End-of-day time" value={draft.eodTime} onChange={(e) => set('eodTime', e.target.value)} />
         </SettingsField>
@@ -86,14 +103,38 @@ function ConfigSection() {
         ))}
       </div>
 
+      <SettingsField
+        label="Working days"
+        hint="To-Do generation, EOD reports and catch-up of missed reports happen only on these days, in your business timezone. Keep at least one."
+      >
+        <div className={work.channelRow} data-testid="working-days">
+          {WEEKDAYS.map((w) => (
+            <Switch
+              key={w.day}
+              label={w.label}
+              checked={workingDays.includes(w.day)}
+              disabled={workingDays.length === 1 && workingDays.includes(w.day)}
+              onChange={() => toggleDay(w.day)}
+            />
+          ))}
+        </div>
+      </SettingsField>
+
       <SettingsField label="Where tasks come from" hint="Only sources whose assignee can be verified are offered.">
         <div className={work.channelRow}>
+          <Switch
+            label="Every connected source (recommended)"
+            description="Use all supported platforms automatically, including ones connected later. Each employee only gets work assigned to them."
+            checked={draft.enabledSources.includes('*')}
+            onChange={(on) => set('enabledSources', on ? ['*'] : (data.sources ?? []).map((s) => s.id))}
+          />
           {(data.sources ?? []).map((s) => (
             <Switch
               key={s.id}
               label={s.label}
               description={s.description}
-              checked={draft.enabledSources.includes(s.id)}
+              disabled={draft.enabledSources.includes('*')}
+              checked={draft.enabledSources.includes('*') || draft.enabledSources.includes(s.id)}
               onChange={(on) => set('enabledSources', on ? [...draft.enabledSources, s.id] : draft.enabledSources.filter((x) => x !== s.id))}
             />
           ))}
@@ -133,10 +174,27 @@ function MonitorSection() {
     },
     onError: (err) => toast.error(extractErrorMessage(err)),
   });
+  const todo = useMutation({
+    mutationFn: () => workAutomationService.runDailyTodo(),
+    onSuccess: (r) => {
+      const said: Record<string, string> = {
+        generated: "Today's To-Do was generated.",
+        done: "Today's To-Do was already generated.",
+        not_due: 'The working day has not started yet; it will be generated automatically.',
+        non_working_day: 'Today is not a working day, so no To-Do is generated.',
+        running: 'Generation is already running.',
+        retry: 'Another synchronization is running; it will be generated on the next run.',
+        disabled: 'Automation is switched off.',
+      };
+      toast.success(said[r.state] ?? r.state);
+      void queryClient.invalidateQueries({ queryKey: ['work-sync-status'] });
+    },
+    onError: (err) => toast.error(extractErrorMessage(err)),
+  });
   const eod = useMutation({
     mutationFn: () => workAutomationService.runEod(),
     onSuccess: (r) => {
-      toast.success(r.skipped ? `Nothing to do (${r.skipped.replace(/_/g, ' ')}).` : `${r.generated} report(s) generated, ${r.delivered} email(s) sent.`);
+      toast.success(r.skipped ? `Nothing to do (${r.skipped.replace(/_/g, ' ')}).` : `${r.generated} missing report(s) generated, ${r.delivered} email(s) sent.`);
       void queryClient.invalidateQueries({ queryKey: ['work-team'] });
     },
     onError: (err) => toast.error(extractErrorMessage(err)),
@@ -152,8 +210,11 @@ function MonitorSection() {
           <Button type="button" variant="outline" size="sm" loading={run.isPending} onClick={() => run.mutate()}>
             Sync now
           </Button>
+          <Button type="button" variant="outline" size="sm" loading={todo.isPending} onClick={() => todo.mutate()}>
+            Catch up today's To-Do
+          </Button>
           <Button type="button" variant="outline" size="sm" leftIcon={<FiSend />} loading={eod.isPending} onClick={() => eod.mutate()}>
-            Generate today's EOD now
+            Catch up missed EOD reports
           </Button>
         </div>
       }

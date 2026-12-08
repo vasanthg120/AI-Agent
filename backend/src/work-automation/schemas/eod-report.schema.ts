@@ -14,6 +14,23 @@ export interface TaskSnapshot {
   sourceUrl?: string;
   /** Completed work only: what proved it. */
   evidence?: { type: string; detail: string; at: Date; verifiedBy?: string };
+  assignedDate?: string;
+  lastVerifiedAt?: Date;
+  /** Unable-to-verify work only: why the source could not confirm it. */
+  verificationNote?: string;
+}
+
+/** One platform's share of the day: tracked work by state, plus verified activity counted from that platform. */
+export interface PlatformSummary {
+  platform: string;
+  completed: number;
+  pending: number;
+  overdue: number;
+  blocked: number;
+  unableToVerify: number;
+  /** Verified activity recorded in the platform today (replies sent, CRM changes, meetings), when the platform reports it. */
+  activity: number;
+  activityLabel?: string;
 }
 
 // How to read the day. These are different situations and must never be merged:
@@ -41,12 +58,17 @@ export interface EodSections {
   pending: TaskSnapshot[];
   overdue: TaskSnapshot[];
   blocked: TaskSnapshot[];
+  /** Legacy (retired manual verification flow); always empty in new reports. */
   awaitingVerification: TaskSnapshot[];
+  /** Open work whose source could not confirm what happened (disconnected integration, ended meeting, ...). */
+  unableToVerify?: TaskSnapshot[];
+  /** Platform-wise breakdown of the day. */
+  platforms?: PlatformSummary[];
   meetings: { source: 'outlook_calendar' | 'not_connected' | 'unavailable'; items: { title: string; start: string; end: string; organizer?: string }[] };
   customerFollowUps: { repliesSent: number; completed: TaskSnapshot[]; pending: TaskSnapshot[] };
   crmUpdates: { kind: string; entity: string; customerName?: string; value?: number; currency?: string; at: Date }[];
   nextDayPriorities: TaskSnapshot[];
-  counts: { completed: number; pending: number; overdue: number; blocked: number; awaitingVerification: number };
+  counts: { completed: number; pending: number; overdue: number; blocked: number; awaitingVerification: number; unableToVerify?: number };
 }
 
 export const EOD_STATUSES = ['generating', 'generated', 'failed'] as const;

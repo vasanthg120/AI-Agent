@@ -1,5 +1,5 @@
 import { Type } from 'class-transformer';
-import { ArrayMaxSize, IsArray, IsBoolean, IsInt, IsOptional, IsString, Matches, Max, MaxLength, Min } from 'class-validator';
+import { ArrayMaxSize, IsArray, IsBoolean, IsInt, IsOptional, IsString, Matches, Max, MaxLength, Min, MinLength } from 'class-validator';
 
 const YMD = /^\d{4}-\d{2}-\d{2}$/;
 
@@ -9,11 +9,12 @@ export class DateQueryDto {
   date?: string;
 }
 
-export class LifecycleActionDto {
-  @IsOptional()
+/** The only thing an employee writes: why a task is not finished or is blocked. Never changes the task. */
+export class TaskReasonDto {
   @IsString()
+  @MinLength(3, { message: 'Write a short reason (at least 3 characters).' })
   @MaxLength(1000)
-  note?: string;
+  reason: string;
 }
 
 export class HistoryQueryDto {
@@ -29,6 +30,7 @@ export class HistoryQueryDto {
 export class UpdateAutomationConfigDto {
   @IsOptional() @IsBoolean() enabled?: boolean;
   @IsOptional() @IsString() @MaxLength(5) eodTime?: string;
+  @IsOptional() @IsString() @MaxLength(5) workdayStart?: string;
   @IsOptional() @IsString() @MaxLength(64) timezone?: string;
   @IsOptional() @IsArray() @ArrayMaxSize(30) @IsString({ each: true }) enabledSources?: string[];
   @IsOptional() @IsArray() @ArrayMaxSize(30) @IsString({ each: true }) crmProviders?: string[];
@@ -40,4 +42,5 @@ export class UpdateAutomationConfigDto {
   @IsOptional() @IsBoolean() sendToManager?: boolean;
   @IsOptional() @IsArray() @ArrayMaxSize(3) @IsString({ each: true }) deliveryChannels?: ('gmail' | 'outlook' | 'smtp')[];
   @IsOptional() @IsInt() maxDeliveryAttempts?: number;
+  @IsOptional() @IsArray() @ArrayMaxSize(7) @IsInt({ each: true }) workingDays?: number[];
 }

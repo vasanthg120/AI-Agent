@@ -1,7 +1,7 @@
-import { EodAssessment, EodSections, TaskSnapshot } from './schemas/eod-report.schema';
+import { EodAssessment, EodSections, PlatformSummary, TaskSnapshot } from './schemas/eod-report.schema';
 import { DayView, TaskView } from './task-query.service';
 
-const FOLLOW_UP_TYPES = new Set(['follow_up_reminder', 'email_reply_owed']);
+const FOLLOW_UP_TYPES = new Set(['follow_up_reminder', 'email_reply_owed', 'gmail_reply_owed', 'gmail_promise']);
 const NEXT_DAY_LIMIT = 10;
 
 export function snapshot(t: TaskView): TaskSnapshot {
@@ -17,7 +17,41 @@ export function snapshot(t: TaskView): TaskSnapshot {
     evidence: t.completionEvidence
       ? { type: t.completionEvidence.type, detail: t.completionEvidence.detail, at: t.completionEvidence.at, verifiedBy: t.completionEvidence.verifiedBy }
       : undefined,
+    assignedDate: t.assignedDate,
+    lastVerifiedAt: t.lastVerifiedAt,
+    verificationNote: t.effectiveStatus === 'unable_to_verify' ? t.verificationNote : undefined,
   };
+}
+
+const CRM_PLATFORMS = new Set(['haive', 'pantheras', 'hoops', 'hubspot', 'salesforce', 'zoho']);
+
+/**
+ * Platform-wise breakdown: every platform that had tracked work today or reported
+ * verified activity. Activity is only attributed where the platform itself
+ * records it (Outlook replies sent, CRM activity log, calendar meetings).
+ */
+export function platformSummary(day: Pick<DayView, 'open' | 'overdue' | 'completed'> & { unableToVerify?: TaskView[] }, extra: ExtraFacts): PlatformSummary[] {
+  const rows = new Map<string, PlatformSummary>();
+  const row = (platform: string) => {
+    if (!rows.has(platform)) rows.set(platform, { platform, completed: 0, pending: 0, overdue: 0, blocked: 0, unableToVerify: 0, activity: 0 });
+    return rows.get(platform)!;
+  };
+  for (const t of day.completed) row(t.sourcePlatform).completed += 1;
+  for (const t of day.overdue) row(t.sourcePlatform).overdue += 1;
+  for (const t of day.unableToVerify ?? []) row(t.sourcePlatform).unableToVerify += 1;
+  for (const t of day.open) {
+    if (t.effectiveStatus === 'blocked') row(t.sourcePlatform).blocked += 1;
+    else row(t.sourcePlatform).pending += 1;
+  }
+  if (extra.repliesSent > 0) Object.assign(row('outlook'), { activity: extra.repliesSent, activityLabel: 'customer replies sent' });
+  if (extra.crmUpdates.length > 0) {
+    const crm = [...rows.keys()].find((p) => CRM_PLATFORMS.has(p)) ?? 'crm';
+    const r = row(crm);
+    r.activity += extra.crmUpdates.length;
+    r.activityLabel = 'CRM updates recorded';
+  }
+  if (extra.meetings.items.length > 0) Object.assign(row('outlook_calendar'), { activity: extra.meetings.items.length, activityLabel: 'meetings on the calendar' });
+  return [...rows.values()].sort((a, b) => a.platform.localeCompare(b.platform));
 }
 
 export interface ExtraFacts {
@@ -39,7 +73,7 @@ export interface ExtraFacts {
  */
 export function assess(counts: EodSections['counts'], extra: ExtraFacts): EodAssessment {
   const syncHealth = extra.syncHealth ?? 'ok';
-  const openCount = counts.pending + counts.overdue + counts.blocked + counts.awaitingVerification;
+  const openCount = counts.pending + counts.overdue + counts.blocked + counts.awaitingVerification + (counts.unableToVerify ?? 0);
   const assignedWork = openCount + counts.completed > 0;
   const completedWork = counts.completed > 0;
   const activityDetected = (extra.repliesSent ?? 0) > 0 || extra.crmUpdates.length > 0 || extra.meetings.items.length > 0 || (extra.ownActions ?? 0) > 0;
@@ -62,7 +96,7 @@ export function headlineSentence(a: EodAssessment, counts: EodSections['counts']
         ? 'No work is assigned to this person in the connected platforms. Some activity was detected today (listed below).'
         : 'No work is assigned to this person in the connected platforms, and no activity was detected. This is not a statement about their productivity: work done outside the connected platforms is not visible here.';
     case 'no_completed_work':
-      return `${counts.pending + counts.overdue + counts.blocked + counts.awaitingVerification} task(s) are assigned and none was completed with verified evidence today.${a.activityDetected ? ' Other activity was detected today (listed below).' : ' No other activity was detected.'}`;
+      return `${counts.pending + counts.overdue + counts.blocked + counts.awaitingVerification + (counts.unableToVerify ?? 0)} task(s) are assigned and none was completed with verified evidence today.${a.activityDetected ? ' Other activity was detected today (listed below).' : ' No other activity was detected.'}`;
     default:
       return '';
   }
@@ -74,25 +108,29 @@ export function headlineSentence(a: EodAssessment, counts: EodSections['counts']
  * is split by its real state, and next-day priorities are the most urgent open
  * work (overdue first) — a ranking of existing tasks, not new commitments.
  */
-export function buildSections(day: DayView, extra: ExtraFacts): EodSections {
-  const openAll = [...day.overdue, ...day.open];
+export function buildSections(day: Omit<DayView, 'unableToVerify'> & { unableToVerify?: TaskView[] }, extra: ExtraFacts): EodSections {
+  const unverifiable = day.unableToVerify ?? [];
+  const openAll = [...day.overdue, ...day.open, ...unverifiable];
+  // Blocked is the source's own state; overdue wins over it (it is listed once, as overdue).
+  const pending = day.open.filter((t) => t.status !== 'blocked');
+  const blocked = day.open.filter((t) => t.status === 'blocked');
   const counts = {
     completed: day.completed.length,
-    pending: day.open.filter((t) => t.status === 'pending' || t.status === 'in_progress').length,
+    pending: pending.length,
     overdue: day.overdue.length,
-    blocked: openAll.filter((t) => t.status === 'blocked').length,
-    awaitingVerification: openAll.filter((t) => t.status === 'awaiting_verification').length,
+    blocked: blocked.length,
+    awaitingVerification: 0,
+    unableToVerify: unverifiable.length,
   };
-  const pending = day.open.filter((t) => t.status === 'pending' || t.status === 'in_progress');
-  const blocked = openAll.filter((t) => t.status === 'blocked');
-  const awaiting = openAll.filter((t) => t.status === 'awaiting_verification');
   const followUp = (t: TaskView) => FOLLOW_UP_TYPES.has(t.sourceType);
   return {
     completed: day.completed.map(snapshot),
     pending: pending.map(snapshot),
     overdue: day.overdue.map(snapshot),
     blocked: blocked.map(snapshot),
-    awaitingVerification: awaiting.map(snapshot),
+    awaitingVerification: [],
+    unableToVerify: unverifiable.map(snapshot),
+    platforms: platformSummary(day, extra),
     meetings: extra.meetings,
     customerFollowUps: {
       repliesSent: extra.repliesSent,
@@ -100,7 +138,7 @@ export function buildSections(day: DayView, extra: ExtraFacts): EodSections {
       pending: openAll.filter(followUp).map(snapshot),
     },
     crmUpdates: extra.crmUpdates,
-    nextDayPriorities: openAll.filter((t) => t.status !== 'awaiting_verification').slice(0, NEXT_DAY_LIMIT).map(snapshot),
+    nextDayPriorities: [...day.overdue, ...day.open].slice(0, NEXT_DAY_LIMIT).map(snapshot),
     counts,
     assessment: assess(counts, extra),
   };
@@ -111,7 +149,7 @@ export function deterministicSummary(name: string, date: string, s: EodSections)
   const parts: string[] = [];
   const c = s.counts;
   if (s.assessment && s.assessment.headline !== 'worked') parts.push(headlineSentence(s.assessment, c));
-  parts.push(`${name}'s end-of-day for ${date}: ${c.completed} task(s) completed, ${c.pending} pending, ${c.overdue} overdue${c.blocked ? `, ${c.blocked} blocked` : ''}${c.awaitingVerification ? `, ${c.awaitingVerification} awaiting verification` : ''}.`);
+  parts.push(`${name}'s end-of-day for ${date}: ${c.completed} task(s) completed, ${c.pending} pending, ${c.overdue} overdue${c.blocked ? `, ${c.blocked} blocked` : ''}${c.unableToVerify ? `, ${c.unableToVerify} unable to verify` : ''}.`);
   if (s.customerFollowUps.repliesSent) parts.push(`${s.customerFollowUps.repliesSent} customer email repl${s.customerFollowUps.repliesSent === 1 ? 'y was' : 'ies were'} sent.`);
   if (s.meetings.items.length) parts.push(`${s.meetings.items.length} meeting(s) on the calendar.`);
   if (s.crmUpdates.length) parts.push(`${s.crmUpdates.length} CRM update(s) recorded.`);

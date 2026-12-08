@@ -49,6 +49,17 @@ class MeetingsTests(unittest.TestCase):
         self.assertEqual([m.title for m in res.meetings], ["Sync"])
         self.assertEqual(res.meetings[0].organizer, "Ravi")
 
+    def test_returns_event_id_own_response_and_link_for_the_todo(self):
+        graph = {"value": [
+            {"id": "AAMk1", "subject": "Review", "start": {"dateTime": "2026-11-24T05:00:00"}, "end": {"dateTime": "2026-11-24T05:30:00"},
+             "responseStatus": {"response": "declined"}, "webLink": "https://outlook.office365.com/owa/?itemid=AAMk1"},
+        ]}
+        with mock.patch.object(wa.outlook_store, "app_configured", return_value=True), mock.patch.object(wa.outlook_store, "get_valid_access_token", return_value="tok"), mock.patch.object(wa.ms_graph, "graph_get", return_value=graph) as get:
+            res = wa.meetings(wa.MeetingsRequest(start="2026-11-24T00:00:00Z", end="2026-11-25T00:00:00Z"), user={"sub": "u1"})
+        self.assertIn("responseStatus", get.call_args.kwargs["params"]["$select"])
+        m = res.meetings[0]
+        self.assertEqual((m.id, m.response, m.webLink), ("AAMk1", "declined", "https://outlook.office365.com/owa/?itemid=AAMk1"))
+
     def test_rejects_garbage_dates(self):
         with mock.patch.object(wa.outlook_store, "app_configured", return_value=True), mock.patch.object(wa.outlook_store, "get_valid_access_token", return_value="tok"):
             with self.assertRaises(ValueError):

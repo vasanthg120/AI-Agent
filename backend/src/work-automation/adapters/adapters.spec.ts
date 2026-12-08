@@ -51,6 +51,58 @@ describe('CrmTaskAdapter', () => {
     users = new FakeModel();
     await users.create({ organizationId: 'org1', email: 'sanjay@pantheras.io', name: 'Sanjay', active: true });
     identities = new IdentityService(new FakeModel([['organizationId', 'platform', 'externalUserId']]) as never, users as never);
+    // The organization's connected CRMs, as the data-source registry lists them.
+    reader.data.crm_data_sources = [
+      { organizationId: 'org1', provider: 'hoops', label: 'Hoops', status: 'active', sync: { lastStatus: 'ok' } },
+      { organizationId: 'org1', provider: 'prospectconnect', label: 'Pantheras', status: 'active', sync: { lastStatus: 'ok' } },
+      { organizationId: 'org1', provider: 'haive_native', label: 'Haive', status: 'disconnected' },
+      { organizationId: 'org2', provider: 'zoho', label: 'Zoho', status: 'active' },
+    ];
+  });
+
+  it('discovers the CRMs from the registry: connected ones only, unless an admin narrows the list', async () => {
+    const adapter = new CrmTaskAdapter(reader, identities);
+    expect((await adapter.connectedCrms('org1', cfg)).map((c) => c.provider).sort()).toEqual(['hoops', 'prospectconnect']);
+    expect((await adapter.connectedCrms('org1', { crmProviders: ['hoops'] })).map((c) => c.provider)).toEqual(['hoops']);
+    expect((await adapter.connection('org1')).state).toBe('connected');
+    expect((await adapter.connection('org3')).state).toBe('not_connected');
+  });
+
+  it('a CRM whose own import is failing makes its tasks unverifiable (stale data), without hiding them', async () => {
+    reader.data.crm_data_sources[0].sync = { lastStatus: 'error', lastError: 'Hoops API 401' };
+    reader.data.crm_deals = [{ _id: 'd1', organizationId: 'org1', sourceProvider: 'hoops', dealStatus: 'open', ownerId: 'u1', name: 'Caps', expectedClosingDate: '2026-11-22', updatedAt: ago(1) }];
+    const res = await new CrmTaskAdapter(reader, identities).collect(ctx('u1'));
+    expect(res.tasks).toHaveLength(1);
+    expect(res.unverified).toEqual(expect.arrayContaining([expect.objectContaining({ sourcePlatform: 'hoops', staleData: true })]));
+    expect(res.unverified!.find((u) => u.sourcePlatform === 'hoops')!.reason).toContain('Hoops API 401');
+    expect((await new CrmTaskAdapter(reader, identities).connection('org1')).state).toBe('error');
+  });
+
+  it('a disconnected CRM (or one whose credentials expired) makes its open tasks unverifiable instead of dropping them', async () => {
+    reader.data.crm_data_sources[1].status = 'disconnected';
+    reader.data.crm_deals = [{ _id: 'd1', organizationId: 'org1', sourceProvider: 'prospectconnect', dealStatus: 'open', ownerId: 'u1', name: 'Polos', expectedClosingDate: '2026-11-22', updatedAt: ago(1) }];
+    const adapter = new CrmTaskAdapter(reader, identities);
+    const res = await adapter.collect(ctx('u1'));
+    expect(res.tasks).toEqual([]);
+    expect(res.unverified).toEqual(expect.arrayContaining([expect.objectContaining({ sourcePlatform: 'pantheras', staleData: true, reason: expect.stringContaining('no longer connected') })]));
+    // With nothing connected at all, the connection reads as needing a reconnect, not as "never had a CRM".
+    reader.data.crm_data_sources[0].status = 'disconnected';
+    const again = await adapter.collect(ctx('u1'));
+    expect(again.unverified!.map((u) => u.sourcePlatform).sort()).toEqual(['haive', 'hoops', 'pantheras']);
+    expect(await adapter.connection('org1')).toMatchObject({ state: 'needs_reauth' });
+  });
+
+  it('shows a disconnected CRM in the connection status while open work from it remains, and only then', async () => {
+    reader.data.crm_data_sources[1].status = 'disconnected';
+    const adapter = new CrmTaskAdapter(reader, identities);
+    reader.data.work_tasks = [];
+    expect(await adapter.connection('org1', 'u1')).toMatchObject({ state: 'connected' });
+    reader.data.work_tasks = [{ organizationId: 'org1', assignedTo: 'u1', sourcePlatform: 'pantheras', isActive: true, status: 'pending' }];
+    const c = await adapter.connection('org1', 'u1');
+    expect(c).toMatchObject({ state: 'needs_reauth' });
+    expect(c.detail).toMatch(/Pantheras is disconnected .*1 open task/);
+    // Someone else's open work does not make this person's status alarming.
+    expect(await adapter.connection('org1', 'u2')).toMatchObject({ state: 'connected' });
   });
 
   it('turns actionable owned deals and due quote payments into tasks for the owner only', async () => {

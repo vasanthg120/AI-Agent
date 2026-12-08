@@ -1,7 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { deriveRespondedInfo, deriveResponseStatus } from '../../email-intelligence/email-response-state';
 import { SourceTask, TaskPriority } from '../task-types';
-import { addDays, CollectContext, CollectResult, endOfBusinessDay, MAX_SOURCE_ROWS, RecordReader, TaskSourceAdapter } from './task-source-adapter';
+import { addDays, CollectContext, CollectResult, endOfBusinessDay, MAX_SOURCE_ROWS, RecordReader, SourceConnection, TaskSourceAdapter } from './task-source-adapter';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 const CLOSED_LOOKBACK_DAYS = 3;
@@ -30,6 +30,10 @@ export class EmailTaskAdapter implements TaskSourceAdapter {
   readonly description = 'Follow-up reminders and customer emails still waiting for a reply, from the connected Outlook mailbox of the employee (Email Intelligence).';
 
   constructor(private reader: RecordReader) {}
+
+  async connection(organizationId: string, userId: string): Promise<SourceConnection> {
+    return mailboxConnection(this.reader, 'outlook_connections', userId, 'Outlook');
+  }
 
   async collect(ctx: CollectContext): Promise<CollectResult> {
     const tasks: SourceTask[] = [];
@@ -112,6 +116,19 @@ export class EmailTaskAdapter implements TaskSourceAdapter {
       }
     }
 
-    return { tasks, complete, unresolved: 0 };
+    // A mailbox that needs signing in again is not being read any more: its tasks cannot be verified.
+    const owners = [...new Set(tasks.map((t) => t.assignedTo).concat(ctx.userId ? [ctx.userId] : []))];
+    const broken = owners.length ? await this.reader.find('outlook_connections', { userId: { $in: owners }, status: 'needs_reauth' }, { limit: MAX_SOURCE_ROWS }) : [];
+    const unverified = [...new Set(broken.map((c) => String(c.userId)))].map((userId) => ({ userId, reason: 'The Outlook mailbox needs to be reconnected, so replies cannot be checked.', staleData: true }));
+    return { tasks, complete, unresolved: 0, unverified };
   }
+}
+
+/** Shared mailbox discovery: an active connection of this person, and whether it still has a working sign-in. */
+export async function mailboxConnection(reader: RecordReader, collection: string, userId: string, label: string): Promise<SourceConnection> {
+  const rows = await reader.find(collection, { userId }, { limit: 20 });
+  if (rows.length === 0) return { state: 'not_connected', detail: `${label} is not connected for this person.` };
+  const active = rows.find((r) => r.isActive) ?? rows[0];
+  if (active.status === 'needs_reauth') return { state: 'needs_reauth', detail: `${label} (${active.email ?? 'mailbox'}) needs to be reconnected.` };
+  return { state: 'connected', detail: active.email ? String(active.email) : undefined };
 }

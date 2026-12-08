@@ -105,10 +105,14 @@ class MeetingsRequest(BaseModel):
 
 
 class Meeting(BaseModel):
+    id: str | None = None
     title: str
     start: str
     end: str
     organizer: str | None = None
+    # The signed-in user's own answer: organizer | accepted | tentativelyAccepted | declined | notResponded | none
+    response: str | None = None
+    webLink: str | None = None
 
 
 class MeetingsResponse(BaseModel):
@@ -137,15 +141,18 @@ def meetings(payload: MeetingsRequest, user: dict = Depends(get_current_user)):
             "endDateTime": _iso(payload.end),
             "$top": 50,
             "$orderby": "start/dateTime",
-            "$select": "subject,start,end,organizer,isCancelled",
+            "$select": "id,subject,start,end,organizer,isCancelled,responseStatus,webLink",
         },
     )
     items = [
         Meeting(
+            id=e.get("id"),
             title=e.get("subject", "") or "(no title)",
             start=e.get("start", {}).get("dateTime", ""),
             end=e.get("end", {}).get("dateTime", ""),
             organizer=(e.get("organizer", {}).get("emailAddress", {}) or {}).get("name"),
+            response=(e.get("responseStatus") or {}).get("response"),
+            webLink=e.get("webLink"),
         )
         for e in data.get("value", [])
         if not e.get("isCancelled")

@@ -24,6 +24,11 @@ export function validateConfigPatch(patch: Partial<AutomationConfigValues>): Par
     if (!HHMM.test(patch.eodTime)) throw new BadRequestException('eodTime must be a 24-hour time like 18:00.');
     out.eodTime = patch.eodTime;
   }
+  if (patch.workdayStart !== undefined) {
+    if (!HHMM.test(patch.workdayStart)) throw new BadRequestException('workdayStart must be a 24-hour time like 09:00.');
+    out.workdayStart = patch.workdayStart;
+  }
+  if (out.workdayStart && out.eodTime && out.workdayStart >= out.eodTime) throw new BadRequestException('The working day must start before the EOD time.');
   if (patch.timezone !== undefined) {
     if (patch.timezone && validTimeZone(patch.timezone) !== patch.timezone) throw new BadRequestException('timezone must be a valid IANA time zone, e.g. Asia/Kolkata.');
     out.timezone = patch.timezone;
@@ -38,6 +43,11 @@ export function validateConfigPatch(patch: Partial<AutomationConfigValues>): Par
     const v = patch.deliveryChannels;
     if (!Array.isArray(v) || v.length === 0 || v.some((x) => !CHANNELS.includes(x))) throw new BadRequestException('deliveryChannels must list gmail, outlook and/or smtp.');
     out.deliveryChannels = [...new Set(v)];
+  }
+  if (patch.workingDays !== undefined) {
+    const v = patch.workingDays;
+    if (!Array.isArray(v) || v.length === 0 || v.some((x) => typeof x !== 'number' || !Number.isInteger(x) || x < 0 || x > 6)) throw new BadRequestException('workingDays must list at least one day, 0 (Sunday) to 6 (Saturday).');
+    out.workingDays = [...new Set(v)].sort((a, b) => a - b);
   }
   int('staleDealDays', 1, 365);
   int('dealCloseWindowDays', 0, 90);

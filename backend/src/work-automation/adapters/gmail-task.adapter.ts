@@ -4,7 +4,8 @@ import { ConfigService } from '@nestjs/config';
 import { JwtService } from '@nestjs/jwt';
 import { firstValueFrom } from 'rxjs';
 import { SourceTask } from '../task-types';
-import { CollectContext, CollectResult, MAX_SOURCE_ROWS, RecordReader, TaskSourceAdapter } from './task-source-adapter';
+import { mailboxConnection } from './email-task.adapter';
+import { CollectContext, CollectResult, MAX_SOURCE_ROWS, RecordReader, SourceConnection, TaskSourceAdapter } from './task-source-adapter';
 
 export interface GmailKnownThread {
   threadId: string;
@@ -75,6 +76,10 @@ export class GmailTaskAdapter implements TaskSourceAdapter {
     private source: GmailActionsSource,
   ) {}
 
+  async connection(organizationId: string, userId: string): Promise<SourceConnection> {
+    return mailboxConnection(this.reader, 'gmail_connections', userId, 'Gmail');
+  }
+
   async collect(ctx: CollectContext): Promise<CollectResult> {
     // Organization isolation: only mailboxes of active people of THIS organization.
     const people = await this.reader.find('users', { organizationId: ctx.organizationId, active: true }, { limit: 5000 });
@@ -85,7 +90,13 @@ export class GmailTaskAdapter implements TaskSourceAdapter {
     const mailboxOwners = [...new Set(connections.map((c) => String(c.userId)))];
 
     const tasks: SourceTask[] = [];
+    const unverified: NonNullable<CollectResult['unverified']> = [];
     let complete = true;
+    // Mailboxes that lost their sign-in are skipped above: their open tasks cannot be checked any more.
+    const reauth = await this.reader.find('gmail_connections', { userId: { $in: wanted }, status: 'needs_reauth' }, { limit: MAX_SOURCE_ROWS });
+    for (const userId of new Set(reauth.map((c) => String(c.userId)))) {
+      if (!mailboxOwners.includes(userId)) unverified.push({ userId, reason: 'The Gmail mailbox needs to be reconnected, so replies cannot be checked.' });
+    }
     for (const userId of mailboxOwners) {
       const existing = await this.reader.find('work_tasks', { organizationId: ctx.organizationId, assignedTo: userId, sourceType: { $in: [...this.sourceTypes] }, isActive: true, status: { $ne: 'completed' } }, { limit: 500 });
       const known: GmailKnownThread[] = existing.map((t) => ({
@@ -102,9 +113,13 @@ export class GmailTaskAdapter implements TaskSourceAdapter {
         // This mailbox could not be read: report incomplete so nothing is retired because of it.
         this.logger.warn(`Gmail read failed for ${userId}: ${(err as Error).message}`);
         complete = false;
+        unverified.push({ userId, reason: 'The Gmail mailbox could not be read on the last check.' });
         continue;
       }
-      if (!result.connected || !result.complete) complete = false;
+      if (!result.connected || !result.complete) {
+        complete = false;
+        unverified.push({ userId, reason: result.connected ? 'Only part of the Gmail mailbox could be checked.' : 'Gmail is not connected any more.' });
+      }
       for (const o of result.open) {
         const customer = o.counterpart || 'a customer';
         tasks.push({
@@ -136,6 +151,6 @@ export class GmailTaskAdapter implements TaskSourceAdapter {
         });
       }
     }
-    return { tasks, complete, unresolved: 0 };
+    return { tasks, complete, unresolved: 0, unverified };
   }
 }

@@ -11,6 +11,7 @@ export class AutomationConfig {
   @Prop({ required: true, unique: true, index: true }) organizationId: string;
   @Prop() enabled?: boolean;
   @Prop() eodTime?: string;
+  @Prop() workdayStart?: string;
   @Prop() timezone?: string;
   @Prop({ type: [String], default: undefined }) enabledSources?: string[];
   @Prop({ type: [String], default: undefined }) crmProviders?: string[];
@@ -22,6 +23,7 @@ export class AutomationConfig {
   @Prop() sendToManager?: boolean;
   @Prop({ type: [String], default: undefined }) deliveryChannels?: string[];
   @Prop() maxDeliveryAttempts?: number;
+  @Prop({ type: [Number], default: undefined }) workingDays?: number[];
   @Prop() updatedBy?: string;
 }
 

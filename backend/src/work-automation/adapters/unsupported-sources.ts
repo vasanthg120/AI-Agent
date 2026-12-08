@@ -11,6 +11,6 @@ export const UNSUPPORTED_SOURCES: { id: string; label: string; reason: string }[
     id: 'google_calendar',
     label: 'Google Calendar',
     reason:
-      'Haive\'s Google connections do not include Calendar: Gmail is connected with gmail.readonly and gmail.send, and Google Drive with Drive scopes only. Reading Google Calendar needs a separate consent (calendar.readonly) that no employee has granted. Outlook Calendar is read for each report\'s meetings list.',
+      'Haive\'s Google connections do not include Calendar: Gmail is connected with gmail.readonly and gmail.send, and Google Drive with Drive scopes only. Reading Google Calendar needs a separate consent (calendar.readonly) that no employee has granted. Microsoft (Outlook) calendar meetings are collected as To-Do items instead.',
   },
 ];

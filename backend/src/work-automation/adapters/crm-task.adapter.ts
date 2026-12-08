@@ -1,7 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { IdentityService } from '../identity.service';
-import { AutomationConfigValues, SourceTask, TaskPriority } from '../task-types';
-import { addDays, CollectContext, dateOnlyDeadline, CollectResult, MAX_SOURCE_ROWS, platformLabel, RecordReader, TaskSourceAdapter } from './task-source-adapter';
+import { ALL, AutomationConfigValues, SourceTask, TaskPriority } from '../task-types';
+import { addDays, CollectContext, dateOnlyDeadline, CollectResult, MAX_SOURCE_ROWS, platformLabel, RecordReader, SourceConnection, TaskSourceAdapter } from './task-source-adapter';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 // How long a closed record is still reported, so a sync that runs a day late
@@ -55,9 +55,18 @@ export function quoteBalance(quote: { quoteAmount?: number; paidAmount?: number 
   return Math.max(0, (quote.quoteAmount ?? 0) - (quote.paidAmount ?? 0));
 }
 
+/** A connected CRM of the organization, from the existing data-source registry (crm_data_sources). */
+interface ConnectedCrm {
+  provider: string;
+  label: string;
+  syncStatus?: string;
+  syncError?: string;
+}
+
 /**
- * Deals and quotes of the connected CRMs (Pantheras and Hoops by default; the
- * set is the organization's crmProviders setting). Ownership comes from the
+ * Deals and quotes of the connected CRMs. Which CRMs is discovered from the
+ * organization's data-source registry (Haive CRM, Pantheras, Hoops, HubSpot, ...
+ * whatever is connected and active); an admin may narrow it with crmProviders. Ownership comes from the
  * existing Deal.ownerId / Quote.ownerUserId, which are set only by verified
  * mappings (Settings → Deal Assignment). Deals still carrying only a raw CRM
  * owner reference go through IdentityService: matched by verified email, else
@@ -69,16 +78,95 @@ export class CrmTaskAdapter implements TaskSourceAdapter {
   readonly label = 'CRM deals & quotes';
   readonly sourceTypes = ['deal', 'quote_payment'] as const;
   readonly description =
-    'Open deals that are near or past their closing date or have gone quiet, and quote payments that are due, for deals/quotes owned by the employee (Pantheras, Hoops).';
+    'Open deals that are near or past their closing date or have gone quiet, and quote payments that are due, for deals/quotes owned by the employee, from every CRM the business has connected (Haive CRM, Pantheras, Hoops, ...).';
 
   constructor(
     private reader: RecordReader,
     private identities: IdentityService,
   ) {}
 
+  /** The organization's active CRM data sources, narrowed by the crmProviders setting. */
+  async connectedCrms(organizationId: string, cfg: Pick<AutomationConfigValues, 'crmProviders'>): Promise<ConnectedCrm[]> {
+    const rows = await this.reader.find('crm_data_sources', { organizationId, status: { $ne: 'disconnected' } }, { limit: 100 });
+    const wanted = cfg.crmProviders.includes(ALL) ? null : new Set(cfg.crmProviders);
+    const out = new Map<string, ConnectedCrm>();
+    for (const r of rows) {
+      const provider = String(r.provider ?? '');
+      if (!provider || (wanted && !wanted.has(provider)) || out.has(provider)) continue;
+      out.set(provider, { provider, label: String(r.label ?? provider), syncStatus: r.sync?.lastStatus, syncError: r.sync?.lastError });
+    }
+    // An explicitly named provider whose records exist without a registry row (older data) is still read.
+    if (wanted) for (const p of wanted) if (!out.has(p)) out.set(p, { provider: p, label: p });
+    return [...out.values()];
+  }
+
+  async connection(organizationId: string, userId?: string): Promise<SourceConnection> {
+    const rows = await this.reader.find('crm_data_sources', { organizationId, status: { $ne: 'disconnected' } }, { limit: 100 });
+    const gone = await this.reader.find('crm_data_sources', { organizationId, status: 'disconnected' }, { limit: 100 });
+    const live = new Set(rows.map((r) => platformLabel(String(r.provider))));
+    const gonePlatforms = [...new Set(gone.map((r) => platformLabel(String(r.provider))))].filter((p) => !live.has(p));
+    if (rows.length === 0) {
+      if (gone.length === 0) return { state: 'not_connected', detail: 'No CRM is connected to this business.' };
+      return { state: 'needs_reauth', detail: `No CRM is connected now (${gonePlatforms.join(', ')} disconnected). Reconnect it so its work can be collected and verified.`, platforms: gonePlatforms };
+    }
+    const failing = rows.filter((r) => r.sync?.lastStatus === 'error');
+    const platforms = [...live];
+    if (failing.length) return { state: 'error', detail: `CRM sync is failing: ${failing.map((r) => r.label ?? r.provider).join(', ')}.`, platforms };
+    // A disconnected CRM that still has open work in the To-Do (the person's own, when asked for one person): say so.
+    // One disconnected long ago with nothing left open is not a problem worth showing.
+    if (gonePlatforms.length) {
+      const stranded = await this.reader.find(
+        'work_tasks',
+        { organizationId, sourcePlatform: { $in: gonePlatforms }, isActive: true, status: { $ne: 'completed' }, ...(userId ? { assignedTo: userId } : {}) },
+        { limit: 500 },
+      );
+      if (stranded.length) {
+        const which = [...new Set(stranded.map((t) => String(t.sourcePlatform)))];
+        const names = [...new Set(gone.filter((r) => which.includes(platformLabel(String(r.provider)))).map((r) => String(r.label ?? r.provider)))];
+        return {
+          state: 'needs_reauth',
+          detail: `${names.join(', ')} ${names.length > 1 ? 'are' : 'is'} disconnected (or its sign-in expired): ${stranded.length} open task(s) from it cannot be verified until it is reconnected.`,
+          platforms: [...platforms, ...which],
+        };
+      }
+    }
+    return { state: 'connected', platforms };
+  }
+
+  /**
+   * CRMs of the organization that are no longer connected (disconnected by an
+   * admin, or their credentials expired or were revoked). Their work cannot be
+   * read any more, which is not the same as the work being done or gone.
+   */
+  async disconnectedCrms(organizationId: string, connected: string[], cfg: Pick<AutomationConfigValues, 'crmProviders'>): Promise<ConnectedCrm[]> {
+    const rows = await this.reader.find('crm_data_sources', { organizationId, status: 'disconnected' }, { limit: 100 });
+    const wanted = cfg.crmProviders.includes(ALL) ? null : new Set(cfg.crmProviders);
+    const out = new Map<string, ConnectedCrm>();
+    for (const r of rows) {
+      const provider = String(r.provider ?? '');
+      if (!provider || connected.includes(provider) || (wanted && !wanted.has(provider)) || out.has(provider)) continue;
+      out.set(provider, { provider, label: String(r.label ?? provider), syncStatus: r.sync?.lastStatus, syncError: r.sync?.lastError });
+    }
+    return [...out.values()];
+  }
+
   async collect(ctx: CollectContext): Promise<CollectResult> {
-    const providers = ctx.config.crmProviders;
-    if (providers.length === 0) return { tasks: [], complete: true, unresolved: 0 };
+    const crms = await this.connectedCrms(ctx.organizationId, ctx.config);
+    const providers = crms.map((c) => c.provider);
+    // A CRM whose own import is failing: Haive's copy may be stale, so its tasks cannot be verified now.
+    // A CRM that is disconnected (or whose credentials expired): its open tasks stay, read as "Unable to verify",
+    // and are never closed or dropped for lack of data.
+    const unverified = [
+      ...crms
+        .filter((c) => c.syncStatus === 'error')
+        .map((c) => ({ sourcePlatform: platformLabel(c.provider), reason: `${c.label} sync is failing${c.syncError ? ` (${String(c.syncError).slice(0, 160)})` : ''}; Haive's copy may be out of date.`, staleData: true })),
+      ...(await this.disconnectedCrms(ctx.organizationId, providers, ctx.config)).map((c) => ({
+        sourcePlatform: platformLabel(c.provider),
+        reason: `${c.label === c.provider ? platformLabel(c.provider) : c.label} is no longer connected to Haive (disconnected, or its sign-in expired). Reconnect it so this work can be verified.`,
+        staleData: true,
+      })),
+    ];
+    if (providers.length === 0) return { tasks: [], complete: true, unresolved: 0, unverified };
     const tasks: SourceTask[] = [];
     let unresolved = 0;
     let complete = true;
@@ -165,6 +253,6 @@ export class CrmTaskAdapter implements TaskSourceAdapter {
       }
     }
 
-    return { tasks, complete, unresolved };
+    return { tasks, complete, unresolved, unverified };
   }
 }

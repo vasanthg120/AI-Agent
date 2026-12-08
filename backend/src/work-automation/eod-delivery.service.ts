@@ -212,6 +212,8 @@ export class EodDeliveryService {
       await this.deliveries.updateOne({ _id: claimed._id }, { $set: { status: 'skipped', skippedReason: 'no_recipient' } }).exec();
       return false;
     }
+    // Never sent from a shared inbox (a store's enquiry mailbox connected by several people) as if it were the sender's own.
+    channels = await this.recipients.sendableChannels(senderUserId, channels);
 
     const content = eodReportEmail({
       employeeName: report.employeeName ?? 'Employee',
