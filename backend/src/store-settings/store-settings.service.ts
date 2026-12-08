@@ -1,4 +1,4 @@
-import { Injectable, Logger } from '@nestjs/common';
+import { Injectable, Logger, Optional } from '@nestjs/common';
 import { Cron, CronExpression } from '@nestjs/schedule';
 import { ChatService } from '../chat/chat.service';
 import { DashboardService } from '../dashboard/dashboard.service';
@@ -13,6 +13,8 @@ import { OrganizationsService } from '../organizations/organizations.service';
 import { StoreDocument } from '../organizations/schemas/store.schema';
 import { UsersService } from '../users/users.service';
 import { ReportsJobFailures, reportJobFailure } from '../agent-monitoring/ingest/failure-reporter';
+import { AutomationConfigService } from '../work-automation/automation-config.service';
+import { EodReportService } from '../work-automation/eod-report.service';
 
 const MORNING_AGENT_ID = 'store_manager';
 const MORNING_PROMPT =
@@ -85,6 +87,8 @@ export class StoreSettingsService {
     private notificationsService: NotificationsService,
     private timelineService: TimelineService,
     private mailService: MailService,
+    @Optional() private automationConfig?: AutomationConfigService,
+    @Optional() private automatedEod?: EodReportService,
   ) {}
 
   getSettings(caller: JwtPayload) {
@@ -250,6 +254,13 @@ export class StoreSettingsService {
     return { usersNotified, totalUsers: userIds.length };
   }
 
+  /** People of the organization who get the automated per-employee EOD for `date` (empty when work automation is off or not available). */
+  private async automatedEodRecipients(organizationId: string, date: string): Promise<Set<string>> {
+    if (!this.automationConfig || !this.automatedEod) return new Set();
+    if (!(await this.automationConfig.get(organizationId)).enabled) return new Set();
+    return new Set(await this.automatedEod.eligibleEmployees(organizationId, date));
+  }
+
   /** Sends the actual EOD report content (not a generic "ready" notice —
    * see mail/templates.ts's dailyReportEmail) to every store user eligible
    * for email per NotificationsService.resolveEmailRecipient (their own
@@ -281,6 +292,20 @@ export class StoreSettingsService {
 
     if (recipients.length === 0) {
       return;
+    }
+
+    // One EOD email per person: whoever receives the automated per-employee EOD
+    // (work automation, built from verified platform data) does not also get this
+    // store-wide one. Everyone else — e.g. an owner without tracked work — still does.
+    const automated = await this.automatedEodRecipients(store.organizationId, report.date).catch((err: Error) => {
+      this.logger.warn(`Could not check automated EOD recipients for org ${store.organizationId}: ${err.message}`);
+      return new Set<string>();
+    });
+    const covered = recipients.filter((r) => automated.has(r.userId)).length;
+    if (covered > 0) {
+      recipients.splice(0, recipients.length, ...recipients.filter((r) => !automated.has(r.userId)));
+      this.logger.log(`Store EOD email for report ${report._id.toString()}: ${covered} recipient(s) get the automated per-employee EOD report instead.`);
+      if (recipients.length === 0) return;
     }
 
     // The day's tasks as the To-Do board shows them: the morning report's

@@ -1,9 +1,10 @@
-import { Injectable, Logger } from '@nestjs/common';
+import { Inject, Injectable, Logger, Optional } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { Model } from 'mongoose';
-import { businessDayRange } from '../common/business-day';
+import { businessDayOf, businessDayRange } from '../common/business-day';
 import { User, UserDocument } from '../users/schemas/user.schema';
-import { RecordReader } from './adapters/task-source-adapter';
+import { RecordReader, SOURCE_ADAPTERS, TaskSourceAdapter } from './adapters/task-source-adapter';
+import { sourceEnabled } from './task-types';
 import { AutomationConfigService } from './automation-config.service';
 import { EodAiClient } from './eod-ai.client';
 import { buildSections, deterministicSummary, ExtraFacts } from './eod-sections';
@@ -12,6 +13,8 @@ import { EodAssessment } from './schemas/eod-report.schema';
 import { EodReport, EodReportDocument } from './schemas/eod-report.schema';
 import { WorkSyncRun, WorkSyncRunDocument } from './schemas/work-sync.schema';
 import { TaskQueryService } from './task-query.service';
+import { TaskReasonService } from './task-reason.service';
+import { EodSections } from './schemas/eod-report.schema';
 import { scrubSecrets } from '../common/security/redact';
 
 /** A report stuck in "generating" this long is treated as abandoned (the process died) and may be retaken. */
@@ -20,9 +23,22 @@ const STALE_GENERATING_MS = 15 * 60 * 1000;
 export interface GenerateOptions {
   now?: Date;
   wasMissed?: boolean;
-  trigger?: 'schedule' | 'manual';
+  trigger?: 'schedule' | 'manual' | 'login';
   /** Retry cap for a report that keeps failing. */
   maxAttempts?: number;
+}
+
+/** Today's EOD analysed live (see EodReportService.preview). */
+export interface EodPreview {
+  userId: string;
+  employeeName: string;
+  date: string;
+  timezone: string;
+  asOf: Date;
+  sections: EodSections;
+  summary: string;
+  dataGaps: string[];
+  reasons: Awaited<ReturnType<TaskReasonService['forTasks']>>;
 }
 
 export interface GenerateResult {
@@ -44,6 +60,8 @@ export class EodReportService {
     private config: AutomationConfigService,
     private reader: RecordReader,
     private ai: EodAiClient,
+    @Optional() @Inject(SOURCE_ADAPTERS) private adapters?: TaskSourceAdapter[],
+    @Optional() private reasons?: TaskReasonService,
   ) {}
 
   /**
@@ -65,38 +83,10 @@ export class EodReportService {
       const user = await this.users.findOne({ _id: userId, organizationId }).select('name email reportingManagerId').lean().exec();
       if (!user) throw new Error('Employee not found in this organization.');
 
-      const day = await this.query.dayView(organizationId, userId, { date, now });
-      const { start, end } = businessDayRange(timezone, date, date);
-      const dataGaps: string[] = [];
-      const extra: ExtraFacts = { meetings: { source: 'not_connected', items: [] }, repliesSent: 0, crmUpdates: [], activityReadable: true };
-
-      try {
-        const m = await this.ai.meetings(organizationId, userId, start, end);
-        extra.meetings = m.connected ? { source: 'outlook_calendar', items: m.meetings } : { source: 'not_connected', items: [] };
-        if (!m.connected) dataGaps.push('Outlook calendar is not connected, so meetings are not listed.');
-      } catch (err) {
-        extra.meetings = { source: 'unavailable', items: [] };
-        dataGaps.push('Meetings could not be read from the calendar.');
-        this.logger.warn(`Calendar read failed for ${userId}: ${(err as Error).message}`);
+      const { day, extra, dataGaps } = await this.collectFacts(organizationId, userId, date, timezone, now);
+      if (opts.trigger === 'login' && date < businessDayOf(timezone, now)) {
+        dataGaps.push(`This report was missed on ${date} and was generated when the employee next signed in; work still open shows its state at that time.`);
       }
-
-      try {
-        const sent = await this.reader.find('email_intelligence_items', { organizationId, userId, sentAt: { $gte: start, $lt: end } }, { limit: 500 });
-        extra.repliesSent = sent.length;
-        const acts = await this.reader.find('crm_activities', { organizationId, actorUserId: userId, occurredAt: { $gte: start, $lt: end } }, { limit: 100, sort: { occurredAt: -1 } });
-        extra.crmUpdates = acts.map((a) => ({ kind: String(a.kind), entity: String(a.entity), customerName: a.customerName, value: a.value, currency: a.currency, at: new Date(a.occurredAt) }));
-      } catch (err) {
-        extra.activityReadable = false;
-        dataGaps.push('Email and CRM activity counts could not be read.');
-        this.logger.warn(`Activity read failed for ${userId}: ${(err as Error).message}`);
-      }
-
-      const health = await this.syncHealth(organizationId, now);
-      dataGaps.push(...health.notes);
-      extra.syncHealth = health.state;
-      extra.syncNotes = health.notes;
-      // What the person did themself in Haive today (their own status changes / verification requests).
-      extra.ownActions = (await this.query.activity(organizationId, userId, { date, now })).filter((a) => a.actor === userId).length;
 
       const sections = buildSections(day, extra);
       let summary = await this.ai.summarize(organizationId, userId, user.name, date, sections, dataGaps);
@@ -120,6 +110,88 @@ export class EodReportService {
       await this.reports.updateOne({ _id: report._id, status: 'generating' }, { $set: { status: 'failed', error: message.slice(0, 500) } }).exec();
       return { report: null, created: false, status: 'failed' };
     }
+  }
+
+  /** Whether this person's report for that day has been generated. */
+  async hasReport(organizationId: string, userId: string, date: string): Promise<boolean> {
+    return !!(await this.reports.exists({ organizationId, userId, date, status: 'generated' }));
+  }
+
+  /**
+   * The first business day automation tracked this person: their earliest report,
+   * or the day their first task was collected (never before their account existed).
+   * Null when there is neither, so nothing is back-filled for them.
+   */
+  async firstTrackedDay(organizationId: string, userId: string): Promise<string | null> {
+    const timezone = await this.config.effectiveTimezone(organizationId);
+    const [report, task, user] = await Promise.all([
+      this.reports.findOne({ organizationId, userId }).sort({ date: 1 }).select('date').lean().exec(),
+      this.query.firstTaskAt(organizationId, userId),
+      this.users.findOne({ _id: userId, organizationId }).select('createdAt').lean().exec(),
+    ]);
+    const candidates = [report?.date, task ? businessDayOf(timezone, task) : undefined].filter((d): d is string => !!d).sort();
+    if (candidates.length === 0) return null;
+    const created = (user as { createdAt?: Date } | null)?.createdAt;
+    const joined = created ? businessDayOf(timezone, created) : undefined;
+    return joined && joined > candidates[0] ? joined : candidates[0];
+  }
+
+  /** Everything a report rests on, read from the task data and the connected platforms (shared by the report and the live preview). */
+  private async collectFacts(organizationId: string, userId: string, date: string, timezone: string, now: Date) {
+    const day = await this.query.dayView(organizationId, userId, { date, now });
+    const { start, end } = businessDayRange(timezone, date, date);
+    const dataGaps: string[] = [];
+    const extra: ExtraFacts = { meetings: { source: 'not_connected', items: [] }, repliesSent: 0, crmUpdates: [], activityReadable: true };
+
+    // No calendar connected for this person: nothing to read (and no outage of the reader can make it look like one).
+    const calendar = this.adapters?.find((a) => a.id === 'calendar');
+    const calendarState = calendar ? await calendar.connection(organizationId, userId).then((c) => c.state).catch(() => null) : null;
+    if (calendarState === 'not_connected') {
+      dataGaps.push('Outlook calendar is not connected, so meetings are not listed.');
+    } else try {
+      const m = await this.ai.meetings(organizationId, userId, start, end);
+      extra.meetings = m.connected ? { source: 'outlook_calendar', items: m.meetings } : { source: 'not_connected', items: [] };
+      if (!m.connected) dataGaps.push('Outlook calendar is not connected, so meetings are not listed.');
+    } catch (err) {
+      extra.meetings = { source: 'unavailable', items: [] };
+      dataGaps.push('Meetings could not be read from the calendar.');
+      this.logger.warn(`Calendar read failed for ${userId}: ${(err as Error).message}`);
+    }
+
+    try {
+      const sent = await this.reader.find('email_intelligence_items', { organizationId, userId, sentAt: { $gte: start, $lt: end } }, { limit: 500 });
+      extra.repliesSent = sent.length;
+      const acts = await this.reader.find('crm_activities', { organizationId, actorUserId: userId, occurredAt: { $gte: start, $lt: end } }, { limit: 100, sort: { occurredAt: -1 } });
+      extra.crmUpdates = acts.map((a) => ({ kind: String(a.kind), entity: String(a.entity), customerName: a.customerName, value: a.value, currency: a.currency, at: new Date(a.occurredAt) }));
+    } catch (err) {
+      extra.activityReadable = false;
+      dataGaps.push('Email and CRM activity counts could not be read.');
+      this.logger.warn(`Activity read failed for ${userId}: ${(err as Error).message}`);
+    }
+
+    const health = await this.syncHealth(organizationId, now, userId);
+    dataGaps.push(...health.notes);
+    extra.syncHealth = health.state;
+    extra.syncNotes = health.notes;
+    // What the person did themself in Haive that day (e.g. reasons they gave).
+    extra.ownActions = (await this.query.activity(organizationId, userId, { date, now })).filter((a) => a.actor === userId).length;
+    return { day, extra, dataGaps };
+  }
+
+  /**
+   * Today's EOD "so far": the same sections the final report will have, analysed
+   * from the verified data at this moment (e.g. when the employee signs in). It is
+   * not stored, not delivered and never replaces the report generated at the EOD time.
+   */
+  async preview(organizationId: string, userId: string, now: Date = new Date()): Promise<EodPreview | null> {
+    const user = await this.users.findOne({ _id: userId, organizationId }).select('name').lean().exec();
+    if (!user) return null;
+    const timezone = await this.config.effectiveTimezone(organizationId);
+    const date = businessDayOf(timezone, now);
+    const { day, extra, dataGaps } = await this.collectFacts(organizationId, userId, date, timezone, now);
+    const sections = buildSections(day, extra);
+    const reasons = this.reasons ? await this.reasons.forTasks(organizationId, userId, [...day.open, ...day.overdue, ...day.unableToVerify].map((t) => t.id)) : [];
+    return { userId, employeeName: user.name, date, timezone, asOf: now, sections, summary: deterministicSummary(user.name, date, sections), dataGaps, reasons };
   }
 
   private async claim(organizationId: string, userId: string, date: string, timezone: string, now: Date, maxAttempts: number, opts: GenerateOptions) {
@@ -156,13 +228,21 @@ export class EodReportService {
    * run at all is "unknown". Either way the report says so instead of reading
    * missing data as an idle employee.
    */
-  async syncHealth(organizationId: string, now: Date): Promise<{ state: EodAssessment['syncHealth']; notes: string[] }> {
+  async syncHealth(organizationId: string, now: Date, userId?: string): Promise<{ state: EodAssessment['syncHealth']; notes: string[] }> {
     const cfg = await this.config.get(organizationId);
-    const runs = await this.runs.find({ organizationId, startedAt: { $gte: new Date(now.getTime() - 24 * 60 * 60 * 1000) } }).sort({ startedAt: -1 }).limit(500).exec();
+    // For one person's report: the organization-wide runs and that person's own runs (e.g. at sign-in) — whichever
+    // checked their sources last decides. Another person's own run never speaks for them.
+    const runs = (await this.runs.find({ organizationId, startedAt: { $gte: new Date(now.getTime() - 24 * 60 * 60 * 1000) } }).sort({ startedAt: -1 }).limit(500).exec()).filter(
+      (r) => !userId || !r.userId || r.userId === userId,
+    );
     const notes: string[] = [];
     let degraded = false;
     let unknown = false;
-    for (const adapterId of cfg.enabledSources) {
+    // The registered sources this organization has on ('*' = all of them); without a registry, what the settings name or recently ran.
+    const ids = this.adapters
+      ? this.adapters.filter((a) => sourceEnabled(cfg, a.id)).map((a) => a.id)
+      : [...new Set([...cfg.enabledSources.filter((s) => s !== '*'), ...(cfg.enabledSources.includes('*') ? runs.map((r) => r.adapterId) : [])])];
+    for (const adapterId of ids) {
       const latest = runs.find((r) => r.adapterId === adapterId);
       if (!latest) {
         unknown = true;

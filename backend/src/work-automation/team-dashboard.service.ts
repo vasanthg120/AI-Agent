@@ -11,6 +11,7 @@ import { EodReport, EodReportDocument } from './schemas/eod-report.schema';
 import { TaskQueryService } from './task-query.service';
 import { hhmmToMinutes, minutesInZone } from './work-scheduler.service';
 import { isAdminLike, WorkAccessService } from './work-access.service';
+import { IntegrationStatusService } from './integration-status.service';
 
 export type ReportState = 'generated' | 'failed' | 'generating' | 'missing' | 'not_due' | 'no_work';
 
@@ -18,7 +19,9 @@ export interface TeamRow {
   userId: string;
   name: string;
   email: string;
-  counts: { open: number; overdue: number; completedToday: number; blocked: number; awaitingVerification: number };
+  counts: { open: number; overdue: number; completedToday: number; blocked: number; unableToVerify: number; reasons: number; completionPct: number; awaitingVerification: number };
+  /** Integrations of this person that are disconnected, need signing in again, or failed to synchronize. */
+  integrationIssues: string[];
   report: { state: ReportState; reportId?: string; generatedAt?: Date; deliveries: { employee?: string; manager?: string } };
 }
 
@@ -33,6 +36,7 @@ export class TeamDashboardService {
     private query: TaskQueryService,
     private config: AutomationConfigService,
     private eodReport: EodReportService,
+    private integrations: IntegrationStatusService,
   ) {}
 
   async dashboard(caller: JwtPayload, opts: { date?: string; now?: Date } = {}) {
@@ -54,10 +58,13 @@ export class TeamDashboardService {
     const reports = ids.length ? await this.reports.find({ organizationId, date, userId: { $in: ids } }).exec() : [];
     const byUser = new Map(reports.map((r) => [r.userId, r]));
     const deliveries = reports.length ? await this.deliveries.find({ organizationId, reportId: { $in: reports.map((r) => r._id.toString()) } }).exec() : [];
+    // Per-person integration health (bounded: the dashboard of a very large organization skips it rather than stall).
+    const issues = new Map<string, string[]>();
+    if (ids.length <= 200) for (const id of ids) issues.set(id, await this.integrations.issuesFor(organizationId, id).catch(() => ['Integration status could not be checked.']));
 
     const rows: TeamRow[] = people.map((p) => {
       const id = p._id.toString();
-      const c = counts.get(id) ?? { open: 0, overdue: 0, completedToday: 0, blocked: 0, awaitingVerification: 0 };
+      const c = counts.get(id) ?? { open: 0, overdue: 0, completedToday: 0, blocked: 0, unableToVerify: 0, reasons: 0, completionPct: 0, awaitingVerification: 0 };
       const r = byUser.get(id);
       let state: ReportState;
       if (r) state = r.status;
@@ -70,6 +77,7 @@ export class TeamDashboardService {
         name: p.name,
         email: p.email,
         counts: c,
+        integrationIssues: issues.get(id) ?? [],
         report: {
           state,
           reportId: r?._id.toString(),
@@ -90,6 +98,10 @@ export class TeamDashboardService {
         open: sum((r) => r.counts.open),
         overdue: sum((r) => r.counts.overdue),
         completedToday: sum((r) => r.counts.completedToday),
+        blocked: sum((r) => r.counts.blocked),
+        unableToVerify: sum((r) => r.counts.unableToVerify),
+        reasons: sum((r) => r.counts.reasons),
+        integrationIssues: rows.filter((r) => r.integrationIssues.length > 0).length,
         reportsGenerated: rows.filter((r) => r.report.state === 'generated').length,
         reportsMissing: rows.filter((r) => r.report.state === 'missing' || r.report.state === 'failed').length,
       },

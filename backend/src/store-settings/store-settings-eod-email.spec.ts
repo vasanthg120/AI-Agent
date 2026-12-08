@@ -7,7 +7,7 @@ import { StoreSettingsService } from './store-settings.service';
 
 type EmailTask = { title: string; status: string };
 
-function setup(dayReports: unknown[] | Error) {
+function setup(dayReports: unknown[] | Error, automation?: { enabled: boolean; eligible: string[] | Error }) {
   const sent: { to: string; tasks: EmailTask[] }[] = [];
   const dashboardService = {
     findDayReports: jest.fn(async () => {
@@ -31,6 +31,17 @@ function setup(dayReports: unknown[] | Error) {
     notificationsService as never,
     {} as never,
     mailService as never,
+    ...((automation
+      ? [
+          { get: jest.fn(async () => ({ enabled: automation.enabled })) },
+          {
+            eligibleEmployees: jest.fn(async () => {
+              if (automation.eligible instanceof Error) throw automation.eligible;
+              return automation.eligible;
+            }),
+          },
+        ]
+      : []) as never[]),
   );
   return { service, sent, dashboardService };
 }
@@ -76,5 +87,31 @@ describe('StoreSettingsService.sendEodEmail', () => {
     const { service, sent } = setup(new Error('db down'));
     await (service as never as { sendEodEmail: (...a: unknown[]) => Promise<void> }).sendEodEmail(eodReport, store, ['u1']);
     expect(sent[0].tasks.map((t) => t.title)).toEqual(['Call Acme back', 'Plan tomorrow']);
+  });
+
+  describe('alongside the automated per-employee EOD (work automation)', () => {
+    const send = (s: StoreSettingsService, users: string[]) => (s as never as { sendEodEmail: (...a: unknown[]) => Promise<void> }).sendEodEmail(eodReport, store, users);
+
+    it('does not send a second EOD email to people who get the automated one; others still get this one', async () => {
+      const { service, sent } = setup([eodReport], { enabled: true, eligible: ['u1'] });
+      await send(service, ['u1', 'owner']);
+      expect(sent.map((s) => s.to)).toEqual(['owner@example.com']);
+    });
+
+    it('sends nothing (and marks nothing sent) when everyone is covered by the automated EOD', async () => {
+      const { service, sent, dashboardService } = setup([eodReport], { enabled: true, eligible: ['u1', 'u2'] });
+      await send(service, ['u1', 'u2']);
+      expect(sent).toHaveLength(0);
+      expect(dashboardService.markReportEmailStatus).not.toHaveBeenCalled();
+    });
+
+    it('keeps sending to everyone when work automation is switched off, or the check fails', async () => {
+      const off = setup([eodReport], { enabled: false, eligible: ['u1'] });
+      await send(off.service, ['u1', 'u2']);
+      expect(off.sent.map((s) => s.to).sort()).toEqual(['u1@example.com', 'u2@example.com']);
+      const broken = setup([eodReport], { enabled: true, eligible: new Error('db down') });
+      await send(broken.service, ['u1']);
+      expect(broken.sent.map((s) => s.to)).toEqual(['u1@example.com']);
+    });
   });
 });

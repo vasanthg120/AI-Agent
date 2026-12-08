@@ -25,6 +25,9 @@ class StubAdapter implements TaskSourceAdapter {
     if (this.fail) throw new Error(this.fail);
     return this.result;
   }
+  async connection() {
+    return { state: 'connected' as const };
+  }
 }
 
 describe('TaskSyncService', () => {
@@ -65,13 +68,54 @@ describe('TaskSyncService', () => {
     expect(tasks.docs[0]).toMatchObject({ organizationId: 'org1', assignedTo: sanjay, status: 'pending', isActive: true, sourcePlatform: 'hoops', sourceRecordId: 'd1' });
   });
 
-  it('keeps source-owned fields fresh but never overwrites a status the employee set', async () => {
+  it('keeps source-owned fields fresh, records the assigned day and the verification time', async () => {
     setResult([open({ assignedTo: sanjay })]);
     await apply();
-    tasks.docs[0].status = 'in_progress';
+    expect(tasks.docs[0]).toMatchObject({ assignedDate: '2026-11-24', verification: 'verified', lastVerifiedAt: NOW });
     setResult([open({ assignedTo: sanjay, title: 'Close deal: Caps (renamed)', priority: 'urgent' })]);
     expect(await apply()).toMatchObject({ updated: 1 });
-    expect(tasks.docs[0]).toMatchObject({ title: 'Close deal: Caps (renamed)', priority: 'urgent', status: 'in_progress' });
+    expect(tasks.docs[0]).toMatchObject({ title: 'Close deal: Caps (renamed)', priority: 'urgent', status: 'pending', assignedDate: '2026-11-24' });
+  });
+
+  it('the open state is the source\'s own: a status set by hand is overwritten by the next sync', async () => {
+    setResult([open({ assignedTo: sanjay })]);
+    await apply();
+    // e.g. left over from the retired manual flow, or written straight into the database
+    tasks.docs[0].status = 'awaiting_verification';
+    await apply();
+    expect(tasks.docs[0].status).toBe('pending');
+    setResult([open({ assignedTo: sanjay, workState: 'in_progress' })]);
+    await apply();
+    expect(tasks.docs[0].status).toBe('in_progress');
+    setResult([open({ assignedTo: sanjay, workState: 'blocked' })]);
+    await apply();
+    expect(tasks.docs[0].status).toBe('blocked');
+    expect(events.docs.filter((e) => e.type === 'status_changed').map((e) => `${e.from}->${e.to}`)).toEqual(['awaiting_verification->pending', 'pending->in_progress', 'in_progress->blocked']);
+  });
+
+  it('marks work "unable to verify" when the source cannot prove it, and clears it once the source can', async () => {
+    setResult([open({ assignedTo: sanjay, unverifiable: 'The meeting has ended; attendance is not recorded.' })]);
+    await apply();
+    expect(tasks.docs[0]).toMatchObject({ status: 'pending', verification: 'unavailable', verificationNote: 'The meeting has ended; attendance is not recorded.' });
+    expect(events.docs.some((e) => e.type === 'verification_unavailable')).toBe(true);
+    setResult([open({ assignedTo: sanjay })]);
+    await apply();
+    expect(tasks.docs[0].verification).toBe('verified');
+    expect(tasks.docs[0].verificationNote).toBeUndefined();
+  });
+
+  it('a run that could not check part of its scope marks only that part unverified (stale data marks everything in it)', async () => {
+    setResult([open({ assignedTo: sanjay }), open({ assignedTo: ravi, sourceRecordId: 'r1' }), open({ assignedTo: ravi, sourceRecordId: 'r2', sourcePlatform: 'pantheras' })]);
+    await apply();
+    // Ravi's mailbox failed this time: his unseen task is unverifiable; Sanjay's stays verified.
+    adapter.result = { tasks: [open({ assignedTo: sanjay })], complete: false, unresolved: 0, unverified: [{ userId: ravi, reason: 'Mailbox could not be read.' }] };
+    await apply();
+    expect(tasks.docs.find((t) => t.sourceRecordId === 'd1')!.verification).toBe('verified');
+    expect(tasks.docs.find((t) => t.sourceRecordId === 'r1')).toMatchObject({ verification: 'unavailable', verificationNote: 'Mailbox could not be read.', isActive: true });
+    // A CRM whose own import fails: even what it listed is stale.
+    adapter.result = { tasks: [open({ assignedTo: ravi, sourceRecordId: 'r2', sourcePlatform: 'pantheras' })], complete: false, unresolved: 0, unverified: [{ sourcePlatform: 'pantheras', reason: 'Pantheras sync is failing.', staleData: true }] };
+    await apply();
+    expect(tasks.docs.find((t) => t.sourceRecordId === 'r2')).toMatchObject({ verification: 'unavailable', verificationNote: 'Pantheras sync is failing.' });
   });
 
   it('completes only with source evidence and keeps that evidence', async () => {
@@ -132,6 +176,21 @@ describe('TaskSyncService', () => {
     expect(events.docs.filter((e) => e.type === 'reactivated')).toHaveLength(1);
   });
 
+  it('a source that could not be read (e.g. a disconnected CRM) never closes its tasks: they read "Unable to verify" instead', async () => {
+    setResult([open({ assignedTo: sanjay, sourcePlatform: 'pantheras' }), open({ assignedTo: sanjay, sourceRecordId: 'h2', title: 'Hoops work' })]);
+    await apply();
+    // Pantheras is disconnected: the read is "complete" for what is connected, and lists nothing from Pantheras.
+    adapter.result = {
+      tasks: [open({ assignedTo: sanjay, sourceRecordId: 'h2', title: 'Hoops work' })],
+      complete: true,
+      unresolved: 0,
+      unverified: [{ sourcePlatform: 'pantheras', reason: 'Pantheras is no longer connected to Haive.', staleData: true }],
+    };
+    expect(await apply()).toMatchObject({ deactivated: 0 });
+    expect(tasks.docs.find((t) => t.sourcePlatform === 'pantheras')).toMatchObject({ isActive: true, status: 'pending', verification: 'unavailable', verificationNote: 'Pantheras is no longer connected to Haive.' });
+    expect(tasks.docs.find((t) => t.sourceRecordId === 'h2')).toMatchObject({ isActive: true, verification: 'verified' });
+  });
+
   it('a one-employee sync never deactivates another employee tasks', async () => {
     setResult([open({ assignedTo: sanjay }), open({ assignedTo: ravi, sourceRecordId: 'r1' })]);
     await apply();
@@ -178,6 +237,36 @@ describe('TaskSyncService', () => {
     expect((await service.syncUser('org1', sanjay, 'login')).skipped).toBe('recently_synced');
     expect((await service.syncUser('org1', sanjay, 'manual', { force: true })).runs).toHaveLength(2);
     expect(good.calls[0]).toMatchObject({ organizationId: 'org1', userId: sanjay, timezone: 'Asia/Kolkata' });
+  });
+
+  it('a failing integration marks its own open tasks "unable to verify" and leaves other sources alone', async () => {
+    setResult([open({ assignedTo: sanjay })]);
+    await apply();
+    const email = new StubAdapter('email');
+    email.result = { tasks: [], complete: false, unresolved: 0 };
+    adapter.fail = 'token expired';
+    service = new TaskSyncService(tasks as never, events as never, runs as never, state as never, users as never, [adapter, email], configService);
+    const out = await service.syncUser('org1', sanjay, 'manual', { force: true });
+    expect(out.runs.map((r) => `${r.adapterId}:${r.status}`)).toEqual(['crm:failed', 'email:partial']);
+    expect(tasks.docs[0]).toMatchObject({ status: 'pending', verification: 'unavailable' });
+    expect(String(tasks.docs[0].verificationNote)).toContain('token expired');
+  });
+
+  it('discovers sources dynamically: "*" runs every registered adapter, a narrowed list only those', async () => {
+    const email = new StubAdapter('email');
+    service = new TaskSyncService(tasks as never, events as never, runs as never, state as never, users as never, [adapter, email], configService);
+    expect(service.enabledAdapters({ ...DEFAULT_AUTOMATION_CONFIG }).map((a) => a.id)).toEqual(['crm', 'email']);
+    expect(service.enabledAdapters({ ...DEFAULT_AUTOMATION_CONFIG, enabledSources: ['email'] }).map((a) => a.id)).toEqual(['email']);
+  });
+
+  it('abandon gives a claim back without marking it finished; release records the finish time', async () => {
+    expect(await service.claim('org1', 'todo-gen:2026-11-24', 86_400_000, NOW)).toBe(true);
+    await service.abandon('org1', 'todo-gen:2026-11-24');
+    expect(await service.finishedAt('org1', 'todo-gen:2026-11-24')).toBeNull();
+    expect(await service.claim('org1', 'todo-gen:2026-11-24', 86_400_000, NOW)).toBe(true);
+    await service.release('org1', 'todo-gen:2026-11-24');
+    expect(await service.finishedAt('org1', 'todo-gen:2026-11-24')).toBeInstanceOf(Date);
+    expect(await service.claim('org1', 'todo-gen:2026-11-24', 86_400_000, NOW)).toBe(false);
   });
 
   it('does nothing when the organization turned the automation off', async () => {

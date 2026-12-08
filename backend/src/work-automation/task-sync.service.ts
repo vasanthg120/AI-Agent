@@ -1,4 +1,4 @@
-import { Inject, Injectable, Logger } from '@nestjs/common';
+import { Inject, Injectable, Logger, Optional } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { Model } from 'mongoose';
 import { User, UserDocument } from '../users/schemas/user.schema';
@@ -7,8 +7,10 @@ import { AutomationConfigService } from './automation-config.service';
 import { WorkSyncRun, WorkSyncRunDocument, WorkSyncState, WorkSyncStateDocument, SyncTrigger } from './schemas/work-sync.schema';
 import { WorkTaskEvent, WorkTaskEventDocument, TaskEventType } from './schemas/work-task-event.schema';
 import { WorkTask, WorkTaskDocument } from './schemas/work-task.schema';
-import { SourceTask } from './task-types';
+import { SourceTask, sourceEnabled } from './task-types';
 import { scrubSecrets } from '../common/security/redact';
+import { businessDayOf } from '../common/business-day';
+import { VerifiedRewardsService } from './verified-rewards.service';
 
 export interface ApplyCounts {
   fetched: number;
@@ -32,10 +34,11 @@ const sameTime = (a?: Date | null, b?: Date | null) => (a ? a.getTime() : null) 
  * Pulls assigned work from the registered source adapters into work_tasks.
  * Idempotent: a task is keyed by (organization, platform, type, source record id),
  * so any number of syncs — login, scheduled, final-before-EOD, overlapping —
- * converge on the same rows. The sync only ever changes what the source
- * owns (title, due date, priority, source status, assignee) and records
- * completion when the source itself proves it; statuses a person set
- * (in progress, blocked, awaiting verification) are never overwritten by it.
+ * converge on the same rows. Every status is system-owned: the open state
+ * (pending / in progress / blocked) is the source's own, completion is recorded
+ * only when the source proves it, and each run records whether it could verify
+ * the task against its source (verification / lastVerifiedAt). No person can
+ * set any of these in Haive.
  */
 @Injectable()
 export class TaskSyncService {
@@ -49,6 +52,7 @@ export class TaskSyncService {
     @InjectModel(User.name) private users: Model<UserDocument>,
     @Inject(SOURCE_ADAPTERS) private adapters: TaskSourceAdapter[],
     private config: AutomationConfigService,
+    @Optional() private rewards?: VerifiedRewardsService,
   ) {}
 
   // ---- public entry points ----
@@ -111,29 +115,83 @@ export class TaskSyncService {
     await this.state.updateOne({ organizationId, scopeKey }, { $set: { lastFinishedAt: new Date() }, $unset: { lockedUntil: '' } }).exec();
   }
 
+  /** Gives a claim back WITHOUT recording it as finished, so the next caller may run it again (e.g. the work could not start). */
+  async abandon(organizationId: string, scopeKey: string): Promise<void> {
+    await this.state.updateOne({ organizationId, scopeKey }, { $unset: { lockedUntil: '', lastStartedAt: '' } }).exec();
+  }
+
+  /** When a scope last finished (e.g. today's daily To-Do generation), or null. */
+  async finishedAt(organizationId: string, scopeKey: string): Promise<Date | null> {
+    const row = await this.state.findOne({ organizationId, scopeKey }).lean().exec();
+    return (row as { lastFinishedAt?: Date } | null)?.lastFinishedAt ?? null;
+  }
+
+  /** The registered sources this organization has switched on (all of them unless an admin narrowed the list). */
+  enabledAdapters(config: CollectContext['config']): TaskSourceAdapter[] {
+    return this.adapters.filter((a) => sourceEnabled(config, a.id));
+  }
+
   // ---- adapter loop ----
 
   private async runAdapters(args: { organizationId: string; userId?: string; trigger: SyncTrigger; now: Date; config: CollectContext['config'] }): Promise<SyncOutcome['runs']> {
     const out: SyncOutcome['runs'] = [];
-    const enabled = this.adapters.filter((a) => args.config.enabledSources.includes(a.id));
     const timezone = await this.config.effectiveTimezone(args.organizationId, args.config);
-    for (const adapter of enabled) {
+    for (const adapter of this.enabledAdapters(args.config)) {
       const startedAt = new Date();
       try {
         const result = await adapter.collect({ organizationId: args.organizationId, userId: args.userId, now: args.now, config: args.config, timezone });
-        const counts = await this.applyBatch(args.organizationId, adapter, result, args.userId, `sync:${adapter.id}`, args.now);
+        const counts = await this.applyBatch(args.organizationId, adapter, result, args.userId, `sync:${adapter.id}`, args.now, timezone);
         const status = result.complete ? 'ok' : 'partial';
-        await this.recordRun(args, adapter.id, status, startedAt, { ...counts, unresolved: result.unresolved });
+        await this.recordRun(args, adapter.id, status, startedAt, { ...counts, unresolved: result.unresolved }, result.unverified?.length ? result.unverified.map((u) => u.reason).join(' ').slice(0, 500) : undefined);
         out.push({ adapterId: adapter.id, status, counts });
       } catch (err) {
-        // One failing integration must not stop the others; the failure is visible on the admin monitor.
+        // One failing integration must not stop the others; the failure is visible on the admin monitor,
+        // and this source's open tasks in scope read "Unable to verify" instead of keeping a stale verdict.
         const message = scrubSecrets((err as Error).message);
         this.logger.error(`Sync "${adapter.id}" failed for org ${args.organizationId}: ${message}`);
         await this.recordRun(args, adapter.id, 'failed', startedAt, undefined, message).catch(() => undefined);
+        await this.markUnavailable(args.organizationId, adapter, { userId: args.userId }, `${adapter.label} could not be read: ${message}`.slice(0, 300), `sync:${adapter.id}`, null).catch(() => undefined);
         out.push({ adapterId: adapter.id, status: 'failed', error: message });
       }
     }
+    // Points for work the sources proved done (once per task); never blocks the sync.
+    if (this.rewards) {
+      await this.rewards.awardVerified(args.organizationId, { userId: args.userId, now: args.now }).catch((err: Error) => this.logger.warn(`Awarding verified points failed for org ${args.organizationId}: ${err.message}`));
+    }
     return out;
+  }
+
+  /**
+   * Marks open tasks of one source in a scope as "Unable to verify". Tasks whose
+   * key is in `exceptSeen` were just read successfully and are left verified.
+   */
+  private async markUnavailable(
+    organizationId: string,
+    adapter: TaskSourceAdapter,
+    scope: { userId?: string; sourcePlatform?: string },
+    reason: string,
+    actor: string,
+    exceptSeen: Set<string> | null,
+  ): Promise<number> {
+    const rows = await this.tasks
+      .find({
+        organizationId,
+        sourceType: { $in: [...adapter.sourceTypes] },
+        isActive: true,
+        status: { $ne: 'completed' },
+        ...(scope.userId ? { assignedTo: scope.userId } : {}),
+        ...(scope.sourcePlatform ? { sourcePlatform: scope.sourcePlatform } : {}),
+      })
+      .exec();
+    let n = 0;
+    for (const task of rows) {
+      if (exceptSeen?.has(keyOf(task))) continue;
+      if (task.verification === 'unavailable' && task.verificationNote === reason) continue;
+      await this.tasks.updateOne({ _id: task._id }, { $set: { verification: 'unavailable', verificationNote: reason } }).exec();
+      if (task.verification !== 'unavailable') await this.log(task, 'verification_unavailable', actor, task.verification ?? null, 'unavailable', reason);
+      n += 1;
+    }
+    return n;
   }
 
   private async recordRun(
@@ -164,8 +222,9 @@ export class TaskSyncService {
 
   // ---- the idempotent upsert ----
 
-  async applyBatch(organizationId: string, adapter: TaskSourceAdapter, result: CollectResult, scopeUserId: string | undefined, actor: string, now: Date): Promise<ApplyCounts> {
+  async applyBatch(organizationId: string, adapter: TaskSourceAdapter, result: CollectResult, scopeUserId: string | undefined, actor: string, now: Date, timezone?: string): Promise<ApplyCounts> {
     const counts: ApplyCounts = { fetched: result.tasks.length, created: 0, updated: 0, completed: 0, deactivated: 0, skippedAssignee: 0 };
+    const assignedDate = businessDayOf(timezone ?? (await this.config.effectiveTimezone(organizationId)), now);
 
     // Only active people of THIS organization can be assigned work, whatever the source claims.
     const assignees = [...new Set(result.tasks.map((t) => t.assignedTo))];
@@ -180,10 +239,19 @@ export class TaskSyncService {
         continue;
       }
       seen.add(keyOf(t));
-      await this.applyOne(organizationId, t, actor, now, counts);
+      await this.applyOne(organizationId, t, actor, now, counts, assignedDate);
+    }
+
+    // What this run could not check: those open tasks read "Unable to verify" (see CollectResult.unverified).
+    for (const u of result.unverified ?? []) {
+      if (scopeUserId && u.userId && u.userId !== scopeUserId) continue;
+      await this.markUnavailable(organizationId, adapter, { userId: u.userId ?? scopeUserId, sourcePlatform: u.sourcePlatform }, u.reason, actor, u.staleData ? null : seen);
     }
 
     if (result.complete) {
+      // Data that could not be read (a disconnected CRM, a failing import) proves nothing: those tasks are kept as they are.
+      const stale = (result.unverified ?? []).filter((u) => u.staleData);
+      const unreadable = (task: WorkTaskDocument) => stale.some((u) => (!u.sourcePlatform || u.sourcePlatform === task.sourcePlatform) && (!u.userId || u.userId === task.assignedTo));
       const live = await this.tasks
         .find({
           organizationId,
@@ -194,7 +262,7 @@ export class TaskSyncService {
         })
         .exec();
       for (const task of live) {
-        if (seen.has(keyOf(task))) continue;
+        if (seen.has(keyOf(task)) || unreadable(task)) continue;
         await this.deactivate(task, 'no_longer_actionable_in_source', actor, now);
         counts.deactivated += 1;
       }
@@ -202,7 +270,7 @@ export class TaskSyncService {
     return counts;
   }
 
-  private async applyOne(organizationId: string, t: SourceTask, actor: string, now: Date, counts: ApplyCounts): Promise<void> {
+  private async applyOne(organizationId: string, t: SourceTask, actor: string, now: Date, counts: ApplyCounts, assignedDate: string): Promise<void> {
     const natural = { organizationId, sourcePlatform: t.sourcePlatform, sourceType: t.sourceType, sourceRecordId: t.sourceRecordId };
     let existing = await this.tasks.findOne(natural).exec();
 
@@ -213,7 +281,12 @@ export class TaskSyncService {
         if (existing.status === 'completed') return;
         const evidence = t.closure.evidence;
         const from = existing.status;
-        await this.tasks.updateOne({ _id: existing._id }, { $set: { status: 'completed', completionEvidence: evidence, completedAt: evidence.at, isActive: true, lastSyncedAt: now, sourceStatus: t.sourceStatus }, $unset: { inactiveReason: '' } }).exec();
+        await this.tasks
+          .updateOne(
+            { _id: existing._id },
+            { $set: { status: 'completed', completionEvidence: evidence, completedAt: evidence.at, isActive: true, lastSyncedAt: now, sourceStatus: t.sourceStatus, verification: 'verified', lastVerifiedAt: now }, $unset: { inactiveReason: '', verificationNote: '' } },
+          )
+          .exec();
         await this.log(existing, 'completed', actor, from, 'completed', evidence.detail);
         counts.completed += 1;
       } else if (existing.isActive && existing.status !== 'completed') {
@@ -222,6 +295,9 @@ export class TaskSyncService {
       }
       return;
     }
+
+    const workState = t.workState ?? 'pending';
+    const verification = t.unverifiable ? { verification: 'unavailable' as const, verificationNote: t.unverifiable } : { verification: 'verified' as const, lastVerifiedAt: now };
 
     if (!existing) {
       try {
@@ -232,7 +308,9 @@ export class TaskSyncService {
           description: t.description,
           priority: t.priority,
           dueDate: t.dueDate,
-          status: 'pending',
+          status: workState,
+          assignedDate,
+          ...verification,
           isActive: true,
           sourceUrl: t.sourceUrl,
           sourceStatus: t.sourceStatus,
@@ -242,7 +320,8 @@ export class TaskSyncService {
           lastSeenOpenAt: now,
           meta: t.meta ?? {},
         });
-        await this.log(created, 'created', actor, undefined, 'pending', t.title);
+        await this.log(created, 'created', actor, undefined, workState, t.title);
+        if (t.unverifiable) await this.log(created, 'verification_unavailable', actor, undefined, 'unavailable', t.unverifiable);
         counts.created += 1;
         return;
       } catch (err) {
@@ -283,16 +362,34 @@ export class TaskSyncService {
       changed = true;
     }
     // The source says it is open again after we recorded it done: the source is the truth,
-    // unless a person confirmed it and the source has not changed since.
+    // unless a person confirmed it (legacy manual verification) and the source has not changed since.
+    let keepsCompletion = false;
     if (existing.status === 'completed') {
       const manual = existing.completionEvidence?.type === 'manual_verified';
       const sourceMovedOn = !!t.sourceUpdatedAt && !!existing.completedAt && t.sourceUpdatedAt.getTime() > existing.completedAt.getTime();
       if (!manual || sourceMovedOn) {
-        set.status = 'pending';
+        set.status = workState;
         unset.completionEvidence = '';
         unset.completedAt = '';
-        await this.log(existing, 'status_changed', actor, 'completed', 'pending', 'Reopened: the source shows it open again.');
+        await this.log(existing, 'status_changed', actor, 'completed', workState, 'Reopened: the source shows it open again.');
         changed = true;
+      } else keepsCompletion = true;
+    } else if (existing.status !== workState) {
+      // The open state is the source's own (it also retires any status set by hand under the old manual flow).
+      set.status = workState;
+      await this.log(existing, 'status_changed', actor, existing.status, workState, 'Status taken from the source.');
+      changed = true;
+    }
+
+    if (!keepsCompletion) {
+      if (t.unverifiable) {
+        set.verification = 'unavailable';
+        set.verificationNote = t.unverifiable;
+        if (existing.verification !== 'unavailable') await this.log(existing, 'verification_unavailable', actor, existing.verification ?? null, 'unavailable', t.unverifiable);
+      } else {
+        set.verification = 'verified';
+        set.lastVerifiedAt = now;
+        unset.verificationNote = '';
       }
     }
 

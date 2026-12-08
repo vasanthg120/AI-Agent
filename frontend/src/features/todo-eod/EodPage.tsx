@@ -1,50 +1,26 @@
 import { useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import toast from 'react-hot-toast';
 import { motion } from 'framer-motion';
-import {
-  FiAlertTriangle,
-  FiBriefcase,
-  FiCalendar,
-  FiCheckCircle,
-  FiClock,
-  FiDownload,
-  FiFileText,
-  FiMail,
-  FiStar,
-  FiSun,
-  FiUserPlus,
-} from 'react-icons/fi';
-import {
-  AnimatedNumber,
-  Badge,
-  Button,
-  Dropdown,
-  EmptyState,
-  PageHeader,
-  SectionCard,
-  Skeleton,
-  StatTile,
-  Tabs,
-} from '@/components/ui';
+import { FiAlertTriangle, FiCalendar, FiCheckCircle, FiClock, FiDownload, FiFileText, FiHelpCircle, FiSlash, FiSun, FiUser, FiUsers } from 'react-icons/fi';
+import { AnimatedNumber, Badge, Button, EmptyState, PageHeader, SectionCard, Skeleton, StatTile, Tabs } from '@/components/ui';
 import { extractErrorMessage } from '@/utils/errors';
-import { dayjs } from '@/utils/date';
-import { todoEodService, type TodoTask } from '@/services/todoEodService';
-import { useStoreToday } from './utils/useStoreToday';
+import { hasRole } from '@/utils/roles';
+import { todayUtc } from '@/utils/date';
+import { useAuthStore } from '@/stores/authStore';
+import { workAutomationService } from '@/services/workAutomationService';
+import type { EodPreview, EodReportDetail, TaskSnapshot } from '@/services/workAutomationService';
+import type { CalendarDaySummary } from '@/services/todoEodService';
+import { EodReportView } from '@/features/work/EodReportView';
+import { platformLabel } from '@/features/work/workUtils';
 import { DateStepper } from './components/DateStepper';
-import { GenerateReportEmptyState } from './components/GenerateReportEmptyState';
 import { MonthCalendar } from './components/MonthCalendar';
-import { PRIORITY_VARIANT } from './components/TaskCard';
+import workStyles from '@/features/work/Work.module.css';
 import styles from './EodPage.module.css';
 
-const VIEW_TABS = [
-  { id: 'report', label: 'Report', icon: <FiFileText /> },
-  { id: 'calendar', label: 'Calendar', icon: <FiCalendar /> },
-];
-
 const EASE = [0.16, 1, 0.3, 1] as const;
+const MANAGING_ROLES = ['owner', 'admin', 'manager'];
 
-// A ring showing what share of the day's tasks got done.
+// A ring showing what share of the day's tracked work was completed with verified evidence.
 function CompletionRing({ done, total }: { done: number; total: number }) {
   const pct = total === 0 ? 0 : Math.round((done / total) * 100);
   const r = 34;
@@ -68,163 +44,109 @@ function CompletionRing({ done, total }: { done: number; total: number }) {
         <span className={styles.ringPct}>
           <AnimatedNumber value={pct} />%
         </span>
-        <span className={styles.ringCaption}>done</span>
+        <span className={styles.ringCaption}>verified</span>
       </span>
     </div>
   );
 }
 
-// A labelled figure with a bar showing it as a share of `max`.
-function MeterRow({ label, value, max }: { label: string; value: number; max: number }) {
-  const pct = max === 0 ? 0 : Math.min(100, (value / max) * 100);
-  return (
-    <div className={styles.meterRow}>
-      <div className={styles.meterTop}>
-        <span>{label}</span>
-        <span className={styles.detailValue}>
-          <AnimatedNumber value={value} />
-        </span>
-      </div>
-      <div className={styles.meterTrack}>
-        <motion.div
-          className={styles.meterFill}
-          initial={{ width: 0 }}
-          animate={{ width: `${pct}%` }}
-          transition={{ duration: 0.8, ease: EASE, delay: 0.15 }}
-        />
-      </div>
-    </div>
-  );
+function reportCsv(r: EodReportDetail): string {
+  const s = r.sections;
+  if (!s) return '';
+  const reasons = new Map((r.reasons ?? []).map((x) => [x.taskId, x.reason]));
+  const rows: string[][] = [['Group', 'Title', 'Platform', 'Priority', 'Due', 'Evidence / note', 'Reason']];
+  const add = (group: string, items: TaskSnapshot[]) =>
+    items.forEach((t) => rows.push([group, t.title, platformLabel(t.sourcePlatform), t.priority, t.dueDate ?? '', t.evidence?.detail ?? t.verificationNote ?? '', reasons.get(t.taskId) ?? '']));
+  add('Completed', s.completed);
+  add('Overdue', s.overdue);
+  add('Blocked', s.blocked);
+  add('Unable to verify', s.unableToVerify ?? []);
+  add('Pending', s.pending);
+  const cell = (v: string) => (/[",\n]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v);
+  return rows.map((row) => row.map(cell).join(',')).join('\n');
 }
 
-function TaskList({ tasks, showOverdue }: { tasks: TodoTask[]; showOverdue?: boolean }) {
-  return (
-    <div className={styles.taskList}>
-      {tasks.map((task, i) => (
-        <motion.div
-          key={task.id}
-          className={styles.taskRow}
-          initial={{ opacity: 0 }}
-          animate={{ opacity: 1 }}
-          transition={{ duration: 0.25, delay: Math.min(i, 10) * 0.03 }}
-        >
-          <span>{task.title}</span>
-          <div className={styles.taskRowBadges}>
-            {showOverdue && task.isOverdue && <Badge variant="danger">Overdue</Badge>}
-            <Badge variant={PRIORITY_VARIANT[task.priority]}>{task.priority}</Badge>
-          </div>
-        </motion.div>
-      ))}
-    </div>
-  );
-}
-
-// A real, separate EOD page — previously the only place an EOD report's own
-// content (DailyReport.summary) ever rendered anywhere in the whole
-// frontend was a truncated line on the owner/admin-only Agent Activity
-// dashboard (AgentFocusedView.tsx); an ordinary user had no way to see
-// their own end-of-day report at all. Every figure below (other than the
-// narrative summary itself) is a real, live aggregate — see
-// tasks.service.ts's getEodSummary — never an LLM-narrated approximation,
-// so this can never disagree with what actually happened that day.
-//
-// Report/Calendar tabs + a Download option mirror To-Do's own
-// TodoEodPage.tsx exactly (same Tabs control, same DateStepper, same
-// Dropdown-based export) — reuses todoEodService.downloadExport(), the same
-// task-export endpoint To-Do already uses, scoped to whichever day is being
-// viewed here, so the two pages feel like one consistent feature, not two
-// unrelated ones with different UX for the same kind of action.
+/**
+ * The employee's automatically generated end-of-day report. Generated by the
+ * system at the organization's EOD time from verified source records — there
+ * is no way to generate, create, edit or rewrite it here, and the server has no
+ * route for it either. The only input is a reason for unfinished work, which is
+ * stored apart from the report.
+ */
 export function EodPage() {
+  const user = useAuthStore((state) => state.user);
+  const viewerId = user?.id ?? '';
+  const canSeeTeam = MANAGING_ROLES.some((role) => hasRole(user, role));
   const queryClient = useQueryClient();
-  const [view, setView] = useState<'report' | 'calendar'>('report');
-  // The store's own date (EOD reports are dated in the store's time zone,
-  // not UTC or the browser's zone) until the user picks another day/month.
-  const { today, ready } = useStoreToday();
+  const [view, setView] = useState<'report' | 'calendar' | 'team'>('report');
+  const [pickedDate, setPickedDate] = useState<string | null>(null);
   const [pickedMonth, setMonth] = useState<string | null>(null);
-  const month = pickedMonth ?? today.slice(0, 7);
-  // The report view is scoped to a single day (EOD reports are per-day) —
-  // default to today, but let the user step back/forward, or jump via the
-  // Calendar tab, to whichever day actually has a generated report.
-  const [pickedDate, setEodDate] = useState<string | null>(null);
-  const eodDate = pickedDate ?? today;
-  const isToday = eodDate === today;
 
-  const { data, isLoading, isError, error, refetch, isFetching } = useQuery({
-    queryKey: ['eod-summary', eodDate],
-    queryFn: () => todoEodService.getEodSummary(eodDate),
-    enabled: ready,
-  });
+  const eod = useQuery({ queryKey: ['work-my-eod', pickedDate], queryFn: () => workAutomationService.myEod(pickedDate ?? undefined) });
+  const today = eod.data?.schedule.date && !pickedDate ? eod.data.schedule.date : null;
+  const date = pickedDate ?? today ?? todayUtc();
+  const month = pickedMonth ?? date.slice(0, 7);
 
-  const { data: calendarData } = useQuery({
-    queryKey: ['eod-calendar', month],
-    queryFn: () => todoEodService.getCalendar(month, 'eod'),
-    enabled: ready && view === 'calendar',
-  });
+  const history = useQuery({ queryKey: ['work-eod-mine', 100], queryFn: () => workAutomationService.myReports(100), enabled: view === 'calendar' });
+  const calendarDays: CalendarDaySummary[] = (history.data ?? [])
+    .filter((r) => r.status === 'generated')
+    .map((r) => ({ date: r.date, reportCount: 1, taskCount: (r.counts?.completed ?? 0) + (r.counts?.pending ?? 0) + (r.counts?.overdue ?? 0), hasUrgent: (r.counts?.overdue ?? 0) > 0 }));
 
-  const handleGenerated = () => {
-    void queryClient.invalidateQueries({ queryKey: ['eod-summary', eodDate] });
-    void queryClient.invalidateQueries({ queryKey: ['eod-calendar', month] });
+  const viewTabs = [
+    { id: 'report', label: 'Report', icon: <FiFileText /> },
+    { id: 'calendar', label: 'Calendar', icon: <FiCalendar /> },
+    ...(canSeeTeam ? [{ id: 'team', label: 'Team', icon: <FiUsers /> }] : []),
+  ];
+
+  const data = eod.data;
+  const report = data?.report ?? null;
+  const refreshEod = () => void queryClient.invalidateQueries({ queryKey: ['work-my-eod'] });
+  const isToday = !pickedDate || pickedDate === data?.schedule.date;
+
+  const shown = report?.status === 'generated' ? report : data?.preview ? previewReport(data.preview) : null;
+  const download = () => {
+    if (!shown) return;
+    const url = URL.createObjectURL(new Blob([reportCsv(shown)], { type: 'text/csv' }));
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `eod-${shown.date}${shown.id ? '' : '-so-far'}.csv`;
+    a.click();
+    URL.revokeObjectURL(url);
   };
-
-  const handleSelectDate = (date: string) => {
-    setEodDate(date);
-    setView('report');
-  };
-
-  const handleDownload = async (format: 'pdf' | 'csv') => {
-    try {
-      await todoEodService.downloadEodExport(format, eodDate);
-    } catch (err) {
-      toast.error(extractErrorMessage(err));
-    }
-  };
-
-  const totalTasks = data ? data.tasksCompleted.length + data.tasksPending.length : 0;
-  const overdueCount = data ? data.tasksPending.filter((t) => t.isOverdue).length : 0;
-  const responseRate = data && data.email.received > 0 ? Math.round((data.email.responded / data.email.received) * 100) : null;
-  const crmMax = data ? Math.max(1, data.crm.dealsCreated, data.crm.dealsUpdated, data.crm.quotesCreated, data.crm.quotesUpdated) : 1;
 
   return (
     <div className={styles.page}>
       <PageHeader
         icon={FiSun}
         title="EOD Report"
-        subtitle="How the day went — tasks, email and CRM activity, summarized at closing time."
+        subtitle="Generated automatically at the end of your working day from what the connected platforms verify."
         actions={
           <>
-            <Tabs items={VIEW_TABS} activeId={view} onChange={(id) => setView(id as 'report' | 'calendar')} />
-            <Dropdown
-              align="right"
-              trigger={
-                <Button type="button" variant="outline" leftIcon={<FiDownload />}>
-                  Download
-                </Button>
-              }
-              items={[
-                { id: 'pdf', label: 'Export as PDF', onSelect: () => void handleDownload('pdf') },
-                { id: 'csv', label: 'Export as CSV', onSelect: () => void handleDownload('csv') },
-              ]}
-            />
+            <Tabs items={viewTabs} activeId={view} onChange={(id) => setView(id as 'report' | 'calendar' | 'team')} />
+            {view === 'report' && (
+              <Button type="button" variant="outline" leftIcon={<FiDownload />} disabled={!shown?.sections} onClick={download}>
+                Download CSV
+              </Button>
+            )}
           </>
         }
       />
 
-      <motion.div
-        key={view === 'calendar' ? 'calendar' : `report-${eodDate}`}
-        className={styles.viewArea}
-        initial={{ opacity: 0 }}
-        animate={{ opacity: 1 }}
-        transition={{ duration: 0.22, ease: EASE }}
-      >
-        {view === 'calendar' ? (
+      <motion.div key={view === 'report' ? `report-${date}` : view} className={styles.viewArea} initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ duration: 0.22, ease: EASE }}>
+        {view === 'team' ? (
+          <TeamEodList />
+        ) : view === 'calendar' ? (
           <SectionCard title="Pick a day" icon={FiCalendar}>
-            <p className={styles.calendarHint}>Days with a dot have an EOD report. Click one to open it.</p>
+            <p className={styles.calendarHint}>Days with a dot have a generated EOD report. Click one to open it.</p>
             <div className={styles.calendarWrap}>
               <MonthCalendar
                 month={month}
-                days={calendarData?.days ?? []}
-                selectedDate={eodDate}
-                onSelectDate={handleSelectDate}
+                days={calendarDays}
+                selectedDate={date}
+                onSelectDate={(d) => {
+                  setPickedDate(d);
+                  setView('report');
+                }}
                 onMonthChange={setMonth}
               />
             </div>
@@ -232,136 +154,157 @@ export function EodPage() {
         ) : (
           <>
             <div className={styles.stepperRow}>
-              <DateStepper date={eodDate} onChange={setEodDate} />
+              <DateStepper date={date} onChange={setPickedDate} />
             </div>
 
-            {isError && !data ? (
+            {eod.isError && !data ? (
               <SectionCard title="Summary" icon={FiFileText}>
                 <EmptyState
                   icon={FiAlertTriangle}
                   title="Couldn't load the EOD report"
-                  description={extractErrorMessage(error)}
+                  description={extractErrorMessage(eod.error)}
                   action={
-                    <Button variant="outline" loading={isFetching} onClick={() => void refetch()}>
+                    <Button variant="outline" loading={eod.isFetching} onClick={() => void eod.refetch()}>
                       Try again
                     </Button>
                   }
                 />
               </SectionCard>
-            ) : isLoading || !data ? (
+            ) : eod.isLoading || !data ? (
               <div className={styles.loading}>
                 <Skeleton height={150} />
-                <div className={styles.statGrid}>
-                  {[0, 1, 2, 3].map((i) => (
-                    <Skeleton key={i} height={96} />
-                  ))}
-                </div>
                 <Skeleton height={220} />
               </div>
-            ) : !data.reportExists ? (
+            ) : (!report || report.status !== 'generated') && data.preview ? (
+              <ReportBody
+                report={previewReport(data.preview)}
+                viewerId={viewerId}
+                onReasonSaved={refreshEod}
+                caption={`Your EOD so far — analysed at ${new Date(data.preview.asOf).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })} from the verified platform data. ${
+                  data.schedule.workingDay === false
+                    ? 'Today is not a working day, so no EOD report is generated automatically.'
+                    : `The final report is generated automatically at ${data.schedule.eodTime} (${data.schedule.timezone}).`
+                }`}
+                preview
+              />
+            ) : !report || report.status !== 'generated' ? (
               <SectionCard title="Summary" icon={FiFileText}>
-                <GenerateReportEmptyState
-                  reportType="eod"
-                  title={isToday ? "Today's EOD report hasn't been generated yet" : 'No EOD report for this day'}
+                <EmptyState
+                  icon={FiClock}
+                  title={
+                    report?.status === 'generating'
+                      ? 'Your EOD report is being generated'
+                      : report?.status === 'failed'
+                        ? 'Generating this EOD report failed; it is retried automatically'
+                        : !isToday
+                          ? 'No EOD report for this day'
+                          : data.schedule.workingDay === false
+                            ? 'Today is not a working day, so no EOD report is generated'
+                            : data.schedule.eodDue
+                            ? 'Your EOD report is being prepared'
+                            : `Your EOD report will be generated automatically at ${data.schedule.eodTime}`
+                  }
                   description={
                     isToday
-                      ? 'It runs automatically near closing time. An admin can generate it now instead of waiting.'
-                      : "This day doesn't have a generated EOD report."
+                      ? `Reports are generated by the system at ${data.schedule.eodTime} (${data.schedule.timezone}) from verified platform activity — even on a day with no activity — and when you sign in after a missed one. Nothing needs to be done by hand.`
+                      : 'No report was generated for this day (for example, automation was off or you had no account yet).'
                   }
-                  showAction={isToday}
-                  onGenerated={handleGenerated}
                 />
               </SectionCard>
             ) : (
-              <>
-                <div className={styles.hero}>
-                  <CompletionRing done={data.tasksCompleted.length} total={totalTasks} />
-                  <div className={styles.heroText}>
-                    <span className={styles.heroTitle}>
-                      {data.tasksCompleted.length} of {totalTasks} tasks completed
-                      {overdueCount > 0 && ` · ${overdueCount} overdue`}
-                    </span>
-                    <span className={styles.heroSub}>
-                      {responseRate !== null
-                        ? `${responseRate}% of incoming emails got a reply`
-                        : 'No incoming email this day'}
-                      {data.reportGeneratedAt && ` · Report generated ${dayjs(data.reportGeneratedAt).format('h:mm A')}`}
-                    </span>
-                  </div>
-                </div>
-
-                {data.narrativeSummary && (
-                  <div className={styles.aiSummary}>
-                    <span className={styles.aiBadge}>
-                      <FiStar /> AI summary
-                    </span>
-                    <p className={styles.narrative}>{data.narrativeSummary}</p>
-                  </div>
-                )}
-
-                <div className={styles.statGrid}>
-                  <StatTile icon={FiCheckCircle} value={data.tasksCompleted.length} label="Tasks completed" />
-                  <StatTile icon={FiClock} value={data.tasksPending.length} label="Tasks pending" />
-                  <StatTile icon={FiMail} value={data.email.received} label="Emails received" />
-                  <StatTile icon={FiMail} value={data.email.responded} label="Emails responded" />
-                  <StatTile icon={FiBriefcase} value={data.crm.dealsCreated + data.crm.quotesCreated} label="New CRM records" />
-                  <StatTile
-                    icon={FiUserPlus}
-                    value={data.newContactsAcrossOrg + data.newAccountsAcrossOrg}
-                    label="New contacts/accounts (org-wide)"
-                  />
-                </div>
-
-                <div className={styles.columns}>
-                  <SectionCard title="Email activity" icon={FiMail}>
-                    <div className={styles.meters}>
-                      <MeterRow label="Received" value={data.email.received} max={Math.max(1, data.email.received, data.email.sent)} />
-                      <MeterRow label="Sent" value={data.email.sent} max={Math.max(1, data.email.received, data.email.sent)} />
-                      <MeterRow label="Responded to" value={data.email.responded} max={Math.max(1, data.email.received)} />
-                      <MeterRow label="Still pending" value={data.email.pending} max={Math.max(1, data.email.received)} />
-                    </div>
-                  </SectionCard>
-
-                  <SectionCard title="CRM activity" icon={FiBriefcase}>
-                    <div className={styles.meters}>
-                      <MeterRow label="Deals created" value={data.crm.dealsCreated} max={crmMax} />
-                      <MeterRow label="Deals updated" value={data.crm.dealsUpdated} max={crmMax} />
-                      <MeterRow label="Quotes created" value={data.crm.quotesCreated} max={crmMax} />
-                      <MeterRow label="Quotes updated" value={data.crm.quotesUpdated} max={crmMax} />
-                    </div>
-                    <div className={styles.orgNote}>
-                      <span>
-                        New contacts (org-wide) <strong>{data.newContactsAcrossOrg}</strong>
-                      </span>
-                      <span>
-                        New accounts (org-wide) <strong>{data.newAccountsAcrossOrg}</strong>
-                      </span>
-                    </div>
-                  </SectionCard>
-                </div>
-
-                <div className={styles.columns}>
-                  <SectionCard title="Tasks completed" icon={FiCheckCircle}>
-                    {data.tasksCompleted.length === 0 ? (
-                      <EmptyState compact icon={FiCheckCircle} title="Nothing completed on this day" />
-                    ) : (
-                      <TaskList tasks={data.tasksCompleted} />
-                    )}
-                  </SectionCard>
-
-                  <SectionCard title="Pending — needs attention" icon={FiClock}>
-                    {data.tasksPending.length === 0 ? (
-                      <EmptyState compact icon={FiClock} title="Nothing left pending" description="Every task was wrapped up." />
-                    ) : (
-                      <TaskList tasks={data.tasksPending} showOverdue />
-                    )}
-                  </SectionCard>
-                </div>
-              </>
+              <ReportBody
+                report={report}
+                viewerId={viewerId}
+                onReasonSaved={refreshEod}
+                caption={[
+                  report.generatedAt && `Generated automatically at ${new Date(report.generatedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`,
+                  report.trigger === 'login' && 'when you signed in',
+                  report.wasMissed && '· generated late',
+                ]
+                  .filter(Boolean)
+                  .join(' ')}
+              />
             )}
           </>
         )}
       </motion.div>
     </div>
+  );
+}
+
+/** The live analysis shaped as a report, so it renders exactly like the generated one (no id: nothing stored). */
+function previewReport(p: EodPreview): EodReportDetail {
+  return { id: '', userId: p.userId, employeeName: p.employeeName, date: p.date, timezone: p.timezone, status: 'generated', wasMissed: false, dataGaps: p.dataGaps, sections: p.sections, summary: p.summary, summarySource: 'deterministic', counts: p.sections.counts, reasons: p.reasons };
+}
+
+function ReportBody({ report, viewerId, onReasonSaved, caption, preview }: { report: EodReportDetail; viewerId: string; onReasonSaved: () => void; caption: string; preview?: boolean }) {
+  const c = report.sections?.counts;
+  const total = c ? c.completed + c.pending + c.overdue + c.blocked + (c.unableToVerify ?? 0) + c.awaitingVerification : 0;
+  return (
+    <>
+      <div className={styles.hero} data-testid={preview ? 'eod-preview' : 'eod-generated'}>
+        <CompletionRing done={c?.completed ?? 0} total={total} />
+        <div className={styles.heroText}>
+          <span className={styles.heroTitle}>
+            {c?.completed ?? 0} of {total} tasks completed with verified evidence
+            {(c?.overdue ?? 0) > 0 && ` · ${c?.overdue} overdue`}
+          </span>
+          <span className={styles.heroSub}>{caption}</span>
+        </div>
+      </div>
+
+      <div className={styles.statGrid} data-testid="eod-counts">
+        <StatTile icon={FiCheckCircle} value={c?.completed ?? 0} label="Completed" />
+        <StatTile icon={FiClock} value={c?.pending ?? 0} label="Pending" />
+        <StatTile icon={FiAlertTriangle} value={c?.overdue ?? 0} label="Overdue" />
+        <StatTile icon={FiSlash} value={c?.blocked ?? 0} label="Blocked" />
+        <StatTile icon={FiHelpCircle} value={c?.unableToVerify ?? 0} label="Unable to verify" />
+      </div>
+
+      <SectionCard title={preview ? 'Today so far' : 'Report'} icon={FiFileText}>
+        <EodReportView report={report} viewerId={viewerId} onReasonSaved={onReasonSaved} preview={preview} />
+      </SectionCard>
+    </>
+  );
+}
+
+/** Managers and admins: today's reports of the people they oversee (read-only). */
+function TeamEodList() {
+  const viewerId = useAuthStore((state) => state.user?.id ?? '');
+  const reports = useQuery({ queryKey: ['work-eod-team'], queryFn: () => workAutomationService.teamReports() });
+  const [open, setOpen] = useState<string | null>(null);
+  if (reports.isLoading) return <Skeleton height={160} />;
+  const rows = reports.data ?? [];
+  if (rows.length === 0) return <EmptyState icon={FiUsers} title="No team EOD reports yet" description="Reports of the people who report to you appear here once they are generated." />;
+  return (
+    <SectionCard title="Team EOD reports" icon={FiUsers}>
+      <div className={workStyles.list}>
+        {rows.map((r) => (
+          <div key={r.id}>
+          <div className={workStyles.row}>
+            <div className={workStyles.rowMain}>
+              <span className={workStyles.title}>
+                <FiUser /> {r.employeeName ?? 'Employee'} — {r.date}
+              </span>
+              <div className={workStyles.meta}>
+                <Badge variant={r.status === 'generated' ? 'success' : r.status === 'failed' ? 'danger' : 'info'}>{r.status}</Badge>
+                {r.counts && (
+                  <span>
+                    {r.counts.completed} completed · {r.counts.pending} pending · {r.counts.overdue} overdue · {r.counts.blocked} blocked · {r.counts.unableToVerify ?? 0} unable to verify
+                  </span>
+                )}
+              </div>
+            </div>
+            <div className={workStyles.actions}>
+              <Button type="button" size="sm" variant="outline" onClick={() => setOpen(open === r.id ? null : r.id)}>
+                {open === r.id ? 'Hide' : 'View'}
+              </Button>
+            </div>
+          </div>
+          {open === r.id && <EodReportView reportId={r.id} viewerId={viewerId} />}
+          </div>
+        ))}
+      </div>
+    </SectionCard>
   );
 }

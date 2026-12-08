@@ -27,6 +27,8 @@ export type AdminRecipient =
 
 const MAX_CHAIN = 10;
 export const ADMIN_MAILBOX_NOT_CONNECTED = 'admin_mailbox_not_connected: the organization admin has no connected Gmail or Outlook mailbox, so the report can only go out through the configured SMTP fallback. Connect a mailbox in Integrations.';
+export const ADMIN_MAILBOX_SHARED =
+  "admin_mailbox_shared: the organization admin's connected mailbox is shared with other people (several Haive accounts connected it), so the report goes to the admin's own sign-in address through the SMTP fallback instead of to, or from, the shared inbox. Connect the admin's personal mailbox to send it from there.";
 
 /**
  * Who receives an employee's EOD report: the responsible admin of the EMPLOYEE'S OWN organization,
@@ -62,8 +64,8 @@ export class EodRecipientResolver {
     if (found.user._id.toString() === employeeId) return { ok: false, reason: 'employee_is_admin' };
 
     const adminId = found.user._id.toString();
-    const mailbox = await this.connectedMailbox(organizationId, adminId, channels);
     const accountEmail = (found.user.email ?? '').trim();
+    const { mailbox, sharedSkipped } = await this.connectedMailbox(organizationId, adminId, channels, accountEmail);
     const recipientEmail = mailbox?.email ?? accountEmail;
     if (!recipientEmail) return { ok: false, reason: 'admin_has_no_email' };
     return {
@@ -72,8 +74,50 @@ export class EodRecipientResolver {
       recipientEmail,
       provider: mailbox?.provider ?? null,
       via: found.via,
-      ...(mailbox ? {} : { warning: ADMIN_MAILBOX_NOT_CONNECTED }),
+      ...(mailbox ? {} : { warning: sharedSkipped ? ADMIN_MAILBOX_SHARED : ADMIN_MAILBOX_NOT_CONNECTED }),
     };
+  }
+
+  /**
+   * The delivery channels `senderUserId` may send through: a Gmail / Outlook channel is dropped when that
+   * person's connected mailbox of that provider is shared (a store or team inbox), so an EOD report is never
+   * sent from a shared inbox as if it were one person's. Other channels (SMTP) and the order are kept.
+   */
+  async sendableChannels(senderUserId: string, channels: string[]): Promise<string[]> {
+    const sender = await this.users.findOne({ _id: senderUserId }).select('email').lean().exec();
+    const accountEmail = ((sender as { email?: string } | null)?.email ?? '').trim();
+    const out: string[] = [];
+    for (const channel of channels) {
+      if (channel === 'gmail' || channel === 'outlook') {
+        const filter = { userId: senderUserId, isActive: true, status: { $ne: 'needs_reauth' } };
+        const conn =
+          channel === 'gmail' ? await this.gmail.findOne(filter).select('email').lean().exec() : await this.outlook.findOne(filter).select('email').lean().exec();
+        if (conn?.email && (await this.isSharedMailbox(channel, conn.email, accountEmail))) continue;
+      }
+      out.push(channel);
+    }
+    return out;
+  }
+
+  /**
+   * Whether a connected mailbox is shared — evidence only, never a guess from its name: people with different
+   * Haive sign-in addresses have each connected the same mailbox. A mailbox whose address is the person's own
+   * sign-in address is always theirs. (One person with accounts in several organizations has one sign-in
+   * address, so that alone never makes their mailbox "shared".)
+   */
+  private async isSharedMailbox(provider: MailProvider, mailboxEmail: string, ownerAccountEmail: string): Promise<boolean> {
+    const address = mailboxEmail.trim().toLowerCase();
+    if (!address || address === ownerAccountEmail.trim().toLowerCase()) return false;
+    const filter = { email: { $in: [...new Set([mailboxEmail, mailboxEmail.trim(), address])] } };
+    const conns =
+      provider === 'gmail'
+        ? await this.gmail.find(filter).select('userId').limit(50).lean().exec()
+        : await this.outlook.find(filter).select('userId').limit(50).lean().exec();
+    const userIds = [...new Set(conns.map((c) => String((c as { userId?: unknown }).userId ?? '')).filter(Boolean))];
+    if (userIds.length < 2) return false;
+    const people = await this.users.find({ _id: { $in: userIds } }).select('email').lean().exec();
+    const signIns = new Set(people.map((p) => ((p as { email?: string }).email ?? '').trim().toLowerCase()).filter(Boolean));
+    return signIns.size > 1;
   }
 
   private async findAdmin(organizationId: string, employeeId: string, managerId: string | undefined, ownerUserId: string | undefined) {
@@ -98,9 +142,15 @@ export class EodRecipientResolver {
     return pick ? { user: pick, via: 'organization_owner_role' as const } : null;
   }
 
-  /** The admin's active, not-needs-reauth mailbox, trying providers in the organization's channel order. */
-  private async connectedMailbox(organizationId: string, adminId: string, channels: string[]): Promise<{ provider: MailProvider; email: string } | null> {
+  /** The admin's active, not-needs-reauth, personal (not shared) mailbox, trying providers in the organization's channel order. */
+  private async connectedMailbox(
+    organizationId: string,
+    adminId: string,
+    channels: string[],
+    accountEmail: string,
+  ): Promise<{ mailbox: { provider: MailProvider; email: string } | null; sharedSkipped: boolean }> {
     const order = channels.filter((c): c is MailProvider => c === 'gmail' || c === 'outlook');
+    let sharedSkipped = false;
     for (const provider of order) {
       const conn =
         provider === 'gmail'
@@ -108,8 +158,14 @@ export class EodRecipientResolver {
           : await this.outlook.findOne({ userId: adminId, isActive: true, status: { $ne: 'needs_reauth' } }).select('email organizationId').lean().exec();
       // A mailbox recorded against another organization is never used for this one.
       const connOrg = (conn as { organizationId?: string } | null)?.organizationId;
-      if (conn?.email && (!connOrg || connOrg === organizationId)) return { provider, email: conn.email.trim().toLowerCase() };
+      if (!conn?.email || (connOrg && connOrg !== organizationId)) continue;
+      // A shared inbox (a store's enquiry mailbox, ...) is not the admin's own address: never deliver to it.
+      if (await this.isSharedMailbox(provider, conn.email, accountEmail)) {
+        sharedSkipped = true;
+        continue;
+      }
+      return { mailbox: { provider, email: conn.email.trim().toLowerCase() }, sharedSkipped };
     }
-    return null;
+    return { mailbox: null, sharedSkipped };
   }
 }

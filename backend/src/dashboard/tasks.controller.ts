@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Param, Patch, Query, Res, UseGuards } from '@nestjs/common';
+import { Controller, ForbiddenException, Get, Patch, Query, Res, UseGuards } from '@nestjs/common';
 import { Response } from 'express';
 import { createBrandedDocument, finalizePagedDocument } from '../common/pdf/branded-pdf';
 import { JwtAuthGuard } from '../common/guards/jwt-auth.guard';
@@ -6,7 +6,6 @@ import { CurrentUser } from '../common/decorators/current-user.decorator';
 import { JwtPayload } from '../auth/jwt-payload.interface';
 import { ExportTasksQueryDto } from './dto/export-tasks-query.dto';
 import { ListTasksQueryDto } from './dto/list-tasks-query.dto';
-import { UpdateTaskStatusDto } from './dto/update-task-status.dto';
 import { TasksExportService } from './tasks-export.service';
 import { TasksService } from './tasks.service';
 import { PermissionExempt } from '../common/permissions/permission.decorator';
@@ -118,8 +117,11 @@ export class TasksController {
     finalizePagedDocument(doc);
   }
 
+  // Retired: the daily To-Do is now generated and completed automatically from the
+  // connected platforms (work-automation). Nobody may set a To-Do task's status by
+  // hand — not from the page and not by calling this endpoint directly.
   @Patch(':id')
-  updateStatus(@Param('id') id: string, @Body() dto: UpdateTaskStatusDto, @CurrentUser() user: JwtPayload) {
-    return this.tasksService.updateStatus(id, dto.status, user);
+  updateStatus() {
+    throw new ForbiddenException('To-Do tasks are completed automatically from the connected platforms and cannot be changed by hand. You can add a reason for unfinished work instead.');
   }
 }

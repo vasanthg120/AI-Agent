@@ -4,7 +4,7 @@ import { Document, Types } from 'mongoose';
 export type WorkSyncRunDocument = WorkSyncRun & Document<Types.ObjectId>;
 export type WorkSyncStateDocument = WorkSyncState & Document<Types.ObjectId>;
 
-export const SYNC_TRIGGERS = ['login', 'schedule', 'eod', 'manual'] as const;
+export const SYNC_TRIGGERS = ['login', 'schedule', 'daily', 'eod', 'manual'] as const;
 export type SyncTrigger = (typeof SYNC_TRIGGERS)[number];
 
 // One adapter run: the integration synchronization monitor the admin page reads.

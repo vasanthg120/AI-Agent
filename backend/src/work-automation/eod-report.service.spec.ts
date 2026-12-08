@@ -36,7 +36,7 @@ describe('EodReportService', () => {
     ai = { meetings: jest.fn(async () => ({ connected: true, meetings: [{ title: 'Standup', start: '2026-11-24T05:00:00', end: '2026-11-24T05:15:00' }] })), summarize: jest.fn(async () => 'AI narrative.') };
     const cfg = { effectiveTimezone: async () => 'Asia/Kolkata', get: async () => ({ ...DEFAULT_AUTOMATION_CONFIG }) } as never;
     const query = new TaskQueryService(tasks as never, events as never, cfg);
-    service = new EodReportService(reports as never, users as never, runs as never, query, cfg, reader, ai as never);
+    service = new EodReportService(reports as never, users as never, runs as never, query, cfg, reader, ai as never, [{ id: 'crm' }, { id: 'email' }] as never);
     for (const adapterId of ['crm', 'email']) await runs.create({ organizationId: 'org1', adapterId, status: 'ok', startedAt: new Date(NOW.getTime() - 3600_000) });
     sanjay = (await users.create({ organizationId: 'org1', email: 'sanjay@pantheras.io', name: 'Sanjay', active: true, reportingManagerId: 'mgr1' }))!._id;
     const base = { organizationId: 'org1', assignedTo: sanjay, isActive: true, sourcePlatform: 'hoops', sourceType: 'deal', priority: 'medium' };
@@ -65,7 +65,7 @@ describe('EodReportService', () => {
     expect(s.crmUpdates).toHaveLength(1);
     expect(s.meetings.items).toHaveLength(1);
     expect(s.nextDayPriorities[0].title).toBe('Overdue quote');
-    expect(s.counts).toEqual({ completed: 1, pending: 1, overdue: 1, blocked: 1, awaitingVerification: 0 });
+    expect(s.counts).toEqual({ completed: 1, pending: 1, overdue: 1, blocked: 1, awaitingVerification: 0, unableToVerify: 0 });
   });
 
   it('sends the AI only the verified sections', async () => {
@@ -105,6 +105,19 @@ describe('EodReportService', () => {
     expect(reports.docs[0].dataGaps).toEqual(expect.arrayContaining([expect.stringContaining('"crm" synchronization failed')]));
   });
 
+  it('judges sync health per person: their own later check counts, another person’s never does', async () => {
+    // The organization-wide run could not read part of the data (e.g. another person's mailbox)...
+    await runs.create({ organizationId: 'org1', adapterId: 'crm', status: 'partial', startedAt: new Date(NOW.getTime() - 3_000_000) });
+    // ...someone else's own later check succeeded: it says nothing about this employee.
+    await runs.create({ organizationId: 'org1', userId: 'someone-else', adapterId: 'crm', status: 'ok', startedAt: new Date(NOW.getTime() - 1_800_000) });
+    expect((await service.syncHealth('org1', NOW, sanjay)).state).toBe('degraded');
+    // This employee's own later check (e.g. at sign-in) read all of their data.
+    await runs.create({ organizationId: 'org1', userId: sanjay, adapterId: 'crm', status: 'ok', startedAt: new Date(NOW.getTime() - 60_000) });
+    expect((await service.syncHealth('org1', NOW, sanjay)).state).toBe('ok');
+    // The organization-level view is unchanged.
+    expect((await service.syncHealth('org1', NOW)).state).toBe('ok');
+  });
+
   it('records a failure, then retries it up to the attempt limit', async () => {
     ai.meetings.mockRejectedValueOnce(new Error('boom')); // handled as a gap, not a failure
     users.docs[0].organizationId = 'elsewhere'; // makes the employee lookup fail
@@ -142,7 +155,7 @@ describe('EodReportService', () => {
   });
 
   it('deterministic summary states only counts and names present in the sections', () => {
-    const empty = buildSections({ userId: 'u', date: DATE, timezone: 'UTC', open: [], overdue: [], completed: [], counts: { open: 0, overdue: 0, completed: 0, blocked: 0, awaitingVerification: 0 } }, { meetings: { source: 'not_connected', items: [] }, repliesSent: 0, crmUpdates: [] });
+    const empty = buildSections({ userId: 'u', date: DATE, timezone: 'UTC', open: [], overdue: [], unableToVerify: [], completed: [], counts: { open: 0, pending: 0, inProgress: 0, overdue: 0, completed: 0, blocked: 0, unableToVerify: 0, awaitingVerification: 0 } }, { meetings: { source: 'not_connected', items: [] }, repliesSent: 0, crmUpdates: [] });
     expect(deterministicSummary('Sanjay', DATE, empty)).toMatch(/Sanjay's end-of-day for 2026-11-24: 0 task\(s\) completed, 0 pending, 0 overdue\.$/);
   });
 

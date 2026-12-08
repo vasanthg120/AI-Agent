@@ -3,7 +3,7 @@ import { Document, SchemaTypes, Types } from 'mongoose';
 
 export type WorkTaskEventDocument = WorkTaskEvent & Document<Types.ObjectId>;
 
-export const TASK_EVENT_TYPES = ['created', 'updated', 'status_changed', 'completed', 'reassigned', 'deactivated', 'reactivated', 'verification_requested'] as const;
+export const TASK_EVENT_TYPES = ['created', 'updated', 'status_changed', 'completed', 'reassigned', 'deactivated', 'reactivated', 'verification_requested', 'verification_unavailable', 'reason_submitted'] as const;
 export type TaskEventType = (typeof TASK_EVENT_TYPES)[number];
 
 // Append-only activity history of a work task: what changed, when, and who or

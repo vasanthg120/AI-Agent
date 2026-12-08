@@ -6,11 +6,12 @@ import { NotificationsModule } from '../notifications/notifications.module';
 import { OrganizationsModule } from '../organizations/organizations.module';
 import { TimelineModule } from '../timeline/timeline.module';
 import { UsersModule } from '../users/users.module';
+import { WorkAutomationModule } from '../work-automation/work-automation.module';
 import { StoreSettingsController } from './store-settings.controller';
 import { StoreSettingsService } from './store-settings.service';
 
 @Module({
-  imports: [OrganizationsModule, AuthModule, ChatModule, DashboardModule, UsersModule, NotificationsModule, TimelineModule],
+  imports: [OrganizationsModule, AuthModule, ChatModule, DashboardModule, UsersModule, NotificationsModule, TimelineModule, WorkAutomationModule],
   controllers: [StoreSettingsController],
   providers: [StoreSettingsService],
 })

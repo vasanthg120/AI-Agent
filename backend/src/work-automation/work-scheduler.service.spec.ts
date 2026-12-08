@@ -116,3 +116,92 @@ describe('WorkSchedulerService.runEodForOrganization', () => {
     expect(eod.generateForUser.mock.calls[0][2]).toBe('2026-11-24');
   });
 });
+
+describe('WorkSchedulerService.ensureDailyGeneration (start-of-day To-Do)', () => {
+  // 03:00Z = 08:30 IST (before a 09:00 start); 04:00Z = 09:30 IST.
+  const BEFORE_START = new Date('2026-11-24T03:00:00.000Z');
+  const AFTER_START = new Date('2026-11-24T04:00:00.000Z');
+  let finished: Map<string, Date>;
+  let locked: Set<string>;
+  let sync: { claim: jest.Mock; release: jest.Mock; abandon: jest.Mock; finishedAt: jest.Mock; syncOrganization: jest.Mock };
+  let notifications: { create: jest.Mock };
+  let scheduler: WorkSchedulerService;
+  let cfg: typeof DEFAULT_AUTOMATION_CONFIG;
+
+  beforeEach(() => {
+    cfg = { ...DEFAULT_AUTOMATION_CONFIG, workdayStart: '09:00', eodTime: '18:00' };
+    finished = new Map();
+    locked = new Set();
+    sync = {
+      claim: jest.fn(async (_o: string, scope: string) => (finished.has(scope) || locked.has(scope) ? false : (locked.add(scope), true))),
+      release: jest.fn(async (_o: string, scope: string) => (locked.delete(scope), finished.set(scope, new Date()))),
+      abandon: jest.fn(async (_o: string, scope: string) => locked.delete(scope)),
+      finishedAt: jest.fn(async (_o: string, scope: string) => finished.get(scope) ?? null),
+      syncOrganization: jest.fn(async () => ({ runs: [{ adapterId: 'crm', status: 'ok' }] })),
+    };
+    notifications = { create: jest.fn(async () => ({})) };
+    const config = { get: async () => cfg, effectiveTimezone: async () => 'Asia/Kolkata' };
+    scheduler = new WorkSchedulerService(new FakeModel() as never, config as never, sync as never, {} as never, {} as never, notifications as never);
+  });
+
+  it('does nothing before the working day starts', async () => {
+    expect(await scheduler.ensureDailyGeneration('org1', { now: BEFORE_START })).toEqual({ state: 'not_due', date: '2026-11-24' });
+    expect(sync.syncOrganization).not.toHaveBeenCalled();
+  });
+
+  it('generates the day exactly once, however often it is asked (scheduler ticks and logins)', async () => {
+    expect(await scheduler.ensureDailyGeneration('org1', { now: AFTER_START })).toEqual({ state: 'generated', date: '2026-11-24' });
+    expect(sync.syncOrganization).toHaveBeenCalledWith('org1', 'daily', expect.anything());
+    expect(await scheduler.ensureDailyGeneration('org1', { now: AFTER_START })).toEqual({ state: 'done', date: '2026-11-24' });
+    expect(await scheduler.ensureDailyGeneration('org1', { now: new Date(AFTER_START.getTime() + 5 * 3600_000) })).toMatchObject({ state: 'done' });
+    expect(sync.syncOrganization).toHaveBeenCalledTimes(1);
+  });
+
+  it('a login after a missed scheduled run catches up the day', async () => {
+    // Server was down all morning: the first call (e.g. a login at 15:00) generates it.
+    expect(await scheduler.ensureDailyGeneration('org1', { now: new Date('2026-11-24T09:30:00.000Z') })).toMatchObject({ state: 'generated' });
+  });
+
+  it('gives the day back when another organization-wide sync holds the lock, and when it fails', async () => {
+    sync.syncOrganization.mockResolvedValueOnce({ skipped: 'already_running', runs: [] });
+    expect(await scheduler.ensureDailyGeneration('org1', { now: AFTER_START })).toMatchObject({ state: 'retry' });
+    expect(finished.size).toBe(0);
+    sync.syncOrganization.mockRejectedValueOnce(new Error('db down'));
+    await expect(scheduler.ensureDailyGeneration('org1', { now: AFTER_START })).rejects.toThrow('db down');
+    expect(finished.size).toBe(0);
+    expect(await scheduler.ensureDailyGeneration('org1', { now: AFTER_START })).toMatchObject({ state: 'generated' });
+  });
+
+  it('a new business day is generated again', async () => {
+    await scheduler.ensureDailyGeneration('org1', { now: AFTER_START });
+    expect(await scheduler.ensureDailyGeneration('org1', { now: new Date('2026-11-25T04:00:00.000Z') })).toEqual({ state: 'generated', date: '2026-11-25' });
+  });
+
+  it('skips a disabled organization', async () => {
+    cfg.enabled = false;
+    expect(await scheduler.ensureDailyGeneration('org1', { now: AFTER_START })).toEqual({ state: 'disabled' });
+  });
+
+  it('reports the day schedule for the pages', async () => {
+    await scheduler.ensureDailyGeneration('org1', { now: AFTER_START });
+    const s = await scheduler.dayStatus('org1', { now: AFTER_START });
+    expect(s).toMatchObject({ date: '2026-11-24', timezone: 'Asia/Kolkata', workdayStart: '09:00', eodTime: '18:00', eodDue: false, enabled: true });
+    expect(s.todoGeneratedAt).toBeInstanceOf(Date);
+    expect((await scheduler.dayStatus('org1', { now: AT_1900_IST })).eodDue).toBe(true);
+  });
+});
+
+describe('WorkSchedulerService EOD notifications', () => {
+  it('tells the employee and their manager in-app when a report is generated', async () => {
+    const notifications = { create: jest.fn(async () => ({})) };
+    const sync = { claim: jest.fn(async () => true), release: jest.fn(async () => undefined), syncOrganization: jest.fn(async () => ({ runs: [] })) };
+    const report = { _id: 'r1', organizationId: 'org1', userId: 'u1', managerId: 'm1', employeeName: 'Sanjay', date: '2026-11-24', sections: { counts: { completed: 2, pending: 1, overdue: 0, blocked: 0, awaitingVerification: 0, unableToVerify: 1 } } };
+    const eod = { eligibleEmployees: jest.fn(async () => ['u1']), generateForUser: jest.fn(async () => ({ report, created: true, status: 'generated' })) };
+    const delivery = { enqueue: jest.fn(async () => []), processDue: jest.fn(async () => 0) };
+    const config = { get: async () => ({ ...DEFAULT_AUTOMATION_CONFIG }), effectiveTimezone: async () => 'Asia/Kolkata' };
+    const scheduler = new WorkSchedulerService(new FakeModel() as never, config as never, sync as never, eod as never, delivery as never, notifications as never);
+    await scheduler.runEodForOrganization('org1', { now: AT_1900_IST });
+    expect(notifications.create.mock.calls.map((c: unknown[]) => c[0])).toEqual(['u1', 'm1']);
+    expect((notifications.create.mock.calls[0] as unknown[])[1]).toMatchObject({ kind: 'system', source: 'work-eod', description: expect.stringContaining('1 unable to verify') });
+  });
+});

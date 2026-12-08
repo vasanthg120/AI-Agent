@@ -25,12 +25,31 @@ export interface CollectResult {
   complete: boolean;
   /** Assignments seen in the source that could not be tied to an employee (also recorded for admin resolution). */
   unresolved: number;
+  /**
+   * Parts of the scope this run could NOT check against the source (a mailbox
+   * that failed to read, a CRM whose own sync is failing, ...). Open tasks of this
+   * adapter matching an entry read "Unable to verify" instead of keeping a stale
+   * verdict; everything else seen in this run is marked verified now.
+   * staleData: what this run did return for that scope is itself out of date
+   * (e.g. the CRM's own import is failing), so even tasks it listed are unverified.
+   * Without it only tasks the run did not see are affected (a partial read).
+   */
+  unverified?: { userId?: string; sourcePlatform?: string; reason: string; staleData?: boolean }[];
+}
+
+/** One integration as one employee has it: connected, not connected, or needing to sign in again. */
+export interface SourceConnection {
+  state: 'connected' | 'not_connected' | 'needs_reauth' | 'error';
+  /** Plain-language detail shown to the employee and their manager. */
+  detail?: string;
+  /** Platforms behind this source for this person (e.g. pantheras, hoops). */
+  platforms?: string[];
 }
 
 /**
- * A source of assigned work. Add GorillaDash or Calendar by implementing this
- * and registering it in WorkAutomationModule (see SOURCE_ADAPTERS) — nothing
- * else changes. An adapter must only return work whose assignee it has
+ * A source of assigned work. Add a platform by implementing this and
+ * registering it in WorkAutomationModule (see SOURCE_ADAPTERS) — the sync,
+ * To-Do, EOD and dashboards discover it from the registry; nothing else changes. An adapter must only return work whose assignee it has
  * verified, never one matched on a display name.
  */
 export interface TaskSourceAdapter {
@@ -42,6 +61,8 @@ export interface TaskSourceAdapter {
   /** The sourceType values this adapter produces. A sync may only deactivate tasks of these types. */
   readonly sourceTypes: readonly string[];
   collect(ctx: CollectContext): Promise<CollectResult>;
+  /** Whether this employee has the integration connected (discovery for the To-Do page and the manager view). */
+  connection(organizationId: string, userId: string): Promise<SourceConnection>;
 }
 
 export const SOURCE_ADAPTERS = 'WORK_AUTOMATION_SOURCE_ADAPTERS';

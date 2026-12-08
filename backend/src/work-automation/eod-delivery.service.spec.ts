@@ -137,6 +137,46 @@ describe('EodDeliveryService', () => {
     expect(deliveries.docs.map((d) => d.channel)).toEqual(['smtp', 'smtp', 'smtp']);
   });
 
+  it('never delivers to, or sends from, a shared inbox: the admin gets it at their own sign-in address through SMTP', async () => {
+    // The same enquiry mailbox is also connected by a different person (another sign-in address): it is a shared inbox.
+    const other = (await users.create({ organizationId: 'org2', email: 'colleague@pantheras.io', name: 'Colleague', active: true }))!._id;
+    await gmail.create({ userId: other, email: 'enquiry@t.nager.fullypromoted.in', isActive: true, status: 'connected' });
+    const gm = transport('gmail', () => ({ ok: true }));
+    const smtp = transport('smtp', () => ({ ok: true }));
+    service.useTransports([gm.t, transport('outlook', () => ({ ok: true })).t, smtp.t]);
+
+    const rows = await enqueue();
+    const adminRow = rows.find((r) => r.role === 'admin')!;
+    expect(adminRow).toMatchObject({ recipientEmail: 'owner-login@t.nager.fullypromoted.in', status: 'pending' });
+    expect(adminRow.warning).toMatch(/^admin_mailbox_shared/);
+    await service.processDue('org1', NOW);
+    expect(gm.calls.filter((c) => c.from === admin || c.to === 'enquiry@t.nager.fullypromoted.in')).toEqual([]);
+    expect(smtp.calls.filter((c) => c.from === admin).map((c) => c.to)).toEqual(['owner-login@t.nager.fullypromoted.in']);
+    expect(deliveries.docs.find((d) => d.role === 'admin')).toMatchObject({ status: 'sent', channel: 'smtp' });
+  });
+
+  it('does not send an employee’s copies from their mailbox when it is a shared inbox', async () => {
+    await outlook.create({ userId: sanjay, email: 'store@t.nager.fullypromoted.in', isActive: true, status: 'connected' });
+    const other = (await users.create({ organizationId: 'org1', email: 'kritika@pantheras.io', name: 'Kritika', active: true }))!._id;
+    await outlook.create({ userId: other, email: 'store@t.nager.fullypromoted.in', isActive: true, status: 'connected' });
+    const ol = transport('outlook', () => ({ ok: true }));
+    const smtp = transport('smtp', () => ({ ok: true }));
+    service.useTransports([transport('gmail', () => ({ ok: false, error: 'Gmail is not connected' })).t, ol.t, smtp.t]);
+    await enqueue();
+    await service.processDue('org1', NOW);
+    expect(ol.calls.filter((c) => c.from === sanjay)).toEqual([]);
+    expect(smtp.calls.filter((c) => c.from === sanjay).map((c) => c.to).sort()).toEqual(['boss@pantheras.io', 'sanjay@pantheras.io']);
+  });
+
+  it('keeps a mailbox only one person connected as theirs, and one person’s several accounts do not make it shared', async () => {
+    // The same person (same sign-in address) with an account in another organization connecting the same mailbox.
+    const twin = (await users.create({ organizationId: 'org2', email: 'owner-login@t.nager.fullypromoted.in', name: 'Admin', active: true }))!._id;
+    await gmail.create({ userId: twin, email: 'enquiry@t.nager.fullypromoted.in', isActive: true, status: 'connected' });
+    const rows = await enqueue();
+    expect(rows.find((r) => r.role === 'admin')).toMatchObject({ recipientEmail: 'enquiry@t.nager.fullypromoted.in' });
+    expect(rows.find((r) => r.role === 'admin')!.warning).toBeUndefined();
+  });
+
   it('retries a failed delivery with backoff and stops at the attempt limit', async () => {
     let ok = false;
     service.useTransports([transport('smtp', () => (ok ? { ok: true } : { ok: false, error: 'SMTP down' })).t]);

@@ -97,6 +97,6 @@ describe('GmailTaskAdapter', () => {
 
   it('with no Gmail connections it is simply empty', async () => {
     reader.data.gmail_connections = [];
-    expect(await adapter.collect(ctx())).toEqual({ tasks: [], complete: true, unresolved: 0 });
+    expect(await adapter.collect(ctx())).toEqual({ tasks: [], complete: true, unresolved: 0, unverified: [] });
   });
 });

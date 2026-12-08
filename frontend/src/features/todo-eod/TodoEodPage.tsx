@@ -1,243 +1,176 @@
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import toast from 'react-hot-toast';
 import { motion } from 'framer-motion';
-import { FiCalendar, FiCheckSquare, FiColumns, FiDownload } from 'react-icons/fi';
-import {
-  Badge,
-  Button,
-  Card,
-  Dropdown,
-  EmptyState,
-  PageHeader,
-  SectionCard,
-  Skeleton,
-  Switch,
-  Tabs,
-} from '@/components/ui';
-import { extractErrorMessage } from '@/utils/errors';
-import { dayjs } from '@/utils/date';
+import { FiCheckSquare, FiDownload, FiLink, FiUser, FiUsers } from 'react-icons/fi';
+import { Badge, Button, EmptyState, PageHeader, SectionCard, Skeleton, StatTile, Tabs } from '@/components/ui';
 import { hasRole } from '@/utils/roles';
 import { useAuthStore } from '@/stores/authStore';
-import { todoEodService } from '@/services/todoEodService';
-import { invalidateTaskViews, useStoreToday } from './utils/useStoreToday';
-import { GivenToYou } from '@/features/team-activity/GivenToYou';
-import { Board } from './components/Board';
-import { DateStepper } from './components/DateStepper';
-import { DayProgress } from './components/DayProgress';
-import { GenerateReportEmptyState } from './components/GenerateReportEmptyState';
-import { MonthCalendar } from './components/MonthCalendar';
-import { PRIORITY_VARIANT } from './components/TaskCard';
-import type { TaskSource } from './utils/taskSource';
+import { workAutomationService } from '@/services/workAutomationService';
+import type { WorkDay, WorkTask } from '@/services/workAutomationService';
+import { IntegrationsPanel } from '@/features/work/IntegrationsPanel';
+import { TeamWorkPanel } from '@/features/work/TeamWorkPage';
+import { WorkTaskRow } from '@/features/work/WorkTaskRow';
+import { platformLabel, tasksToCsv } from '@/features/work/workUtils';
+import workStyles from '@/features/work/Work.module.css';
 import styles from './TodoEodPage.module.css';
 
-// Whether today's board is empty because the morning to-do hasn't been
-// generated yet (Board's own per-column empty state doesn't explain why, or
-// offer anything to do about it) vs. genuinely no tasks for this person — a
-// past date is never treated this way, since "Generate Now" can't
-// retroactively backfill it. Decided from whether the day's morning report
-// exists, not from the board being empty: with "My tasks only" a generated
-// day can show no tasks for one person, and offering to generate it again
-// there was wrong. The tasks query shares Board.tsx's own ['tasks', params]
-// key, so it is the same cached fetch, never a second request. A failed
-// request is never read as "not generated".
-function useTodayBoardIsEmpty(params: { dateFrom: string; dateTo: string; mine?: boolean }, enabled: boolean) {
-  const month = params.dateFrom.slice(0, 7);
-  const tasks = useQuery({
-    queryKey: ['tasks', params],
-    queryFn: () => todoEodService.getTasks(params),
-    enabled,
-  });
-  const morning = useQuery({
-    queryKey: ['tasks-calendar', month, 'morning'],
-    queryFn: () => todoEodService.getCalendar(month, 'morning'),
-    enabled,
-  });
-  if (!enabled || !tasks.isSuccess || !morning.isSuccess) return false;
-  const morningGenerated = morning.data.days.some((d) => d.date === params.dateFrom && d.reportCount > 0);
-  return !morningGenerated && tasks.data.length === 0;
+// Owners, admins and managers also get the read-only team view (the server enforces who they may see).
+const MANAGING_ROLES = ['owner', 'admin', 'manager'];
+// The list reflects the latest reconciliation with the sources; refresh what is shown regularly.
+const REFRESH_MS = 5 * 60 * 1000;
+
+function TaskGroup({ title, tasks, viewerId, onChanged, testId }: { title: string; tasks: WorkTask[]; viewerId: string; onChanged: () => void; testId: string }) {
+  if (tasks.length === 0) return null;
+  return (
+    <section className={workStyles.group} aria-label={title} data-testid={testId}>
+      <h3 className={workStyles.groupTitle}>
+        {title} <Badge>{tasks.length}</Badge>
+      </h3>
+      <div className={workStyles.list}>
+        {tasks.map((t) => (
+          <WorkTaskRow key={t.id} task={t} viewerId={viewerId} onReasonSaved={onChanged} />
+        ))}
+      </div>
+    </section>
+  );
 }
 
-// The roles the server lets see the whole shared board (mine=false).
-const MANAGING_ROLES = ['owner', 'admin', 'manager'];
+const fmtTime = (iso: string) => new Date(iso).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
 
-const VIEW_TABS = [
-  { id: 'board', label: 'Board', icon: <FiColumns /> },
-  { id: 'calendar', label: 'Calendar', icon: <FiCalendar /> },
-];
+function ScheduleNote({ day }: { day: WorkDay }) {
+  const s = day.schedule;
+  if (!s) return null;
+  if (!s.enabled) return <div className={workStyles.note}>Automatic To-Do is switched off for this business. An admin can turn it on in Settings → Work automation.</div>;
+  return (
+    <div className={workStyles.meta} data-testid="todo-schedule">
+      <span>
+        {s.todoGeneratedAt
+          ? s.todoGeneratedBy === 'login'
+            ? `Today’s To-Do was generated automatically when you signed in at ${fmtTime(s.todoGeneratedAt)}`
+            : `Today’s To-Do was generated automatically at ${fmtTime(s.todoGeneratedAt)}`
+          : `Today’s To-Do is generated automatically when you sign in, or at ${s.workdayStart} (${s.timezone})`}
+      </span>
+      <span>· Statuses update from the source platforms throughout the day</span>
+      <span>{s.workingDay === false ? '· Today is not a working day, so no EOD report is generated' : `· Your EOD report is generated at ${s.eodTime}`}</span>
+    </div>
+  );
+}
 
-// category is freeform AI-extracted text (see utils/taskSource.ts), so this
-// filter is a best-effort keyword split, not a guaranteed-accurate source
-// field — "All" stays the default so nothing is ever hidden by a misclassification.
-const SOURCE_TABS: { id: TaskSource | 'all'; label: string }[] = [
-  { id: 'all', label: 'All' },
-  { id: 'crm', label: 'CRM' },
-  { id: 'mail', label: 'Mail' },
-  { id: 'other', label: 'Other' },
-];
-
+/**
+ * The employee's automatic To-Do: every task assigned to them across the
+ * connected platforms (CRMs, Haive tasks, Outlook, Gmail, Microsoft calendar),
+ * generated at the start of the working day and reconciled with the sources
+ * all day. Nothing can be added, edited, completed, deleted or re-synced by
+ * hand — status and completion come only from source evidence. The one input
+ * is a reason for unfinished or blocked work.
+ */
 export function TodoEodPage() {
-  const [view, setView] = useState<'board' | 'calendar'>('board');
-  const [sourceFilter, setSourceFilter] = useState<TaskSource | 'all'>('all');
   const user = useAuthStore((state) => state.user);
-  // Only owners/admins/managers may see the whole shared board (the server
-  // enforces the same rule); everyone else always sees their own tasks plus
-  // the still-unassigned ones, so the toggle is only offered to them.
-  const canSeeWholeBoard = MANAGING_ROLES.some((role) => hasRole(user, role));
-  // Default ON — the personal view (assigned to me + still-unassigned).
-  // Sent explicitly either way: the server treats a missing value as "mine",
-  // so switching this off used to change nothing.
-  const [mineOnlyChoice, setMineOnly] = useState(true);
-  const mineOnly = mineOnlyChoice || !canSeeWholeBoard;
-  // The store's own date (reports are dated in the store's time zone). The
-  // board/month start there until the user picks another day or month.
-  const { today, ready } = useStoreToday();
-  const [pickedMonth, setMonth] = useState<string | null>(null);
-  const month = pickedMonth ?? today.slice(0, 7);
-  const [selectedDate, setSelectedDate] = useState<string | null>(null);
-  // The board is scoped to a single day (tasks are grouped per DailyReport,
-  // which is per-day) — default to today, but let the user step back to
-  // whichever day actually has a generated report, since "today" may not
-  // have one yet (morning/EOD generation runs on a schedule).
-  const [pickedBoardDate, setBoardDate] = useState<string | null>(null);
-  const boardDate = pickedBoardDate ?? today;
+  const viewerId = user?.id ?? '';
   const queryClient = useQueryClient();
-  const boardParams = { dateFrom: boardDate, dateTo: boardDate, mine: mineOnly };
-  const isToday = boardDate === today;
-  const todayBoardIsEmpty = useTodayBoardIsEmpty(boardParams, ready && isToday);
+  const canSeeTeam = MANAGING_ROLES.some((role) => hasRole(user, role));
+  const [view, setView] = useState<'mine' | 'team'>('mine');
+  const [platform, setPlatform] = useState<string>('all');
 
-  const { data: calendarData } = useQuery({
-    queryKey: ['tasks-calendar', month, mineOnly],
-    queryFn: () => todoEodService.getCalendar(month, undefined, mineOnly),
-    enabled: ready && view === 'calendar',
-  });
+  // Same 'work-day' key prefix the app-wide sync-on-open refresh invalidates.
+  const day = useQuery({ queryKey: ['work-day', 'me'], queryFn: () => workAutomationService.myDay(), refetchInterval: REFRESH_MS });
+  const integrations = useQuery({ queryKey: ['work-integrations', 'me'], queryFn: () => workAutomationService.myIntegrations(), refetchInterval: REFRESH_MS });
+  const refresh = () => void queryClient.invalidateQueries({ queryKey: ['work-day'] });
 
-  const dateParams = { dateFrom: selectedDate ?? undefined, dateTo: selectedDate ?? undefined, mine: mineOnly };
-  const { data: dateTasks } = useQuery({
-    queryKey: ['tasks', dateParams],
-    queryFn: () => todoEodService.getTasks(dateParams),
-    enabled: view === 'calendar' && !!selectedDate,
-  });
+  const d = day.data;
+  const all = useMemo(() => (d ? [...d.overdue, ...(d.unableToVerify ?? []), ...d.open, ...d.completed] : []), [d]);
+  const platforms = useMemo(() => [...new Set(all.map((t) => t.sourcePlatform))].sort(), [all]);
+  const pick = (tasks: WorkTask[]) => (platform === 'all' ? tasks : tasks.filter((t) => t.sourcePlatform === platform));
 
-  const handleDownload = async (format: 'pdf' | 'csv') => {
-    try {
-      const date = view === 'calendar' ? selectedDate : boardDate;
-      const params = date ? { dateFrom: date, dateTo: date, mine: mineOnly } : { mine: mineOnly };
-      await todoEodService.downloadExport(format, params);
-    } catch (err) {
-      toast.error(extractErrorMessage(err));
-    }
+  const download = () => {
+    const blob = new Blob([tasksToCsv(pick(all))], { type: 'text/csv' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `todo-${d?.date ?? 'today'}.csv`;
+    a.click();
+    URL.revokeObjectURL(url);
   };
+
+  const problems = (integrations.data?.sources ?? []).filter((s) => s.enabled && !s.healthy && s.connection.state !== 'not_connected').length;
+  const viewTabs = [
+    { id: 'mine', label: 'My To-Do', icon: <FiUser /> },
+    { id: 'team', label: 'Team', icon: <FiUsers /> },
+  ];
 
   return (
     <div className={styles.page}>
       <PageHeader
         icon={FiCheckSquare}
         title="To-Do"
-        subtitle="Your day's tasks, generated by the AI before opening. Drag a card between columns to update its status."
+        subtitle="Generated automatically from your connected platforms. Tasks complete only when their source shows the work was done."
         actions={
           <>
-            <Tabs items={VIEW_TABS} activeId={view} onChange={(id) => setView(id as 'board' | 'calendar')} />
-            <Dropdown
-              align="right"
-              trigger={
-                <Button type="button" variant="outline" leftIcon={<FiDownload />}>
-                  Download
-                </Button>
-              }
-              items={[
-                { id: 'pdf', label: 'Export as PDF', onSelect: () => void handleDownload('pdf') },
-                { id: 'csv', label: 'Export as CSV', onSelect: () => void handleDownload('csv') },
-              ]}
-            />
+            {canSeeTeam && <Tabs items={viewTabs} activeId={view} onChange={(id) => setView(id as 'mine' | 'team')} />}
+            {view === 'mine' && (
+              <Button type="button" variant="outline" leftIcon={<FiDownload />} disabled={!d || all.length === 0} onClick={download}>
+                Download CSV
+              </Button>
+            )}
           </>
         }
       />
 
-      <motion.div
-        key={view}
-        className={styles.viewArea}
-        initial={{ opacity: 0 }}
-        animate={{ opacity: 1 }}
-        transition={{ duration: 0.22, ease: [0.16, 1, 0.3, 1] }}
-      >
-        {view === 'board' ? (
+      <motion.div key={view} className={styles.viewArea} initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ duration: 0.22, ease: [0.16, 1, 0.3, 1] }}>
+        {view === 'team' ? (
+          <TeamWorkPanel />
+        ) : day.isLoading ? (
+          <Skeleton height={300} />
+        ) : day.isError || !d ? (
+          <EmptyState icon={FiCheckSquare} title="Couldn’t load your To-Do" description="Please try again in a moment." />
+        ) : (
           <>
-            {/* Tasks a manager (or a customer, job or deal) gave this person — beside the AI's daily list. */}
-            <GivenToYou />
-            <div className={styles.toolbar}>
-              <DateStepper date={boardDate} onChange={setBoardDate} />
-              <div className={styles.boardFilterRow}>
-                <Tabs
-                  items={SOURCE_TABS}
-                  activeId={sourceFilter}
-                  onChange={(id) => setSourceFilter(id as TaskSource | 'all')}
-                />
-                {canSeeWholeBoard && <Switch label="My tasks only" checked={mineOnly} onChange={setMineOnly} />}
-              </div>
+            <ScheduleNote day={d} />
+
+            <div className={workStyles.tiles} data-testid="todo-counts">
+              <StatTile label="Pending" value={d.counts.pending} />
+              <StatTile label="In progress" value={d.counts.inProgress} />
+              <StatTile label="Overdue" value={d.counts.overdue} />
+              <StatTile label="Blocked" value={d.counts.blocked} />
+              <StatTile label="Unable to verify" value={d.counts.unableToVerify} />
+              <StatTile label="Completed today" value={d.counts.completed} />
             </div>
-            {ready && !todayBoardIsEmpty && <DayProgress params={boardParams} />}
-            {!ready ? (
-              <Skeleton height={300} />
-            ) : todayBoardIsEmpty ? (
-              <Card>
-                <GenerateReportEmptyState
-                  reportType="morning"
-                  title="Today's to-do list hasn't been generated yet"
-                  description="It runs automatically near opening time. An admin can generate it now instead of waiting."
-                  onGenerated={() => invalidateTaskViews(queryClient)}
-                />
-              </Card>
+
+            {integrations.data && (
+              <SectionCard title={problems ? `Connected platforms — ${problems} need attention` : 'Connected platforms'} icon={FiLink}>
+                <IntegrationsPanel data={integrations.data} />
+              </SectionCard>
+            )}
+
+            {platforms.length > 1 && (
+              <div className={styles.toolbar}>
+                <div className={styles.boardFilterRow}>
+                  <Tabs
+                    items={[{ id: 'all', label: 'All' }, ...platforms.map((p) => ({ id: p, label: platformLabel(p) }))]}
+                    activeId={platform}
+                    onChange={setPlatform}
+                  />
+                </div>
+              </div>
+            )}
+
+            {all.length === 0 ? (
+              <EmptyState
+                icon={FiCheckSquare}
+                title="Nothing is assigned to you right now"
+                description="Work assigned to you in your connected platforms appears here on its own. If a platform above is not connected or failing, its work can’t be shown."
+              />
             ) : (
-              <Board params={boardParams} sourceFilter={sourceFilter} />
+              <>
+                <TaskGroup testId="group-overdue" title="Overdue" tasks={pick(d.overdue)} viewerId={viewerId} onChanged={refresh} />
+                <TaskGroup testId="group-unverifiable" title="Unable to verify" tasks={pick(d.unableToVerify ?? [])} viewerId={viewerId} onChanged={refresh} />
+                <TaskGroup testId="group-blocked" title="Blocked" tasks={pick(d.open.filter((t) => t.effectiveStatus === 'blocked'))} viewerId={viewerId} onChanged={refresh} />
+                <TaskGroup testId="group-in-progress" title="In progress" tasks={pick(d.open.filter((t) => t.effectiveStatus === 'in_progress'))} viewerId={viewerId} onChanged={refresh} />
+                <TaskGroup testId="group-pending" title="Pending" tasks={pick(d.open.filter((t) => t.effectiveStatus === 'pending'))} viewerId={viewerId} onChanged={refresh} />
+                <TaskGroup testId="group-completed" title="Completed today (verified)" tasks={pick(d.completed)} viewerId={viewerId} onChanged={refresh} />
+              </>
             )}
           </>
-        ) : (
-          <div className={styles.calendarLayout}>
-            <div className={styles.calendarPanel}>
-              <SectionCard title="Calendar" icon={FiCalendar}>
-                <MonthCalendar
-                  month={month}
-                  days={calendarData?.days ?? []}
-                  selectedDate={selectedDate}
-                  onSelectDate={setSelectedDate}
-                  onMonthChange={setMonth}
-                />
-              </SectionCard>
-            </div>
-            <div className={styles.selectedDateTasks}>
-              <SectionCard
-                title={selectedDate ? `Tasks — ${dayjs(selectedDate).format('dddd, MMM D')}` : 'Tasks'}
-                icon={FiCheckSquare}
-              >
-                {!selectedDate ? (
-                  <EmptyState
-                    compact
-                    icon={FiCalendar}
-                    title="Pick a day"
-                    description="Days with a dot have tasks — red means something urgent."
-                  />
-                ) : !dateTasks || dateTasks.length === 0 ? (
-                  <EmptyState compact icon={FiCheckSquare} title="No tasks that day" />
-                ) : (
-                  <div className={styles.taskList}>
-                    {dateTasks.map((task, i) => (
-                      <motion.div
-                        key={task.id}
-                        className={styles.taskRow}
-                        initial={{ opacity: 0 }}
-                        animate={{ opacity: 1 }}
-                        transition={{ duration: 0.25, delay: Math.min(i, 10) * 0.03 }}
-                      >
-                        <span className={task.status === 'done' ? styles.taskDone : undefined}>{task.title}</span>
-                        <Badge variant={PRIORITY_VARIANT[task.priority]}>{task.priority}</Badge>
-                      </motion.div>
-                    ))}
-                  </div>
-                )}
-              </SectionCard>
-            </div>
-          </div>
         )}
       </motion.div>
     </div>
