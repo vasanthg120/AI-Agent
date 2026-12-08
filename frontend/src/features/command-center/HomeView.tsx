@@ -42,7 +42,7 @@ export function HomeView({ data, showBusiness }: { data: IntelligenceOverview; s
 
   // Needs you: your decisions, urgent and important issues, and overdue tasks — most pressing first.
   const pressing = issues.filter((i) => isConnectionProblem(i) || i.priority === 'critical' || i.priority === 'high');
-  const overdue = tasks.mine.filter((t) => t.isOverdue);
+  const overdue = tasks.overdue;
   const entries: { key: string; rank: number; covers: number; render: (tag?: string) => ReactNode }[] = [
     ...decisions.map((a) => {
       const insight = a.insightId ? insightById.get(a.insightId) : undefined;
