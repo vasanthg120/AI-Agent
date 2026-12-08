@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { NavLink, useLocation } from 'react-router-dom';
+import { useQuery } from '@tanstack/react-query';
 import { AnimatePresence, LayoutGroup, motion } from 'framer-motion';
 import clsx from 'clsx';
 import { FiChevronDown } from 'react-icons/fi';
@@ -9,6 +10,7 @@ import { useAuthStore } from '@/stores/authStore';
 import { NAV_GROUPS } from '@/constants/navigation';
 import { canSeeNavItem } from '@/utils/access';
 import { authService } from '@/services/authService';
+import { INTELLIGENCE_QUERY, intelligenceService } from '@/services/intelligenceService';
 import type { NavItem } from '@/types';
 import styles from './Sidebar.module.css';
 
@@ -45,6 +47,14 @@ export function SidebarNav({ onNavigate }: { onNavigate?: () => void }) {
   const collapsed = useUiStore((state) => state.sidebarCollapsed);
   const user = useAuthStore((state) => state.user);
   const location = useLocation();
+  // Decisions waiting (My Actions' badge): read from the overview Haive's pages
+  // already keep, never fetched from here.
+  const { data: decisionsWaiting } = useQuery({
+    queryKey: [INTELLIGENCE_QUERY, 'overview'],
+    queryFn: () => intelligenceService.overview(),
+    enabled: false,
+    select: (d) => d.counts.actionsWaiting,
+  });
   const [collapsedGroups, setCollapsedGroups] = useState<string[]>(readCollapsedGroups);
   const [hover, setHover] = useState<HoverState | null>(null);
   const hoverTimer = useRef<number | undefined>(undefined);
@@ -178,7 +188,9 @@ export function SidebarNav({ onNavigate }: { onNavigate?: () => void }) {
                                 {item.label}
                               </motion.span>
                             )}
-                            {item.badge ? <span className={styles.navBadge}>{item.badge}</span> : null}
+                            {(item.id === 'action-center' ? decisionsWaiting : item.badge) ? (
+                              <span className={styles.navBadge}>{item.id === 'action-center' ? decisionsWaiting : item.badge}</span>
+                            ) : null}
                           </>
                         )}
                       </NavLink>

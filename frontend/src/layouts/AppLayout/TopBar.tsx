@@ -38,10 +38,16 @@ export function TopBar({ onMenuClick }: TopBarProps) {
     if (location.pathname.startsWith(ROUTES.profile)) return { group: null, title: 'Profile' };
     if (location.pathname.startsWith(ROUTES.settings)) return { group: null, title: 'Settings' };
     if (location.pathname.startsWith(ROUTES.help)) return { group: null, title: 'Help & Support' };
+    // The longest matching path wins (My Actions, not Home, on /command-center/actions).
+    let best: { group: string | null; title: string; hint?: string; length: number } | null = null;
     for (const group of NAV_GROUPS) {
-      const match = group.items.find((item) => location.pathname.startsWith(item.path));
-      if (match) return { group: group.label ?? null, title: match.label, hint: match.hint };
+      for (const item of group.items) {
+        if (location.pathname.startsWith(item.path) && item.path.length > (best?.length ?? -1)) {
+          best = { group: group.label ?? null, title: item.label, hint: item.hint, length: item.path.length };
+        }
+      }
     }
+    if (best) return { group: best.group, title: best.title, hint: best.hint };
     return { group: null, title: 'HaiVE AI' };
   }, [location.pathname]);
 

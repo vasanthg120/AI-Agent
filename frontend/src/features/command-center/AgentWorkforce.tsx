@@ -1,8 +1,6 @@
-import { useQuery } from '@tanstack/react-query';
 import clsx from 'clsx';
 import { FiActivity, FiAlertTriangle, FiCpu, FiEye, FiInbox, FiTool } from 'react-icons/fi';
-import { Skeleton } from '@/components/ui';
-import { INTELLIGENCE_QUERY, intelligenceService, type AgentProfile } from '@/services/intelligenceService';
+import type { AgentProfile, AgentWorkforce } from '@/services/intelligenceService';
 import { OperationsFeed } from './OperationsFeed';
 import { ago, duration } from './format';
 import styles from './CommandCenter.module.css';
@@ -54,11 +52,10 @@ function AgentCard({ agent }: { agent: AgentProfile }) {
   );
 }
 
-// Agent Workforce: Haive's agents, what each watches and may do, how their
-// recent work went, and the state of the event inbox they work from.
-export function AgentWorkforce({ showBusiness }: { showBusiness?: boolean }) {
-  const { data, isLoading } = useQuery({ queryKey: [INTELLIGENCE_QUERY, 'agents'], queryFn: () => intelligenceService.agents(), refetchInterval: 60_000 });
-  if (isLoading || !data) return <Skeleton height={320} />;
+// Haive at Work's advanced details (owners and admins): Haive's agents, what
+// each watches and may do, how their recent work went, and the state of the
+// event inbox they work from. The data is Haive at Work's own (one request).
+export function AgentDetails({ data, showBusiness }: { data: AgentWorkforce; showBusiness?: boolean }) {
   const e = data.events;
   return (
     <div className={styles.workforce}>
@@ -84,7 +81,7 @@ export function AgentWorkforce({ showBusiness }: { showBusiness?: boolean }) {
         ))}
       </div>
       <section className={styles.section}>
-        <h2 className={styles.sectionTitle}>Recent runs</h2>
+        <h3 className={styles.sectionTitle}>Run log</h3>
         <OperationsFeed runs={data.runs} showBusiness={showBusiness} limit={20} />
       </section>
     </div>

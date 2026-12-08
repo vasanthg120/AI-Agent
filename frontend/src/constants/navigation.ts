@@ -2,20 +2,20 @@ import {
   FiActivity,
   FiBarChart2,
   FiBookOpen,
+  FiCheckCircle,
   FiCheckSquare,
   FiClock,
-  FiCpu,
   FiCreditCard,
   FiDollarSign,
   FiFolder,
-  FiGrid,
+  FiHome,
   FiInbox,
   FiMessageSquare,
   FiMic,
   FiPieChart,
-  FiShield,
   FiSun,
   FiUsers,
+  FiZap,
 } from 'react-icons/fi';
 import { ROUTES } from './routes';
 import type { NavGroup } from '@/types';
@@ -27,7 +27,7 @@ import type { NavGroup } from '@/types';
 // Integrations/Users & Roles stay reachable via Settings' own internal tab
 // nav (SettingsLayout), same as before this nav was redesigned.
 export const NAV_GROUPS: NavGroup[] = [
-  // Haive first: what its agents found, what waits for a yes, and the agents themselves.
+  // Haive first: Home (today at a glance), My Actions (what needs a person) and Haive at Work.
   // Every business page below stays where it was.
   {
     id: 'haive',
@@ -35,29 +35,29 @@ export const NAV_GROUPS: NavGroup[] = [
     items: [
       {
         id: 'command-center',
-        label: 'Command Center',
+        label: 'Home',
         path: ROUTES.commandCenter,
-        icon: FiGrid,
+        icon: FiHome,
         module: 'ai_agent',
-        hint: 'What Haive found on its own, and what needs you today',
+        hint: 'Today at a glance: what needs you, key figures and what Haive recommends',
         hideForRoles: ['agent_user'],
       },
       {
         id: 'action-center',
-        label: 'Action Center',
+        label: 'My Actions',
         path: ROUTES.actionCenter,
-        icon: FiShield,
+        icon: FiCheckCircle,
         module: 'ai_agent',
-        hint: 'Actions Haive prepared, waiting for your approval, and what it did',
+        hint: 'Your decisions, issues Haive can’t sort out on its own, and your tasks',
         hideForRoles: ['agent_user'],
       },
       {
         id: 'agent-workforce',
-        label: 'Agent Workforce',
+        label: 'Haive at Work',
         path: ROUTES.agentWorkforce,
-        icon: FiCpu,
+        icon: FiZap,
         module: 'ai_agent',
-        hint: 'Haive’s agents: what each watches, does and did',
+        hint: 'What Haive is doing for the business, and what it has finished',
         hideForRoles: ['agent_user'],
       },
       {

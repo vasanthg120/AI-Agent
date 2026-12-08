@@ -156,7 +156,7 @@ function PageFallback() {
   );
 }
 
-/** "/" lands each person on their home: the AI Command Center (an AI-role account: its chat). */
+/** "/" lands each person on their home: Haive's Home (an AI-role account: its chat). */
 function HomeRedirect() {
   const user = useAuthStore((state) => state.user);
   return <Navigate to={homePath(user)} replace />;
@@ -196,7 +196,7 @@ export function AppRoutes() {
         <Route element={<ProtectedRoute />}>
           <Route element={<AppLayout />}>
             <Route index element={<HomeRedirect />} />
-            {/* Haive's home: findings, the Action Center and Agent Workforce (one page, three tabs). */}
+            {/* Haive's three places, one page: Home, My Actions and Haive at Work (same URLs as before). */}
             <Route path={ROUTES.commandCenter} element={<CommandCenterPage />} />
             <Route path={ROUTES.actionCenter} element={<CommandCenterPage />} />
             <Route path={ROUTES.agentWorkforce} element={<CommandCenterPage />} />
