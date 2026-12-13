@@ -4,6 +4,7 @@ import clsx from 'clsx';
 import type { IconType } from 'react-icons';
 import { FiBarChart2, FiMail, FiPhoneCall, FiShield } from 'react-icons/fi';
 import { Logo } from '@/components/common/Logo';
+import { useAssetSrc, useBranding } from '@/features/branding/BrandingProvider';
 import styles from './AuthLayout.module.css';
 
 export interface AuthLayoutHighlight {
@@ -68,16 +69,32 @@ const DEFAULT_TRUST = (
 // tablet), and the form. On phones the panel steps aside and the form takes
 // the whole screen, with the logo on top.
 export function AuthLayout({ title, subtitle, children, wide, brandTitle, brandLead, highlights, trust }: AuthLayoutProps) {
+  // On an organization's own domain the panel speaks for the organization:
+  // its welcome, tagline and image in place of HaiVE's pitch. Copy passed in
+  // by the caller (the platform admin sign-in) always wins.
+  const { branding } = useBranding();
+  const branded = !!branding && branding.mode !== 'haive';
+  const loginImage = useAssetSrc(branded ? branding?.assets.loginImageUrl : undefined);
+  const orgTitle = branded ? (branding!.welcome.title ?? branding!.applicationName) : undefined;
+  const orgLead = branded ? (branding!.welcome.message ?? branding!.tagline ?? branding!.description) : undefined;
+  const productName = branded ? branding!.applicationName : 'HaiVE AI';
+  const poweredBy =
+    branded && branding!.attribution.showPoweredBy && branding!.attribution.placement !== 'sidebar';
+
   return (
     <div className={styles.page}>
-      <aside className={styles.brand} aria-hidden>
+      <aside
+        className={clsx(styles.brand, loginImage && styles.brandWithImage)}
+        style={loginImage ? { backgroundImage: `linear-gradient(180deg, rgba(10, 10, 10, 0.55), rgba(10, 10, 10, 0.82)), url("${loginImage}")` } : undefined}
+        aria-hidden
+      >
         <span className={styles.glowA} />
         <span className={styles.glowB} />
         <div className={styles.brandInner}>
-          <Logo className={styles.brandLogo} />
+          <Logo className={styles.brandLogo} surface="dark" placement="login" />
           <div className={styles.brandCopy}>
-            <h2 className={styles.brandTitle}>{brandTitle ?? DEFAULT_BRAND_TITLE}</h2>
-            <p className={styles.brandLead}>{brandLead ?? DEFAULT_BRAND_LEAD}</p>
+            <h2 className={styles.brandTitle}>{brandTitle ?? orgTitle ?? DEFAULT_BRAND_TITLE}</h2>
+            <p className={styles.brandLead}>{brandLead ?? orgLead ?? DEFAULT_BRAND_LEAD}</p>
           </div>
           <ul className={styles.highlights}>
             {(highlights ?? DEFAULT_HIGHLIGHTS).map(({ icon: Icon, title: t, text }, i) => (
@@ -110,7 +127,7 @@ export function AuthLayout({ title, subtitle, children, wide, brandTitle, brandL
           transition={{ duration: 0.35, ease: [0.16, 1, 0.3, 1] }}
         >
           <div className={styles.mobileLogo}>
-            <Logo />
+            <Logo placement="login" />
           </div>
           <header className={styles.header}>
             <h1 className={styles.title}>{title}</h1>
@@ -118,7 +135,9 @@ export function AuthLayout({ title, subtitle, children, wide, brandTitle, brandL
           </header>
           {children}
         </motion.div>
-        <p className={styles.legal}>© {new Date().getFullYear()} HaiVE AI · Terms · Privacy</p>
+        <p className={styles.legal}>
+          © {new Date().getFullYear()} {productName} · Terms · Privacy{poweredBy ? ' · Powered by HaiVE' : ''}
+        </p>
       </main>
     </div>
   );

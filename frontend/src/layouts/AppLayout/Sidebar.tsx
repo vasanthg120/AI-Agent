@@ -7,6 +7,7 @@ import { useUiStore } from '@/stores/uiStore';
 import { useAuthStore } from '@/stores/authStore';
 import { ROUTES } from '@/constants/routes';
 import { SidebarNav } from './SidebarNav';
+import { useBranding } from '@/features/branding/BrandingProvider';
 import styles from './Sidebar.module.css';
 
 export interface SidebarProps {
@@ -18,6 +19,8 @@ export interface SidebarProps {
 
 export function Sidebar({ onNavigate }: SidebarProps) {
   const collapsed = useUiStore((state) => state.sidebarCollapsed);
+  const { branding } = useBranding();
+  const sidebarSurface = branding?.customized && branding.theme.sidebarStyle === 'light' ? 'light' : 'dark';
   const toggleSidebar = useUiStore((state) => state.toggleSidebar);
 
   const user = useAuthStore((state) => state.user);
@@ -27,7 +30,7 @@ export function Sidebar({ onNavigate }: SidebarProps) {
   return (
     <aside className={clsx(styles.sidebar, collapsed && styles.collapsed)}>
       <div className={styles.header}>
-        {!collapsed && <Logo />}
+        {!collapsed && <Logo surface={sidebarSurface} placement="sidebar" />}
         <IconButton
           icon={collapsed ? <FiChevronsRight /> : <FiChevronsLeft />}
           label={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}

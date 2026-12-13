@@ -75,6 +75,7 @@ import { BillingModule } from './billing/billing.module';
 import { AiUsageModule } from './ai-usage/ai-usage.module';
 import { ProviderFinanceModule } from './provider-finance/provider-finance.module';
 import { LiveDataModule } from './live-data/live-data.module';
+import { BrandingModule } from './branding/branding.module';
 import { HealthController } from './health/health.controller';
 import { ModulePermissionInterceptor } from './common/permissions/module-permission.interceptor';
 
@@ -166,6 +167,8 @@ import { ModulePermissionInterceptor } from './common/permissions/module-permiss
     AgentGovernanceModule,
     AgentMonitoringModule,
     FailureIngestModule,
+    // White-label & co-branding, industry templates, organization AI configuration, custom domains.
+    BrandingModule,
   ],
   controllers: [HealthController],
   providers: [

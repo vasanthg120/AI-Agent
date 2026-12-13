@@ -74,6 +74,7 @@ export const ROUTES = {
   settingsAgentGovernance: '/settings/agent-governance',
   settingsIntegrations: '/settings/integrations',
   settingsSubAccounts: '/settings/sub-accounts',
+  settingsBranding: '/settings/branding',
 
   profile: '/profile',
 

@@ -54,7 +54,7 @@ export class NotificationsService {
     try {
       const email = await this.resolveEmailRecipient(userId, organizationId);
       if (email) {
-        void this.mailService.sendNotificationEmail(email, notification.title, notification.description);
+        void this.mailService.sendNotificationEmail(email, notification.title, notification.description, organizationId);
       }
       const user = await this.usersService.findById(userId);
       if (!user) return;

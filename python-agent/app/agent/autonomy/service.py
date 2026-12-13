@@ -16,7 +16,7 @@ from dataclasses import dataclass
 
 from bson import ObjectId
 
-from app.agent import personas
+from app.agent import org_context, personas
 from app.agent.autonomy import (
     action_catalog, adaptation, config, executor, history, planner, recovery, store,
 )
@@ -125,7 +125,12 @@ def _close_approvals(organization_id: str, workflow_id: str, step_id: str | None
 
 
 def _persona(workflow: dict):
-    return personas.resolve_persona(workflow["agentId"], workflow["organizationId"])
+    """The workflow's agent with its organization's AI configuration applied.
+    An agent the organization has turned off doesn't run."""
+    refusal = org_context.agent_refusal(workflow["organizationId"], workflow["agentId"])
+    if refusal is not None:
+        raise ServiceError(403, refusal, "agent_disabled")
+    return org_context.apply(personas.resolve_persona(workflow["agentId"], workflow["organizationId"]), workflow["organizationId"])
 
 
 def _catalog(workflow: dict, persona) -> "availability.Catalog":

@@ -216,6 +216,18 @@ export const APP_MODULES = [
     },
   },
   {
+    id: 'branding',
+    label: 'Branding & White Label',
+    group: 'administration',
+    description: 'The organization’s branding, industry setup, email branding and audit history. Custom domains stay with owners and admins.',
+    actions: ['view', 'edit', 'manage'],
+    actionHints: {
+      view: 'See the branding settings, versions and audit history.',
+      edit: 'Change the draft branding, industry setup and images.',
+      manage: 'Publish branding and restore earlier versions.',
+    },
+  },
+  {
     id: 'integrations',
     label: 'Integrations',
     group: 'administration',

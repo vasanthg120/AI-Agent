@@ -1,4 +1,5 @@
-import { Controller, Get, Query, Res, UseGuards } from '@nestjs/common';
+import { Controller, Get, Optional, Query, Res, UseGuards } from '@nestjs/common';
+import { TenantBrandingResolver } from '../branding/tenant-branding.resolver';
 import { Response } from 'express';
 import { createBrandedDocument, finalizePagedDocument } from '../common/pdf/branded-pdf';
 import { CurrentUser } from '../common/decorators/current-user.decorator';
@@ -28,6 +29,8 @@ export class RoyaltyReportController {
   constructor(
     private royaltyReportService: RoyaltyReportService,
     private royaltyReportExportService: RoyaltyReportExportService,
+    // Optional: reports keep HaiVE's look wherever branding isn't wired (unit tests).
+    @Optional() private readonly branding?: TenantBrandingResolver,
   ) {}
 
   @Get()
@@ -77,7 +80,7 @@ export class RoyaltyReportController {
       'Content-Type': 'application/pdf',
       'Content-Disposition': `attachment; filename="royalty-report-${filenameSuffix}.pdf"`,
     });
-    const doc = createBrandedDocument();
+    const doc = createBrandedDocument(await this.branding?.documentBrand(user.organizationId));
     doc.pipe(res);
     this.royaltyReportExportService.writePdf(doc, rows, { dateFrom: query.dateFrom, dateTo: query.dateTo }, report);
     finalizePagedDocument(doc);

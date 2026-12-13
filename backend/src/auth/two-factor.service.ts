@@ -77,7 +77,7 @@ export class TwoFactorService {
     }
     const { plain, entries } = await this.generateBackupCodes();
     await this.usersService.confirmTwoFactor(userId, this.encryption.encrypt(secret), entries);
-    void this.mailService.sendTwoFactorEnabledEmail(user.email);
+    void this.mailService.sendTwoFactorEnabledEmail(user.email, user.organizationId);
     void this.auditService.log({
       userId,
       organizationId: user.organizationId,

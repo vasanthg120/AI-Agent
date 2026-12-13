@@ -9,6 +9,8 @@ import { useUiStore } from '@/stores/uiStore';
 import { useAuthStore } from '@/stores/authStore';
 import { NAV_GROUPS } from '@/constants/navigation';
 import { canSeeNavItem } from '@/utils/access';
+import { useBranding } from '@/features/branding/BrandingProvider';
+import { brandText } from '@/features/branding/theme';
 import { authService } from '@/services/authService';
 import { INTELLIGENCE_QUERY, intelligenceService } from '@/services/intelligenceService';
 import type { NavItem } from '@/types';
@@ -71,9 +73,18 @@ export function SidebarNav({ onNavigate }: { onNavigate?: () => void }) {
       .catch(() => undefined);
   }, []);
 
+  // The organization's own words for its menu (Branding → Navigation), and its
+  // product name in white-label mode. Hiding an item only tidies the menu:
+  // what someone may open is still decided by their permissions, on the server.
+  const { branding } = useBranding();
+  const labels = branding?.navigation.labels ?? {};
+  const hidden = new Set(branding?.navigation.hidden ?? []);
   const groups = NAV_GROUPS.map((group) => ({
     ...group,
-    items: group.items.filter((item) => canSeeNavItem(user, item)),
+    label: labels[group.id] ?? (group.label ? brandText(group.label, branding) : group.label),
+    items: group.items
+      .filter((item) => canSeeNavItem(user, item) && !hidden.has(item.id))
+      .map((item) => ({ ...item, label: labels[item.id] ?? brandText(item.label, branding), hint: item.hint && brandText(item.hint, branding) })),
   })).filter((group) => group.items.length > 0);
 
   // Navigating into a folded group (via a link, the command palette, the

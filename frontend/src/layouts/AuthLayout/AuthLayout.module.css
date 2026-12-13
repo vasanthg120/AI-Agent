@@ -12,8 +12,14 @@
   position: relative;
   overflow: hidden;
   display: flex;
-  background: linear-gradient(155deg, #1c1410 0%, #2a1a10 45%, #120d0a 100%);
+  /* An organization's theme supplies its own panel colours (features/branding/theme.ts). */
+  background: var(--auth-panel-bg, linear-gradient(155deg, #1c1410 0%, #2a1a10 45%, #120d0a 100%));
   color: #f5ede6;
+}
+
+.brandWithImage {
+  background-size: cover;
+  background-position: center;
 }
 
 .glowA,
@@ -127,7 +133,7 @@
   width: 34px;
   height: 34px;
   border-radius: var(--radius-md);
-  background: rgba(217, 111, 31, 0.2);
+  background: color-mix(in srgb, var(--color-accent) 20%, transparent);
   color: #ffb46b;
 }
 

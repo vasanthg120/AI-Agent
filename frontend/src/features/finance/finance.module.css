@@ -333,7 +333,7 @@
   background: var(--gradient-accent);
   color: var(--color-accent-contrast);
   font-size: 16px;
-  box-shadow: 0 6px 14px rgba(217, 111, 31, 0.3);
+  box-shadow: 0 6px 14px color-mix(in srgb, var(--color-accent) 30%, transparent);
 }
 
 .aiInsightBody {

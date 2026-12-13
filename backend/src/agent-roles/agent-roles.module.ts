@@ -16,5 +16,7 @@ import { AgentRole, AgentRoleSchema } from './schemas/agent-role.schema';
   ],
   controllers: [AgentRolesController],
   providers: [AgentRolesService],
+  // Industry templates create draft agent roles through it (src/branding).
+  exports: [AgentRolesService],
 })
 export class AgentRolesModule {}

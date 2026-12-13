@@ -1,9 +1,11 @@
 import { NestFactory } from '@nestjs/core';
 import { NestExpressApplication } from '@nestjs/platform-express';
-import { ValidationPipe } from '@nestjs/common';
+import { ValidationPipe, VersioningType } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { AppModule } from './app.module';
 import { RedactingLogger } from './common/security/redacting.logger';
+import { CustomDomainService } from './branding/domains/custom-domain.service';
+import { corsOriginCallback } from './branding/domains/cors-origin';
 
 async function bootstrap() {
   // rawBody: true exposes req.rawBody (the exact pre-parsed bytes) on every
@@ -26,10 +28,15 @@ async function bootstrap() {
   // (loopback, Docker's 172.16/12, 10/8, 192.168/16) is believed about the client's real address.
   app.set('trust proxy', 'loopback, uniquelocal');
 
+  // CORS_ORIGIN as before, plus organizations' verified custom domains (HTTPS,
+  // still in their plan) — the app served on a custom domain calls this API.
   app.enableCors({
-    origin: config.get<string>('corsOrigin'),
+    origin: corsOriginCallback(config.get<string>('corsOrigin'), app.get(CustomDomainService)),
     credentials: true,
   });
+  // Only routes declared with a version get a /v1 prefix (the branding APIs);
+  // every existing unversioned route keeps its path.
+  app.enableVersioning({ type: VersioningType.URI });
   app.useGlobalPipes(
     new ValidationPipe({
       whitelist: true,

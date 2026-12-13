@@ -5,6 +5,7 @@ import {
   Controller,
   Delete,
   Get,
+  Optional,
   Param,
   Patch,
   Post,
@@ -16,6 +17,7 @@ import {
 } from '@nestjs/common';
 import { Response } from 'express';
 import { createBrandedDocument, finalizePagedDocument } from '../common/pdf/branded-pdf';
+import { TenantBrandingResolver } from '../branding/tenant-branding.resolver';
 import { CurrentUser } from '../common/decorators/current-user.decorator';
 import { JwtAuthGuard } from '../common/guards/jwt-auth.guard';
 import { RolesGuard } from '../common/guards/roles.guard';
@@ -49,6 +51,8 @@ export class FinanceDocumentsController {
   constructor(
     private financeDocumentsService: FinanceDocumentsService,
     private financeExportService: FinanceExportService,
+    // Optional: reports keep HaiVE's look wherever branding isn't wired (unit tests).
+    @Optional() private readonly branding?: TenantBrandingResolver,
   ) {}
 
   @Post()
@@ -94,7 +98,7 @@ export class FinanceDocumentsController {
       'Content-Type': 'application/pdf',
       'Content-Disposition': `attachment; filename="finance-${filenameDate}.pdf"`,
     });
-    const doc = createBrandedDocument();
+    const doc = createBrandedDocument(await this.branding?.documentBrand(user.organizationId));
     doc.pipe(res);
     this.financeExportService.writePdf(doc, rows, query);
     finalizePagedDocument(doc);

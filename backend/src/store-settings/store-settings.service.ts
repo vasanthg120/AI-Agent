@@ -328,7 +328,7 @@ export class StoreSettingsService {
       const results = await Promise.all(
         recipients.map(({ userId, email }) => {
           const ownTasks = dayTasks.filter((t) => isTaskVisibleToUser(t, userId));
-          return this.mailService.sendDailyReportEmail(email, store.name, report.reportType, report.date, ownTasks, report.summary);
+          return this.mailService.sendDailyReportEmail(email, store.name, report.reportType, report.date, ownTasks, report.summary, store.organizationId);
         }),
       );
       const anySent = results.some(Boolean);

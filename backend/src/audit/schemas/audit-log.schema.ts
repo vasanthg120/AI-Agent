@@ -49,3 +49,9 @@ export class AuditLog {
 }
 
 export const AuditLogSchema = SchemaFactory.createForClass(AuditLog);
+// Explicitly recorded actions only (a small share of entries), for histories such
+// as Branding's that read one organization's actions of one kind, newest first.
+AuditLogSchema.index(
+  { organizationId: 1, action: 1, createdAt: -1 },
+  { partialFilterExpression: { action: { $exists: true } }, name: 'org_action_recent' },
+);

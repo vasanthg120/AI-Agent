@@ -33,6 +33,17 @@ p {
   margin: 0;
 }
 
+/* An organization's theme may give headings their own typeface (--font-heading
+   follows the body font otherwise; see styles/variables.css). */
+h1,
+h2,
+h3,
+h4,
+h5,
+h6 {
+  font-family: var(--font-heading, inherit);
+}
+
 button {
   font-family: inherit;
 }

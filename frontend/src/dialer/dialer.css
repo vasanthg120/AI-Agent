@@ -20,7 +20,7 @@
   --dialer-call-pressed: #0e6e2f;
   /* Orange for small text: the brand's own darker orange, 5.1:1 on white
      (--color-accent is 3.4:1 — fine for icons and large type only). */
-  --dialer-accent-ink: #a85a1e;
+  --dialer-accent-ink: var(--brand-accent-secondary);
   --dialer-end: #c5221f;
   --dialer-key: #f3f1ec;
   --dialer-key-pressed: #e3dfd6;
@@ -42,8 +42,8 @@
     --color-bg-sidebar: #0b0b0c;
     --color-bg-surface: #151515;
     --color-bg-surface-elevated: #1e1e1e;
-    --color-bg-hover: rgba(237, 126, 44, 0.12);
-    --color-bg-active: rgba(237, 126, 44, 0.2);
+    --color-bg-hover: color-mix(in srgb, var(--brand-accent-primary) 12%, transparent);
+    --color-bg-active: color-mix(in srgb, var(--brand-accent-primary) 20%, transparent);
     --color-bg-input: #151515;
     --color-border: rgba(225, 222, 212, 0.1);
     --color-border-strong: rgba(225, 222, 212, 0.2);
@@ -51,9 +51,9 @@
     --color-text-secondary: #cfcbc2;
     --color-text-muted: #a29d93;
     --color-text-inverse: #070707;
-    --color-accent: #ed7e2c;
+    --color-accent: var(--brand-accent-primary);
     --color-accent-hover: #f39448;
-    --color-accent-muted: rgba(237, 126, 44, 0.22);
+    --color-accent-muted: color-mix(in srgb, var(--brand-accent-primary) 22%, transparent);
     --color-accent-contrast: #070707;
     --color-success-ink: color-mix(in srgb, var(--color-success) 78%, white);
     --color-warning-ink: color-mix(in srgb, var(--color-warning) 82%, white);

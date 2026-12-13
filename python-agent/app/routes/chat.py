@@ -10,7 +10,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 
-from app.agent import cancellation
+from app.agent import cancellation, org_context
 from app.agent.governance import config as governance_config
 from app.agent.governance import context as governance_context
 from app.agent.graph import final_text
@@ -40,7 +40,11 @@ def _perf(request_id: str, stage: str, started_at: float) -> None:
 
 def _agent_refusal(organization_id: str | None, user_id: str, agent_id: str | None) -> str | None:
     """Why the organization's policy doesn't let this user run this agent, else
-    None. Always None with governance off."""
+    None: an agent its administrators turned off (AI configuration), then
+    governance's own rules (none with governance off)."""
+    disabled = org_context.agent_refusal(organization_id, agent_id)
+    if disabled is not None:
+        return disabled
     if not governance_config.ENABLED:
         return None
     from app.agent.governance import gate
@@ -211,7 +215,7 @@ def chat(payload: ChatRequest, user: dict = Depends(get_current_user)):
 
     delegation: dict = {}
     try:
-        persona = resolve_persona(payload.agent_id, organization_id)
+        persona = org_context.apply(resolve_persona(payload.agent_id, organization_id), organization_id)
         stage_started_at = time.monotonic()
         with_memory = _system_prompt_with_memory(persona, payload.message, payload.user_id)
         system_prompt = _with_attachments(with_memory, payload, organization_id)
@@ -316,7 +320,7 @@ def chat_stream(payload: ChatRequest, user: dict = Depends(get_current_user)):
 
     try:
         messages = _build_messages(payload, organization_id)
-        persona = resolve_persona(payload.agent_id, organization_id)
+        persona = org_context.apply(resolve_persona(payload.agent_id, organization_id), organization_id)
     except Exception as exc:
         monitoring.finish(request_id, organization_id, error=exc, source="chat_stream")
         billing_client.release(organization_id, payload.user_id, request_id)  # no model call was made

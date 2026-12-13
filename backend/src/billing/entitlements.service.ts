@@ -44,12 +44,41 @@ export class EntitlementsService {
     const entitlement = await this.entitlementModel.findOne({ key: entitlementKey, active: true }).exec();
     if (!entitlement) return { key: entitlementKey, name: entitlementKey, type: 'boolean', allowed: false };
 
-    const subscription = await this.subscriptionModel
-      .findOne({ organizationId, status: { $in: ['trialing', 'active', 'past_due'] } })
-      .exec();
+    const subscription = await this.activeSubscription(organizationId);
     if (!subscription) return this.denied(entitlement);
 
     const plan = await this.planModel.findById(subscription.planId).exec();
+    return this.evaluate(organizationId, entitlement, subscription, plan);
+  }
+
+  /** canAccess for several keys at once — one subscription and plan read, not one per key. */
+  async canAccessMany(organizationId: string, keys: readonly string[]): Promise<Record<string, EntitlementAccessResult>> {
+    const [entitlements, subscription] = await Promise.all([
+      this.entitlementModel.find({ key: { $in: [...keys] }, active: true }).exec(),
+      this.activeSubscription(organizationId),
+    ]);
+    const plan = subscription ? await this.planModel.findById(subscription.planId).exec() : null;
+    const results: Record<string, EntitlementAccessResult> = {};
+    for (const key of keys) {
+      const entitlement = entitlements.find((e) => e.key === key);
+      if (!entitlement) results[key] = { key, name: key, type: 'boolean', allowed: false };
+      else if (!subscription) results[key] = this.denied(entitlement);
+      else results[key] = await this.evaluate(organizationId, entitlement, subscription, plan);
+    }
+    return results;
+  }
+
+  private activeSubscription(organizationId: string) {
+    return this.subscriptionModel.findOne({ organizationId, status: { $in: ['trialing', 'active', 'past_due'] } }).exec();
+  }
+
+  private async evaluate(
+    organizationId: string,
+    entitlement: EntitlementDocument,
+    subscription: BillingSubscriptionDocument,
+    plan: BillingPlanDocument | null,
+  ): Promise<EntitlementAccessResult> {
+    const entitlementKey = entitlement.key;
     const grant = plan?.entitlements.find((g) => g.key === entitlementKey);
     if (!grant) return this.denied(entitlement);
 

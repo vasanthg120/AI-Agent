@@ -1,4 +1,5 @@
-import { Controller, Get, NotFoundException, Param, Query, Res, UseGuards } from '@nestjs/common';
+import { Controller, Get, NotFoundException, Optional, Param, Query, Res, UseGuards } from '@nestjs/common';
+import { TenantBrandingResolver } from '../branding/tenant-branding.resolver';
 import { Response } from 'express';
 import { createBrandedDocument, finalizePagedDocument } from '../common/pdf/branded-pdf';
 import { CurrentUser } from '../common/decorators/current-user.decorator';
@@ -29,6 +30,8 @@ export class EmailAnalyticsController {
     private emailIntelligenceService: EmailIntelligenceService,
     private usersService: UsersService,
     private exportService: EmailAnalyticsExportService,
+    // Optional: reports keep HaiVE's look wherever branding isn't wired (unit tests).
+    @Optional() private readonly branding?: TenantBrandingResolver,
   ) {}
 
   // Org-wide totals — deliberately delegates to the exact same
@@ -108,7 +111,7 @@ export class EmailAnalyticsController {
       return;
     }
     res.set({ 'Content-Type': 'application/pdf', 'Content-Disposition': `attachment; filename="emails-${filenameDate}.pdf"` });
-    const doc = createBrandedDocument();
+    const doc = createBrandedDocument(await this.branding?.documentBrand(user.organizationId));
     doc.pipe(res);
     this.exportService.writePdf(doc, rows, query);
     finalizePagedDocument(doc);

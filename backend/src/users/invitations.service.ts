@@ -42,9 +42,10 @@ export class InvitationsService {
     const expiresAt = new Date(Date.now() + INVITATION_TTL_MS);
     await this.users.setInvitation(user._id.toString(), hashToken(token), expiresAt);
     const businessName = await this.users.organizationName(user.organizationId);
-    const delivery = await this.mail.sendInvitationEmail(user.email, user.name, businessName, token);
+    const delivery = await this.mail.sendInvitationEmail(user.email, user.name, businessName, token, user.organizationId);
     return {
-      activationLink: this.mail.invitationLink(token),
+      // The same address the email carries: the organization's own domain when it has a working one.
+      activationLink: await this.mail.invitationLink(token, user.organizationId),
       expiresAt,
       emailSent: delivery.sent,
       ...(delivery.sent ? {} : { emailProblem: delivery.problem }),

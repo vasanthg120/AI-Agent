@@ -1,4 +1,5 @@
-import { BadRequestException, Body, Controller, Delete, Get, HttpCode, Param, Patch, Post, Query, Res, UseGuards } from '@nestjs/common';
+import { BadRequestException, Body, Controller, Delete, Get, HttpCode, Optional, Param, Patch, Post, Query, Res, UseGuards } from '@nestjs/common';
+import { TenantBrandingResolver } from '../branding/tenant-branding.resolver';
 import { Response } from 'express';
 import { createBrandedDocument, finalizePagedDocument } from '../common/pdf/branded-pdf';
 import { CurrentUser } from '../common/decorators/current-user.decorator';
@@ -41,6 +42,8 @@ export class DealsController {
     private dealOwnerMappingService: DealOwnerMappingService,
     private usersService: UsersService,
     private organizationsService: OrganizationsService,
+    // Optional: reports keep HaiVE's look wherever branding isn't wired (unit tests).
+    @Optional() private readonly branding?: TenantBrandingResolver,
   ) {}
 
   @Get()
@@ -115,7 +118,7 @@ export class DealsController {
       'Content-Type': 'application/pdf',
       'Content-Disposition': `attachment; filename="deals-${filenameDate}.pdf"`,
     });
-    const doc = createBrandedDocument();
+    const doc = createBrandedDocument(await this.branding?.documentBrand(user.organizationId));
     doc.pipe(res);
     this.dealsExportService.writePdf(doc, rows, query);
     finalizePagedDocument(doc);

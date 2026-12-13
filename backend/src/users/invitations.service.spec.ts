@@ -21,7 +21,7 @@ describe('Invitations: whether the email actually went', () => {
     const result = await invitations.invite(user);
     expect(result).toMatchObject({ emailSent: true, activationLink: expect.stringContaining('/activate?token=') });
     expect(result.emailProblem).toBeUndefined();
-    expect(mail.sendInvitationEmail).toHaveBeenCalledWith('priya@example.com', 'Priya Raman', 'Fully Promoted T.Nagar', expect.any(String));
+    expect(mail.sendInvitationEmail).toHaveBeenCalledWith('priya@example.com', 'Priya Raman', 'Fully Promoted T.Nagar', expect.any(String), 'org-1');
   });
 
   it('says why when it was not sent — and still hands over the link to pass on by hand', async () => {

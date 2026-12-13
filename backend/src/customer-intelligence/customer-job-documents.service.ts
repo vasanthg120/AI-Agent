@@ -1,4 +1,5 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, Optional } from '@nestjs/common';
+import { TenantBrandingResolver } from '../branding/tenant-branding.resolver';
 import { JwtPayload } from '../auth/jwt-payload.interface';
 import { createBrandedDocument, drawTable, finalizePagedDocument, sectionHeading } from '../common/pdf/branded-pdf';
 import { CustomerAddress, CustomerDirectoryService } from './customer-directory.service';
@@ -25,13 +26,15 @@ export class CustomerJobDocumentsService {
   constructor(
     private jobs: CustomerJobsService,
     private directory: CustomerDirectoryService,
+    // Optional: documents keep HaiVE's look wherever branding isn't wired (unit tests).
+    @Optional() private readonly branding?: TenantBrandingResolver,
   ) {}
 
   async generate(caller: JwtPayload, jobId: string, kind: JobDocumentKind): Promise<{ buffer: Buffer; filename: string }> {
     const job = await this.jobs.detail(caller, jobId);
     const address = job.customer.id ? await this.shippingAddress(caller.organizationId, job.customer.id) : undefined;
 
-    const doc = createBrandedDocument();
+    const doc = createBrandedDocument(await this.branding?.documentBrand(caller.organizationId));
     const chunks: Buffer[] = [];
     doc.on('data', (chunk: Buffer) => chunks.push(chunk));
     const done = new Promise<Buffer>((resolve) => doc.on('end', () => resolve(Buffer.concat(chunks))));

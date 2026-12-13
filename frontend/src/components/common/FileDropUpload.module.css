@@ -50,7 +50,7 @@
   background: var(--gradient-accent);
   color: var(--color-accent-contrast);
   font-size: 22px;
-  box-shadow: 0 8px 20px rgba(217, 111, 31, 0.25);
+  box-shadow: 0 8px 20px color-mix(in srgb, var(--color-accent) 25%, transparent);
 }
 
 .title {

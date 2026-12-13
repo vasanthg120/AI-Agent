@@ -1,15 +1,61 @@
 import clsx from 'clsx';
+import { useAssetSrc, useBranding } from '@/features/branding/BrandingProvider';
 import styles from './Logo.module.css';
 
 export interface LogoProps {
   className?: string;
+  /** What the logo sits on: a dark surface uses the organization's logo for dark backgrounds, when it has one. */
+  surface?: 'light' | 'dark';
+  /** Where it is shown, for "Powered by HaiVE" placement (sidebar or login). */
+  placement?: 'sidebar' | 'login';
 }
 
-export function Logo({ className }: LogoProps) {
+// The product mark everywhere it appears. HaiVE's own unless the organization
+// has published branding: co-branded shows the organization's identity with
+// HaiVE credited; white-label shows only the organization's (with "Powered by
+// HaiVE" where its plan or choice keeps it).
+export function Logo({ className, surface = 'light', placement }: LogoProps) {
+  const { branding } = useBranding();
+  const mode = branding?.mode ?? 'haive';
+  const orgLogoPath = surface === 'dark' ? (branding?.assets.logoDarkUrl ?? branding?.assets.logoUrl) : branding?.assets.logoUrl;
+  const orgLogo = useAssetSrc(mode === 'haive' ? undefined : orgLogoPath);
+  const showPoweredBy =
+    !!branding?.attribution.showPoweredBy &&
+    mode === 'white_label' &&
+    (!placement || branding.attribution.placement === 'both' || branding.attribution.placement === placement);
+
+  if (mode === 'haive' || !branding) {
+    return (
+      <span className={clsx(styles.logo, className)}>
+        <img src="/haive-logo.png" alt="" className={styles.mark} />
+        <span className={styles.wordmark}>HaiVE</span>
+      </span>
+    );
+  }
+
+  const name = branding.applicationName;
+  const identity = orgLogo ? (
+    <img src={orgLogo} alt={name} className={styles.orgLogo} />
+  ) : (
+    <>
+      <span className={styles.initial} aria-hidden>
+        {name.trim().charAt(0).toUpperCase()}
+      </span>
+      <span className={styles.wordmark}>{name}</span>
+    </>
+  );
+
   return (
-    <span className={clsx(styles.logo, className)}>
-      <img src="/haive-logo.png" alt="" className={styles.mark} />
-      <span className={styles.wordmark}>HaiVE</span>
+    <span className={clsx(styles.logo, styles.branded, className)}>
+      <span className={styles.identity}>{identity}</span>
+      {mode === 'co_branded' && (
+        <span className={styles.coBrand}>
+          <span className={styles.coBrandWith}>with</span>
+          <img src="/haive-logo.png" alt="" className={styles.coBrandMark} />
+          <span className={styles.coBrandName}>HaiVE</span>
+        </span>
+      )}
+      {showPoweredBy && <span className={styles.poweredBy}>Powered by HaiVE</span>}
     </span>
   );
 }

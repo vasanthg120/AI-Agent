@@ -1,4 +1,5 @@
-import { Controller, ForbiddenException, Get, Patch, Query, Res, UseGuards } from '@nestjs/common';
+import { Controller, ForbiddenException, Get, Optional, Patch, Query, Res, UseGuards } from '@nestjs/common';
+import { TenantBrandingResolver } from '../branding/tenant-branding.resolver';
 import { Response } from 'express';
 import { createBrandedDocument, finalizePagedDocument } from '../common/pdf/branded-pdf';
 import { JwtAuthGuard } from '../common/guards/jwt-auth.guard';
@@ -17,6 +18,8 @@ export class TasksController {
   constructor(
     private tasksService: TasksService,
     private tasksExportService: TasksExportService,
+    // Optional: reports keep HaiVE's look wherever branding isn't wired (unit tests).
+    @Optional() private readonly branding?: TenantBrandingResolver,
   ) {}
 
   @Get()
@@ -77,7 +80,7 @@ export class TasksController {
       'Content-Type': 'application/pdf',
       'Content-Disposition': `attachment; filename="tasks-${filenameDate}.pdf"`,
     });
-    const doc = createBrandedDocument();
+    const doc = createBrandedDocument(await this.branding?.documentBrand(user.organizationId));
     doc.pipe(res);
     this.tasksExportService.writePdf(doc, tasks, query);
     finalizePagedDocument(doc);
@@ -111,7 +114,7 @@ export class TasksController {
       'Content-Type': 'application/pdf',
       'Content-Disposition': `attachment; filename="eod-${filenameDate}.pdf"`,
     });
-    const doc = createBrandedDocument();
+    const doc = createBrandedDocument(await this.branding?.documentBrand(user.organizationId));
     doc.pipe(res);
     this.tasksExportService.writeEodPdf(doc, summary);
     finalizePagedDocument(doc);

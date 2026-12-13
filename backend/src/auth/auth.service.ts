@@ -79,7 +79,7 @@ export class AuthService {
     const otp = generateOtp();
     const otpHash = await bcrypt.hash(otp, SALT_ROUNDS);
     await this.usersService.setVerifyOtp(user._id.toString(), otpHash, new Date(Date.now() + VERIFY_OTP_TTL_MS));
-    await this.mailService.sendVerificationOtp(user.email, otp);
+    await this.mailService.sendVerificationOtp(user.email, otp, user.organizationId);
   }
 
   /** Re-sends the email-verification OTP. Always resolves the same way
@@ -112,7 +112,7 @@ export class AuthService {
       const otp = generateOtp();
       const otpHash = await bcrypt.hash(otp, SALT_ROUNDS);
       await this.usersService.setResetOtp(user._id.toString(), otpHash, new Date(Date.now() + RESET_OTP_TTL_MS));
-      void this.mailService.sendPasswordResetOtp(user.email, otp);
+      void this.mailService.sendPasswordResetOtp(user.email, otp, user.organizationId);
     }
     return { maskedEmail: maskEmail(email) };
   }

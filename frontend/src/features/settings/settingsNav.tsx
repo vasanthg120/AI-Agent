@@ -15,6 +15,7 @@ import {
   FiClock,
   FiDatabase,
   FiLayers,
+  FiFeather,
 } from 'react-icons/fi';
 import { ROUTES } from '@/constants/routes';
 
@@ -59,6 +60,26 @@ export const SETTINGS_NAV: SettingsNavGroup[] = [
         summary: 'Create and look after independent businesses under your Main Account, each with its own login, data and subscription.',
         keywords: ['agency', 'franchise', 'branch', 'tenant', 'business', 'multi'],
         requireMainOwner: true,
+      },
+    ],
+  },
+  // The organization's brand, industry, AI configuration and domains. Owners and
+  // admins (or someone given the Branding module); the server checks the same.
+  {
+    id: 'organization',
+    label: 'Organization',
+    items: [
+      {
+        id: 'branding',
+        label: 'Branding & White Label',
+        icon: <FiFeather />,
+        path: ROUTES.settingsBranding,
+        module: 'branding',
+        hint: 'Brand, industry, AI & domains',
+        summary:
+          'Your logo, colours and name across the app, your industry setup, how your AI agents speak, custom domains and branded email — drafted, previewed and published.',
+        keywords: ['brand', 'branding', 'white label', 'white-label', 'logo', 'colour', 'color', 'theme', 'domain', 'industry', 'co-brand', 'favicon', 'email', 'ai'],
+        requireRoles: ['owner', 'admin'],
       },
     ],
   },

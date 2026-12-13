@@ -64,6 +64,26 @@ export default () => ({
   gorilladash: {
     apiBaseUrl: (process.env.GORILLADASH_API_BASE_URL ?? 'https://api.gorilladash.com').trim().replace(/\/+$/, ''),
   },
+  // White-label / co-branding (src/branding). Platform policy only — no tenant
+  // can change any of these.
+  branding: {
+    // false: every organization gets every branding capability (development,
+    // or a deployment without billing). Default: decided by plan entitlements.
+    entitlementsEnforced: (process.env.BRANDING_ENTITLEMENTS_ENFORCED ?? 'true').trim().toLowerCase() !== 'false',
+    // Hostnames that are the platform itself (comma-separated). Never claimable
+    // as a custom domain, and always served Haive's default branding. The
+    // hostnames of CORS_ORIGIN and APP_URL are added automatically.
+    platformHosts: (process.env.BRANDING_PLATFORM_HOSTS ?? '')
+      .split(',')
+      .map((h) => h.trim().toLowerCase())
+      .filter(Boolean),
+    // What a customer points their domain's CNAME at (shown in the DNS
+    // instructions). Empty: the instructions say to ask the platform team.
+    cnameTarget: (process.env.CUSTOM_DOMAIN_CNAME_TARGET ?? '').trim().toLowerCase(),
+    // Where public branding assets (logos) can be fetched from outside the app,
+    // for emails: the backend's public address, same as webhooks use.
+    publicApiBaseUrl: (process.env.PUBLIC_API_BASE_URL ?? '').trim().replace(/\/+$/, ''),
+  },
   jwt: {
     secret: process.env.JWT_SECRET,
     expiresIn: process.env.JWT_EXPIRES_IN ?? '1d',

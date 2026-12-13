@@ -1,4 +1,5 @@
-import { BadRequestException, Injectable } from '@nestjs/common';
+import { BadRequestException, Injectable, Optional } from '@nestjs/common';
+import { TenantBrandingResolver } from '../branding/tenant-branding.resolver';
 import { MailService } from '../mail/mail.service';
 import { createBrandedDocument, drawHeader, drawTable, finalizePagedDocument, sectionHeading } from '../common/pdf/branded-pdf';
 import { QuoteDocument } from './schemas/quote.schema';
@@ -17,6 +18,8 @@ export class QuoteDocumentsService {
     private quotesService: QuotesService,
     private quotePaymentsService: QuotePaymentsService,
     private mailService: MailService,
+    // Optional: documents keep HaiVE's look wherever branding isn't wired (unit tests).
+    @Optional() private readonly branding?: TenantBrandingResolver,
   ) {}
 
   private money(amount: number, currency: string): string {
@@ -39,7 +42,8 @@ export class QuoteDocumentsService {
   }
 
   private async buildQuotePdfBuffer(quote: QuoteDocument): Promise<Buffer> {
-    const doc = createBrandedDocument();
+    // A quote goes to the organization's own client: it carries the organization's brand.
+    const doc = createBrandedDocument(await this.branding?.documentBrand(quote.organizationId));
     const chunks: Buffer[] = [];
     doc.on('data', (chunk: Buffer) => chunks.push(chunk));
     const done = new Promise<Buffer>((resolve) => doc.on('end', () => resolve(Buffer.concat(chunks))));
@@ -96,7 +100,7 @@ export class QuoteDocumentsService {
   ): Promise<{ buffer: Buffer; filename: string }> {
     const quote = await this.quotesService.getOne(organizationId, id, storeConstraint, ownerConstraint);
     const payments = await this.quotePaymentsService.listPayments(organizationId, id, storeConstraint, ownerConstraint);
-    const doc = createBrandedDocument();
+    const doc = createBrandedDocument(await this.branding?.documentBrand(organizationId));
     const chunks: Buffer[] = [];
     doc.on('data', (chunk: Buffer) => chunks.push(chunk));
     const done = new Promise<Buffer>((resolve) => doc.on('end', () => resolve(Buffer.concat(chunks))));
@@ -150,7 +154,7 @@ export class QuoteDocumentsService {
       html: `<p>Please find attached quote ${quote.quoteNumber ?? ''} for ${amount}.</p>`,
       text: `Please find attached quote ${quote.quoteNumber ?? ''} for ${amount}.`,
       attachment: { filename, content: buffer },
-    });
+    }, organizationId);
 
     if (sent && !quote.externalId && quote.quoteStatus === 'draft') {
       await this.quotesService.updateQuote(organizationId, id, { quoteStatus: 'sent' }, storeConstraint);

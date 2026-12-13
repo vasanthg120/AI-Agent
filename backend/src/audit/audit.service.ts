@@ -40,6 +40,20 @@ export class AuditService {
     return this.auditModel.find({ organizationId }).sort({ createdAt: -1 }).limit(limit).exec();
   }
 
+  /** One organization's explicitly recorded actions whose name starts with one of
+   * `prefixes` ("branding.", "domain."…), newest first. Always scoped to the org. */
+  listActions(organizationId: string, prefixes: readonly string[], opts: { limit?: number; before?: Date } = {}) {
+    const escaped = prefixes.map((p) => p.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
+    const query: Record<string, unknown> = { organizationId, action: { $regex: `^(${escaped.join('|')})` } };
+    if (opts.before) query.createdAt = { $lt: opts.before };
+    return this.auditModel
+      .find(query)
+      .sort({ createdAt: -1 })
+      .limit(Math.min(Math.max(opts.limit ?? 50, 1), 200))
+      .lean()
+      .exec();
+  }
+
   /** Platform-wide read for Admin-haive's Audit Logs page — no
    * organizationId filter, unlike list() above (which stays org-scoped for
    * the existing @Roles('admin') self-org viewer). Only reachable via

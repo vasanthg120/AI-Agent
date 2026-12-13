@@ -1181,7 +1181,7 @@ export class CustomerJobsService implements OnModuleInit {
       html: `<p>Please find attached the artwork proof for job ${text(job.number)}.</p>`,
       text: `Please find attached the artwork proof for job ${text(job.number)}.`,
       attachment: { filename: file.name, content: buffer },
-    });
+    }, caller.organizationId);
     if (sent) await this.log(caller, jobId, `Proof sent — ${clip(file.name, 80)} to ${to}`);
     return { sent, to };
   }

@@ -18,3 +18,75 @@
   letter-spacing: 0.3px;
   color: currentColor;
 }
+/* ---- an organization's branding ------------------------------------------- */
+
+.branded {
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  min-width: 0;
+}
+
+.identity {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.identity .wordmark {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.orgLogo {
+  display: block;
+  height: 30px;
+  width: auto;
+  max-width: 180px;
+  object-fit: contain;
+}
+
+.initial {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  width: 28px;
+  height: 28px;
+  border-radius: 8px;
+  background: var(--gradient-accent);
+  color: var(--color-accent-contrast, #fff);
+  font-size: 15px;
+  font-weight: 800;
+}
+
+.coBrand {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 11px;
+  color: var(--color-text-muted);
+}
+
+.coBrandWith {
+  letter-spacing: 0.02em;
+}
+
+.coBrandMark {
+  width: 14px;
+  height: 14px;
+}
+
+.coBrandName {
+  font-weight: 700;
+  color: var(--color-text-secondary);
+}
+
+.poweredBy {
+  font-size: 11px;
+  letter-spacing: 0.02em;
+  color: var(--color-text-muted);
+}

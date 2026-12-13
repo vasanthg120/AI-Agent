@@ -137,6 +137,9 @@ const RoyaltyRulesSettings = lazy(() =>
 const EmailSlaSettings = lazy(() =>
   import('@/features/settings/tabs/EmailSlaSettings').then((m) => ({ default: m.EmailSlaSettings })),
 );
+const BrandingSettings = lazy(() =>
+  import('@/features/settings/tabs/branding/BrandingSettings').then((m) => ({ default: m.BrandingSettings })),
+);
 const AgentGovernanceSettings = lazy(() =>
   import('@/features/settings/tabs/AgentGovernanceSettings').then((m) => ({ default: m.AgentGovernanceSettings })),
 );
@@ -307,6 +310,9 @@ export function AppRoutes() {
                 </Route>
                 <Route element={<RequireRole role={['owner', 'admin']} module="crm_integrations" />}>
                   <Route path="data-sources" element={<DataSourcesSettings />} />
+                </Route>
+                <Route element={<RequireRole role={['owner', 'admin']} module="branding" />}>
+                  <Route path="branding" element={<BrandingSettings />} />
                 </Route>
                 <Route element={<RequireRole role={['owner', 'admin']} module="settings" />}>
                   <Route path="royalty-rules" element={<RoyaltyRulesSettings />} />

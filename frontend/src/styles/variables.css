@@ -12,12 +12,22 @@
   --brand-accent-secondary: #a85a1e;
   --brand-surface-light: #e1ded4;
 
+  /* Organization branding (features/branding/theme.ts sets these, and the
+     tokens below, from a published theme; these are HaiVE's own values). */
+  --brand-primary: var(--color-accent);
+  --brand-secondary: var(--brand-accent-secondary);
+  --brand-accent: var(--brand-accent-primary);
+  --brand-background: var(--color-bg-app);
+  --brand-surface: var(--color-bg-surface);
+  --brand-text: var(--color-text-primary);
+  --brand-border: var(--color-border);
+
   --color-bg-app: #ffffff;
   --color-bg-sidebar: #ffffff;
   --color-bg-surface: #ffffff;
   --color-bg-surface-elevated: #ffffff;
-  --color-bg-hover: rgba(237, 126, 44, 0.08);
-  --color-bg-active: rgba(237, 126, 44, 0.14);
+  --color-bg-hover: color-mix(in srgb, var(--brand-accent-primary) 8%, transparent);
+  --color-bg-active: color-mix(in srgb, var(--brand-accent-primary) 14%, transparent);
   --color-bg-input: #ffffff;
 
   --color-border: rgba(7, 7, 7, 0.1);
@@ -53,10 +63,10 @@
   --shadow-sm: 0 1px 2px rgba(7, 7, 7, 0.06);
   --shadow-md: 0 4px 16px rgba(7, 7, 7, 0.08);
   --shadow-lg: 0 12px 32px rgba(7, 7, 7, 0.12);
-  --shadow-glow: 0 0 0 1px rgba(217, 111, 31, 0.25), 0 8px 24px rgba(217, 111, 31, 0.15);
+  --shadow-glow: 0 0 0 1px color-mix(in srgb, var(--color-accent) 25%, transparent), 0 8px 24px color-mix(in srgb, var(--color-accent) 15%, transparent);
 
   --gradient-accent: linear-gradient(135deg, var(--brand-accent-primary) 0%, var(--brand-accent-secondary) 100%);
-  --gradient-surface: linear-gradient(180deg, rgba(237, 126, 44, 0.06) 0%, rgba(237, 126, 44, 0) 60%);
+  --gradient-surface: linear-gradient(180deg, color-mix(in srgb, var(--brand-accent-primary) 6%, transparent) 0%, transparent 60%);
 
   /* Radii */
   --radius-sm: 6px;
@@ -64,6 +74,8 @@
   --radius-lg: 16px;
   --radius-xl: 22px;
   --radius-full: 999px;
+  /* Buttons: rounded by default; an organization's theme may make them pills or square. */
+  --button-radius: var(--radius-md);
 
   /* Spacing scale */
   --space-1: 4px;
@@ -78,6 +90,8 @@
 
   /* Typography */
   --font-sans: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', system-ui, sans-serif;
+  /* Headings follow the body font unless an organization's theme sets its own. */
+  --font-heading: var(--font-sans);
   --font-mono: 'JetBrains Mono', 'Fira Code', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   --text-xs: 12px;
   --text-sm: 13px;
@@ -116,7 +130,7 @@
   --sidebar-text-muted: rgba(207, 206, 204, 0.55);
   --sidebar-border: rgba(225, 222, 212, 0.08);
   --sidebar-border-strong: rgba(225, 222, 212, 0.16);
-  --sidebar-hover-bg: rgba(237, 126, 44, 0.1);
-  --sidebar-active-bg: rgba(237, 126, 44, 0.18);
+  --sidebar-hover-bg: color-mix(in srgb, var(--brand-accent-primary) 10%, transparent);
+  --sidebar-active-bg: color-mix(in srgb, var(--brand-accent-primary) 18%, transparent);
   --sidebar-active-text: var(--brand-accent-primary);
 }

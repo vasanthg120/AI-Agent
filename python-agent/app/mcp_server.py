@@ -40,9 +40,11 @@ import mcp.types as types
 from mcp.server import Server
 from mcp.server.sse import SseServerTransport
 from starlette.applications import Starlette
-from starlette.responses import Response
+from starlette.concurrency import run_in_threadpool
+from starlette.responses import JSONResponse, Response
 from starlette.routing import Mount, Route
 
+from app.agent import org_context
 from app.agent.personas import resolve_persona
 from app.config import settings
 from app.tools.registry import TOOL_DEFINITIONS, execute_tool, get_tool_definitions
@@ -130,6 +132,16 @@ async def _handle_sse(request):
     if payload is None or "sub" not in payload:
         return Response(status_code=401)
 
+    # An account that IS one AI agent gets nothing over MCP while its
+    # organization has turned that agent off — the same refusal chat and
+    # workflows give (Settings → Branding & White Label → AI configuration).
+    # Checked before any per-connection state is set.
+    locked_agent = _locked_agent_id(payload)
+    if locked_agent:
+        refusal = await run_in_threadpool(org_context.agent_refusal, payload.get("organizationId"), locked_agent)
+        if refusal:
+            return JSONResponse({"message": refusal, "code": "AGENT_NOT_PERMITTED"}, status_code=403)
+
     user_token = _current_user_id.set(payload["sub"])
     # Same claim the backend-issued JWT carries for every other authenticated
     # route (see app.security.get_current_user's docstring) — short-lived
@@ -138,7 +150,7 @@ async def _handle_sse(request):
     organization_id = payload.get("organizationId")
     org_token = _current_org_id.set(organization_id)
     tools_token = _current_allowed_tools.set(_resolve_allowed_tools(payload, organization_id))
-    agent_token = _current_agent_id.set(_locked_agent_id(payload))
+    agent_token = _current_agent_id.set(locked_agent)
     try:
         async with _sse.connect_sse(request.scope, request.receive, request._send) as (read_stream, write_stream):
             await _server.run(read_stream, write_stream, _server.create_initialization_options())
