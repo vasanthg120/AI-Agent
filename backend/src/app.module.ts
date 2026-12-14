@@ -76,6 +76,8 @@ import { AiUsageModule } from './ai-usage/ai-usage.module';
 import { ProviderFinanceModule } from './provider-finance/provider-finance.module';
 import { LiveDataModule } from './live-data/live-data.module';
 import { BrandingModule } from './branding/branding.module';
+import { PartnersModule } from './partners/partners.module';
+import { PartnerAdminModule } from './partner-admin/partner-admin.module';
 import { HealthController } from './health/health.controller';
 import { ModulePermissionInterceptor } from './common/permissions/module-permission.interceptor';
 
@@ -169,6 +171,8 @@ import { ModulePermissionInterceptor } from './common/permissions/module-permiss
     FailureIngestModule,
     // White-label & co-branding, industry templates, organization AI configuration, custom domains.
     BrandingModule,
+    PartnersModule,
+    PartnerAdminModule,
   ],
   controllers: [HealthController],
   providers: [

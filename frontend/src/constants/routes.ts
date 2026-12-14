@@ -118,6 +118,13 @@ export const ADMIN_ROUTES = {
     `/Admin-haive/ai-usage/organizations/${organizationId}/users/${userId}/requests/${requestId}`,
   aiUsageProviderFinance: '/Admin-haive/ai-usage/finance',
   adminUsers: '/Admin-haive/admin-users',
+  // Partners & white-label. Separate top-level prefixes keep sidebar highlighting unambiguous.
+  partners: '/Admin-haive/partners',
+  partnerNew: '/Admin-haive/partners/new',
+  partnerDetail: (partnerId: string, tab?: string) => `/Admin-haive/partners/${partnerId}${tab ? `?tab=${tab}` : ''}`,
+  partnerOverview: '/Admin-haive/partner-overview',
+  whiteLabelBranding: '/Admin-haive/white-label-branding',
+  whiteLabelDomains: '/Admin-haive/white-label-domains',
   auditLogs: '/Admin-haive/audit-logs',
   settings: '/Admin-haive/settings',
 } as const;

@@ -5,28 +5,30 @@ import { FiCheckCircle, FiEye, FiRotateCcw, FiSend, FiAlertTriangle, FiClock } f
 import { Badge, Button } from '@/components/ui';
 import { ConfirmDialog } from '@/components/board/ConfirmDialog';
 import { useBranding } from '@/features/branding/BrandingProvider';
-import { BRANDING_QUERY, brandingError, brandingService } from '@/services/brandingService';
+import { brandingError } from '@/services/brandingService';
+import { useBrandingApi } from '@/features/branding/BrandingApiContext';
 import type { BrandingState } from '@/features/branding/types';
 import { SettingsSection } from '../../components/SettingsSection';
 import { formatWhen } from './shared';
 import styles from './Branding.module.css';
 
 export function PublishPanel({ state, dirty, canManage, onState }: { state: BrandingState; dirty: boolean; canManage: boolean; onState: (s: BrandingState) => void }) {
+  const api = useBrandingApi();
   const queryClient = useQueryClient();
   const { startPreview } = useBranding();
   const [busy, setBusy] = useState<'publish' | 'preview' | number | null>(null);
   const [confirmRollback, setConfirmRollback] = useState<number | null>(null);
-  const versions = useQuery({ queryKey: [BRANDING_QUERY, 'versions', state.publishedVersion], queryFn: () => brandingService.versions() });
+  const versions = useQuery({ queryKey: [api.queryRoot, 'versions', state.publishedVersion], queryFn: () => api.versions() });
 
   const afterChange = (next: BrandingState) => {
     onState(next);
-    void queryClient.invalidateQueries({ queryKey: [BRANDING_QUERY] });
+    void queryClient.invalidateQueries({ queryKey: [api.queryRoot] });
   };
 
   const publish = async () => {
     setBusy('publish');
     try {
-      afterChange(await brandingService.publish(state.draftRevision));
+      afterChange(await api.publish(state.draftRevision));
       toast.success('Published — everyone in your organization now sees it.');
     } catch (err) {
       toast.error(brandingError(err, 'Could not publish.'));
@@ -38,7 +40,7 @@ export function PublishPanel({ state, dirty, canManage, onState }: { state: Bran
   const previewInApp = async () => {
     setBusy('preview');
     try {
-      startPreview(await brandingService.preview());
+      startPreview(await api.preview());
       toast.success('Previewing your draft across the app. Exit from the banner at the bottom.');
     } catch (err) {
       toast.error(brandingError(err, 'Could not load the preview.'));
@@ -50,7 +52,7 @@ export function PublishPanel({ state, dirty, canManage, onState }: { state: Bran
   const rollback = async (version: number) => {
     setBusy(version);
     try {
-      afterChange(await brandingService.rollback(version));
+      afterChange(await api.rollback(version));
       toast.success(`Version ${version} is live again.`);
     } catch (err) {
       toast.error(brandingError(err, 'Could not restore that version.'));
@@ -96,9 +98,11 @@ export function PublishPanel({ state, dirty, canManage, onState }: { state: Bran
           </p>
         )}
         <div className={styles.saveBarActions}>
-          <Button variant="secondary" leftIcon={<FiEye />} loading={busy === 'preview'} disabled={dirty} onClick={() => void previewInApp()}>
-            Preview in app
-          </Button>
+          {api.canPreviewInApp && (
+            <Button variant="secondary" leftIcon={<FiEye />} loading={busy === 'preview'} disabled={dirty} onClick={() => void previewInApp()}>
+              Preview in app
+            </Button>
+          )}
           <Button
             leftIcon={<FiSend />}
             loading={busy === 'publish'}

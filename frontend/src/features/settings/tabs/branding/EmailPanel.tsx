@@ -2,7 +2,8 @@ import { useQuery } from '@tanstack/react-query';
 import { FiMail, FiEye } from 'react-icons/fi';
 import { useState } from 'react';
 import { Input, Switch, Spinner } from '@/components/ui';
-import { BRANDING_QUERY, brandingError, brandingService } from '@/services/brandingService';
+import { brandingError } from '@/services/brandingService';
+import { useBrandingApi } from '@/features/branding/BrandingApiContext';
 import type { BrandingCapabilities, BrandingConfig, EmailPreview } from '@/features/branding/types';
 import { SettingsSection } from '../../components/SettingsSection';
 import { PlanNote, Select, TextArea } from './shared';
@@ -26,12 +27,13 @@ export function EmailPanel({
   dirty: boolean;
   onChange: (next: BrandingConfig) => void;
 }) {
+  const api = useBrandingApi();
   const [template, setTemplate] = useState<EmailPreview['template']>('invitation');
   const email = draft.email;
   const setEmail = (patch: Partial<BrandingConfig['email']>) => onChange({ ...draft, email: { ...email, ...patch } });
   const preview = useQuery({
-    queryKey: [BRANDING_QUERY, 'email-preview', template, revision],
-    queryFn: () => brandingService.emailPreview(template),
+    queryKey: [api.queryRoot, 'email-preview', template, revision],
+    queryFn: () => api.emailPreview(template),
   });
 
   return (

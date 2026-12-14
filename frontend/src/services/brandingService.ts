@@ -25,10 +25,26 @@ import type {
 
 export const BRANDING_QUERY = 'branding';
 
+export interface BrandingAssignment {
+  origin: 'organization' | 'partner' | 'haive';
+  managedBy: 'haive';
+  partner: { companyName: string } | null;
+  branding: EffectiveBranding;
+  published: boolean;
+  /** True only when the rollback switch restores self-service editing. */
+  customerEditing: boolean;
+  domains: { domain: string; isPrimary: boolean; sslStatus: string }[];
+}
+
 export const brandingService = {
   // ---- what the app shows ----------------------------------------------------------
   async publicBranding(host: string): Promise<PublicBranding> {
     const { data } = await axiosClient.get<PublicBranding>('/v1/branding/public', { params: { host } });
+    return data;
+  },
+  /** Read-only: who manages this organization's branding, and what it currently looks like. */
+  async assignment(): Promise<BrandingAssignment> {
+    const { data } = await axiosClient.get<BrandingAssignment>('/v1/branding/assignment');
     return data;
   },
   async effective(): Promise<EffectiveBranding> {

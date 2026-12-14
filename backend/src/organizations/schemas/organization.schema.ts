@@ -39,6 +39,15 @@ export class Organization {
   @Prop({ default: false })
   suspendedByParent: boolean;
 
+  // --- Partners ---
+  // The partner (reseller) this business belongs to commercially. Optional:
+  // direct HaiVE customers have none and behave exactly as before. It is an
+  // ownership relationship only — organizationId stays the tenant boundary and
+  // nothing reads other tenants' data through it. Only the platform admin API
+  // (partner-admin) ever writes it; a sub-account copies its Main Account's.
+  @Prop({ index: true })
+  partnerId?: string;
+
   @Prop()
   archivedAt?: Date;
 

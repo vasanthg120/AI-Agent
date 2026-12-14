@@ -32,7 +32,7 @@ const STATE_QUERY = [BRANDING_QUERY, 'state'];
 // so two admins can't silently overwrite each other) and only reach anyone
 // else when published. Industry, AI configuration and domains save on their
 // own: each takes effect as soon as it is saved, as their panels say.
-export function BrandingSettings() {
+export function LegacyBrandingSettings() {
   return (
     <ErrorBoundary fallback={(retry) => <PanelFailed retry={retry} />}>
       <BrandingSettingsPage />

@@ -37,7 +37,7 @@ vi.mock('@/services/brandingService', async (orig) => {
 });
 
 import { brandingService as api } from '@/services/brandingService';
-import { BrandingSettings } from './BrandingSettings';
+import { LegacyBrandingSettings as BrandingSettings } from './LegacyBrandingSettings';
 
 function state(overrides: Partial<BrandingState> = {}): BrandingState {
   return {

@@ -68,6 +68,14 @@ export interface BrandEmail {
   showLogo: boolean;
 }
 
+/** Where the brand's customers go for help and legal information. All optional. */
+export interface BrandSupport {
+  email?: string;
+  website?: string;
+  privacyUrl?: string;
+  termsUrl?: string;
+}
+
 export interface BrandingConfig {
   mode: BrandingMode;
   companyName?: string;
@@ -80,6 +88,7 @@ export interface BrandingConfig {
   navigation: BrandNavigation;
   welcome: BrandWelcome;
   email: BrandEmail;
+  support?: BrandSupport;
 }
 
 /** Haive's own look — exactly the values frontend/src/styles/variables.css ships with. */
@@ -113,6 +122,7 @@ export function defaultBrandingConfig(companyName?: string): BrandingConfig {
     navigation: { labels: {}, hidden: [] },
     welcome: {},
     email: { showLogo: true },
+    support: {},
   };
 }
 
@@ -140,6 +150,7 @@ export function completeBrandingConfig(stored: Partial<BrandingConfig> | null | 
     navigation: { labels: { ...(stored.navigation?.labels ?? {}) }, hidden: [...(stored.navigation?.hidden ?? [])] },
     welcome: { ...(stored.welcome ?? {}) },
     email: { ...base.email, ...(stored.email ?? {}) },
+    support: { ...(stored.support ?? {}) },
   };
 }
 

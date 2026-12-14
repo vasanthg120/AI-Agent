@@ -33,6 +33,13 @@ const AgentMonitoringPage = lazy(() =>
 );
 const AdminSettingsPage = lazy(() => import('./AdminSettingsPage').then((m) => ({ default: m.AdminSettingsPage })));
 
+const PartnersPage = lazy(() => import('./partners/PartnersPage').then((m) => ({ default: m.PartnersPage })));
+const PartnerFormPage = lazy(() => import('./partners/PartnerFormPage').then((m) => ({ default: m.PartnerFormPage })));
+const PartnerDetailPage = lazy(() => import('./partners/PartnerDetailPage').then((m) => ({ default: m.PartnerDetailPage })));
+const PartnerDashboardPage = lazy(() => import('./partners/PartnerDashboardPage').then((m) => ({ default: m.PartnerDashboardPage })));
+const AdminBrandingPage = lazy(() => import('./partners/OwnerPickerPages').then((m) => ({ default: m.AdminBrandingPage })));
+const AdminDomainsPage = lazy(() => import('./partners/OwnerPickerPages').then((m) => ({ default: m.AdminDomainsPage })));
+
 function Fallback() {
   return (
     <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', minHeight: 240 }}>
@@ -74,6 +81,12 @@ export function AdminRoutes() {
             <Route path="dashboard" element={<AdminDashboardPage />} />
             <Route path="organizations" element={<AdminOrganizationsPage />} />
             <Route path="organizations/:organizationId" element={<AdminOrganizationDetailPage />} />
+            <Route path="partner-overview" element={<PartnerDashboardPage />} />
+            <Route path="partners" element={<PartnersPage />} />
+            <Route path="partners/new" element={<PartnerFormPage />} />
+            <Route path="partners/:partnerId" element={<PartnerDetailPage />} />
+            <Route path="white-label-branding" element={<AdminBrandingPage />} />
+            <Route path="white-label-domains" element={<AdminDomainsPage />} />
             <Route path="plans" element={<AdminPlansPage />} />
             <Route path="subscriptions" element={<AdminSubscriptionsPage />} />
             <Route path="payments" element={<AdminPaymentsPage />} />

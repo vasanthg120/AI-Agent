@@ -97,6 +97,15 @@ export class BrandEmailDto {
   @IsBoolean() showLogo: boolean;
 }
 
+const HTTPS_URL = /^https:\/\/[^\s<>"']+$/i;
+
+export class BrandSupportDto {
+  @IsOptional() @IsEmail({}, { message: 'The support email must be a valid email address.' }) @MaxLength(254) email?: string;
+  @IsOptional() @IsString() @MaxLength(300) @Matches(HTTPS_URL, { message: 'The website must be a full https:// address.' }) website?: string;
+  @IsOptional() @IsString() @MaxLength(300) @Matches(HTTPS_URL, { message: 'The privacy policy link must be a full https:// address.' }) privacyUrl?: string;
+  @IsOptional() @IsString() @MaxLength(300) @Matches(HTTPS_URL, { message: 'The terms link must be a full https:// address.' }) termsUrl?: string;
+}
+
 export class BrandingConfigDto {
   @IsIn(BRANDING_MODES) mode: BrandingMode;
   @IsOptional() @IsString() @MaxLength(80) @Matches(ONE_LINE, { message: ONE_LINE_MESSAGE }) companyName?: string;
@@ -109,6 +118,7 @@ export class BrandingConfigDto {
   @ValidateNested() @Type(() => BrandNavigationDto) navigation: BrandNavigationDto;
   @ValidateNested() @Type(() => BrandWelcomeDto) welcome: BrandWelcomeDto;
   @ValidateNested() @Type(() => BrandEmailDto) email: BrandEmailDto;
+  @IsOptional() @ValidateNested() @Type(() => BrandSupportDto) support?: BrandSupportDto;
 }
 
 export class SaveBrandingDraftDto {

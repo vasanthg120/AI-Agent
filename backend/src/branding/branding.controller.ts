@@ -27,6 +27,7 @@ import { Permission, PermissionExempt } from '../common/permissions/permission.d
 import { ASSET_UPLOAD_LIMIT_BYTES } from './branding.constants';
 import { BrandingAssetsService } from './branding-assets.service';
 import { BrandingAuditService } from './branding-audit.service';
+import { CustomerBrandingEditGuard } from './customer-branding-edit.guard';
 import { BrandingEmailPreviewService } from './email/branding-email-preview.service';
 import { BrandingService } from './branding.service';
 import { CustomDomainService } from './domains/custom-domain.service';
@@ -107,6 +108,16 @@ export class BrandingSessionController {
   effective(@CurrentUser() user: JwtPayload) {
     return this.resolver.forOrganization(user.organizationId);
   }
+
+  /**
+   * The read-only "Your company branding" page: which brand this organization has
+   * been assigned, where it comes from and which domains serve it. Read-only for
+   * every member; the brand itself is managed by HaiVE.
+   */
+  @Get('assignment')
+  assignment(@CurrentUser() user: JwtPayload) {
+    return this.resolver.assignmentForOrganization(user.organizationId);
+  }
 }
 
 // ---- owners, admins and people given Branding: managing it ----------------------------
@@ -134,12 +145,14 @@ export class BrandingAdminController {
   }
 
   @Put('draft')
+  @UseGuards(CustomerBrandingEditGuard)
   @Permission('branding', 'edit')
   saveDraft(@CurrentUser() user: JwtPayload, @Body() dto: SaveBrandingDraftDto) {
     return this.branding.saveDraft(user.organizationId, user.sub, dto.config, dto.expectedRevision);
   }
 
   @Post('draft/discard')
+  @UseGuards(CustomerBrandingEditGuard)
   @HttpCode(200)
   @Permission('branding', 'edit')
   discard(@CurrentUser() user: JwtPayload) {
@@ -147,6 +160,7 @@ export class BrandingAdminController {
   }
 
   @Post('publish')
+  @UseGuards(CustomerBrandingEditGuard)
   @HttpCode(200)
   @Permission('branding', 'manage')
   publish(@CurrentUser() user: JwtPayload, @Body() dto: PublishBrandingDto) {
@@ -166,6 +180,7 @@ export class BrandingAdminController {
   }
 
   @Post('rollback')
+  @UseGuards(CustomerBrandingEditGuard)
   @HttpCode(200)
   @Permission('branding', 'manage')
   rollback(@CurrentUser() user: JwtPayload, @Body() dto: RollbackBrandingDto) {
@@ -196,6 +211,7 @@ export class BrandingAdminController {
   }
 
   @Post('assets')
+  @UseGuards(CustomerBrandingEditGuard)
   @Permission('branding', 'edit')
   @UseInterceptors(FileInterceptor('file', { limits: { fileSize: ASSET_UPLOAD_LIMIT_BYTES, files: 1 } }))
   upload(@CurrentUser() user: JwtPayload, @Query('kind') kind: string, @UploadedFile() file: Express.Multer.File) {
@@ -210,6 +226,7 @@ export class BrandingAdminController {
   }
 
   @Delete('assets/:id')
+  @UseGuards(CustomerBrandingEditGuard)
   @Permission('branding', 'edit')
   async deleteAsset(@CurrentUser() user: JwtPayload, @Param('id') id: string) {
     await this.assets.remove(user.organizationId, user.sub, id);

@@ -6,4 +6,6 @@ export interface AdminJwtPayload {
   sub: string;
   email: string;
   isAdminAccount: true;
+  // Re-read from the database on every request by AdminJwtStrategy — never from the token.
+  role?: 'super_admin' | 'support_admin';
 }

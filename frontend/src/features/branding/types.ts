@@ -39,6 +39,15 @@ export interface BrandingConfig {
   navigation: { labels: Record<string, string>; hidden: string[] };
   welcome: { title?: string; message?: string };
   email: { senderName?: string; replyTo?: string; footerText?: string; showLogo: boolean };
+  support?: BrandSupport;
+}
+
+/** Where the brand's customers go for help and legal information. */
+export interface BrandSupport {
+  email?: string;
+  website?: string;
+  privacyUrl?: string;
+  termsUrl?: string;
 }
 
 export interface EffectiveBranding {
@@ -55,6 +64,7 @@ export interface EffectiveBranding {
   attribution: { showPoweredBy: boolean; placement: AttributionPlacement };
   navigation: { labels: Record<string, string>; hidden: string[] };
   welcome: { title?: string; message?: string };
+  support?: BrandSupport;
   version: number;
   restricted: string[];
 }

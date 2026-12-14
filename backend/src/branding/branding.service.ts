@@ -8,6 +8,8 @@ import {
 import { InjectModel } from '@nestjs/mongoose';
 import { Model, isValidObjectId } from 'mongoose';
 import { Organization, OrganizationDocument } from '../organizations/schemas/organization.schema';
+import { isPartnerOwnerKey, partnerIdFromOwnerKey } from '../partners/partner.constants';
+import { Partner, PartnerDocument } from '../partners/schemas/partner.schema';
 import { MAX_NAV_OVERRIDES, NAV_ID_PATTERN } from './branding.constants';
 import { BrandingAssetsService } from './branding-assets.service';
 import { BrandingAuditService } from './branding-audit.service';
@@ -55,7 +57,7 @@ export interface BrandingState {
   publishProblems: PublishProblem[];
 }
 
-const SECTIONS = ['mode', 'companyName', 'applicationName', 'tagline', 'description', 'theme', 'assets', 'attribution', 'navigation', 'welcome', 'email'] as const;
+const SECTIONS = ['mode', 'companyName', 'applicationName', 'tagline', 'description', 'theme', 'assets', 'attribution', 'navigation', 'welcome', 'email', 'support'] as const;
 
 // Draft → publish → (rollback) for one organization's branding. Editing only
 // ever touches the draft; people see a change when an administrator publishes
@@ -67,15 +69,20 @@ export class BrandingService {
     @InjectModel(OrganizationBrandingVersion.name) private readonly versionModel: Model<OrganizationBrandingVersionDocument>,
     @InjectModel(BrandingAsset.name) private readonly assetModel: Model<BrandingAssetDocument>,
     @InjectModel(Organization.name) private readonly orgModel: Model<OrganizationDocument>,
+    @InjectModel(Partner.name) private readonly partnerModel: Model<PartnerDocument>,
     private readonly assets: BrandingAssetsService,
     private readonly entitlements: BrandingEntitlementService,
     private readonly audit: BrandingAuditService,
     private readonly resolver: TenantBrandingResolver,
   ) {}
 
-  async getState(organizationId: string): Promise<BrandingState> {
+  /**
+   * `capsOverride` is for platform administrators viewing an organization they
+   * haven't edited yet: what they could publish for it, not what its plan allows.
+   */
+  async getState(organizationId: string, capsOverride?: BrandingCapabilities): Promise<BrandingState> {
     const doc = await this.ensure(organizationId);
-    const caps = await this.entitlements.capabilities(organizationId);
+    const caps = capsOverride ?? (await this.capsFor(organizationId));
     return this.state(doc, caps);
   }
 
@@ -95,19 +102,18 @@ export class BrandingService {
       revision: updated.draftRevision,
       changed: changedSections(before.draft, clean),
     });
-    return this.state(updated, await this.entitlements.capabilities(organizationId));
+    return this.state(updated, await this.capsFor(organizationId));
   }
 
   /** Back to what is live (or Haive's defaults if nothing was ever published). */
   async discardDraft(organizationId: string, userId: string): Promise<BrandingState> {
     const doc = await this.ensure(organizationId);
-    const org = await this.orgModel.findById(organizationId).select({ name: 1 }).lean().exec();
-    const draft = doc.published ? completeBrandingConfig(doc.published) : defaultBrandingConfig(org?.name);
+    const draft = doc.published ? completeBrandingConfig(doc.published) : defaultBrandingConfig(await this.ownerName(organizationId));
     const updated = await this.brandingModel
       .findOneAndUpdate({ organizationId }, { $set: { draft, draftUpdatedBy: userId, draftUpdatedAt: new Date() }, $inc: { draftRevision: 1 } }, { new: true })
       .exec();
     void this.audit.record(organizationId, userId, 'branding.draft_discarded', { revision: updated!.draftRevision });
-    return this.state(updated!, await this.entitlements.capabilities(organizationId));
+    return this.state(updated!, await this.capsFor(organizationId));
   }
 
   async publish(organizationId: string, userId: string, expectedRevision: number): Promise<BrandingState> {
@@ -118,7 +124,7 @@ export class BrandingService {
     if (published && JSON.stringify(published) === JSON.stringify(draft)) {
       throw new BadRequestException('Nothing has changed since the last publish.');
     }
-    const caps = await this.entitlements.capabilities(organizationId);
+    const caps = await this.capsFor(organizationId);
     await this.assets.assertUsable(organizationId, draft.assets);
     const problems = this.problems(draft, caps);
     if (problems.length) {
@@ -168,7 +174,7 @@ export class BrandingService {
     for (const slot of Object.keys(config.assets) as (keyof BrandingConfig['assets'])[]) {
       if (config.assets[slot] && !existing.has(config.assets[slot]!)) delete config.assets[slot];
     }
-    const caps = await this.entitlements.capabilities(organizationId);
+    const caps = await this.capsFor(organizationId);
     const problems = this.problems(config, caps);
     if (problems.length) {
       throw new UnprocessableEntityException({ message: `Version ${version} can’t be restored on the current plan.`, problems });
@@ -220,15 +226,32 @@ export class BrandingService {
   private async ensure(organizationId: string): Promise<OrganizationBrandingDocument> {
     const existing = await this.brandingModel.findOne({ organizationId }).exec();
     if (existing) return existing;
-    const org = await this.orgModel.findById(organizationId).select({ name: 1 }).lean().exec();
-    if (!org) throw new NotFoundException('Organization not found.');
+    const name = await this.ownerName(organizationId);
+    if (name === undefined) throw new NotFoundException(isPartnerOwnerKey(organizationId) ? 'Partner not found.' : 'Organization not found.');
     try {
-      return await this.brandingModel.create({ organizationId, draft: defaultBrandingConfig(org.name) });
+      const owner = isPartnerOwnerKey(organizationId) ? { scope: 'partner' as const, partnerId: partnerIdFromOwnerKey(organizationId) } : {};
+      return await this.brandingModel.create({ organizationId, ...owner, draft: defaultBrandingConfig(name) });
     } catch (err) {
       // Two first requests at once: the unique index keeps one; use it.
       if ((err as { code?: number }).code === 11000) return (await this.brandingModel.findOne({ organizationId }).exec())!;
       throw err;
     }
+  }
+
+  /** Capabilities to validate against while managing: a partner's grants, an organization's plan (or Super Admin grant). */
+  private capsFor(key: string): Promise<BrandingCapabilities> {
+    return isPartnerOwnerKey(key) ? this.entitlements.managementCapabilities(key) : this.entitlements.capabilities(key);
+  }
+
+  /** The organization's or partner's name; undefined when it doesn't exist. */
+  private async ownerName(key: string): Promise<string | undefined> {
+    if (isPartnerOwnerKey(key)) {
+      const id = partnerIdFromOwnerKey(key);
+      if (!isValidObjectId(id)) return undefined;
+      return (await this.partnerModel.findById(id).select({ companyName: 1 }).lean().exec())?.companyName;
+    }
+    if (!isValidObjectId(key)) return undefined;
+    return (await this.orgModel.findById(key).select({ name: 1 }).lean().exec())?.name;
   }
 
   private async makeLive(
@@ -298,6 +321,12 @@ export class BrandingService {
     for (const slot of Object.keys(config.assets) as (keyof BrandingConfig['assets'])[]) {
       if (!config.assets[slot]) delete config.assets[slot];
     }
+    const support: NonNullable<BrandingConfig['support']> = {};
+    for (const key of ['email', 'website', 'privacyUrl', 'termsUrl'] as const) {
+      const value = config.support?.[key]?.trim();
+      if (value) support[key] = key === 'email' ? value.toLowerCase() : value;
+    }
+    config.support = support;
     for (const key of Object.keys(config.theme.palette) as (keyof BrandingConfig['theme']['palette'])[]) {
       config.theme.palette[key] = config.theme.palette[key].toLowerCase();
     }

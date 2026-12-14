@@ -83,6 +83,11 @@ export default () => ({
     // Where public branding assets (logos) can be fetched from outside the app,
     // for emails: the backend's public address, same as webhooks use.
     publicApiBaseUrl: (process.env.PUBLIC_API_BASE_URL ?? '').trim().replace(/\/+$/, ''),
+    // Migration switch for "branding is managed centrally by HaiVE Super Admin".
+    // Default (unset/false): customers can no longer change branding or domains
+    // (those routes answer 403). Set BRANDING_CUSTOMER_EDITING=true to restore the
+    // old self-service behaviour instantly, without a deploy of new code.
+    customerEditingEnabled: (process.env.BRANDING_CUSTOMER_EDITING ?? 'false').trim().toLowerCase() === 'true',
   },
   jwt: {
     secret: process.env.JWT_SECRET,

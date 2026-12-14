@@ -35,6 +35,19 @@ export class CustomDomain {
   @Prop({ default: false })
   isPrimary: boolean;
 
+  // A partner's domain has organizationId = the partner owner key ("partner:<id>").
+  @Prop()
+  partnerId?: string;
+
+  // Added by a HaiVE Super Admin: the owner's plan entitlements don't gate it
+  // (ownership still has to be proven by DNS).
+  @Prop({ default: false })
+  adminManaged?: boolean;
+
+  // A suspended domain is kept (and stays verified) but resolves to nothing.
+  @Prop({ default: false })
+  suspended?: boolean;
+
   @Prop()
   verifiedAt?: Date;
 

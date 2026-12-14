@@ -9,6 +9,7 @@ import { JwtAuthGuard } from '../../common/guards/jwt-auth.guard';
 import { RolesGuard } from '../../common/guards/roles.guard';
 import { NotDelegable, Permission, PermissionExempt } from '../../common/permissions/permission.decorator';
 import { AdminJwtPayload } from '../../auth/admin-jwt-payload.interface';
+import { CustomerBrandingEditGuard } from '../customer-branding-edit.guard';
 import { CustomDomainService } from './custom-domain.service';
 
 export class AddCustomDomainDto {
@@ -32,29 +33,34 @@ export class CustomDomainController {
     return this.domains.list(user.organizationId);
   }
 
+  @UseGuards(CustomerBrandingEditGuard)
   @Post()
   add(@CurrentUser() user: JwtPayload, @Body() dto: AddCustomDomainDto) {
     return this.domains.add(user.organizationId, user.sub, dto.domain);
   }
 
   @Post(':id/verify')
+  @UseGuards(CustomerBrandingEditGuard)
   @HttpCode(200)
   verify(@CurrentUser() user: JwtPayload, @Param('id') id: string) {
     return this.domains.verify(user.organizationId, user.sub, id);
   }
 
   @Post(':id/check-ssl')
+  @UseGuards(CustomerBrandingEditGuard)
   @HttpCode(200)
   checkSsl(@CurrentUser() user: JwtPayload, @Param('id') id: string) {
     return this.domains.checkSsl(user.organizationId, user.sub, id);
   }
 
   @Post(':id/primary')
+  @UseGuards(CustomerBrandingEditGuard)
   @HttpCode(200)
   primary(@CurrentUser() user: JwtPayload, @Param('id') id: string) {
     return this.domains.setPrimary(user.organizationId, user.sub, id);
   }
 
+  @UseGuards(CustomerBrandingEditGuard)
   @Delete(':id')
   async remove(@CurrentUser() user: JwtPayload, @Param('id') id: string) {
     await this.domains.remove(user.organizationId, user.sub, id);

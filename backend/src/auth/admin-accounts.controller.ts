@@ -3,7 +3,7 @@ import { CurrentAdmin } from '../common/decorators/current-admin.decorator';
 import { AdminJwtAuthGuard } from '../common/guards/admin-jwt-auth.guard';
 import { AdminAuthService } from './admin-auth.service';
 import { AdminJwtPayload } from './admin-jwt-payload.interface';
-import { CreateAdminAccountDto } from './dto/create-admin-account.dto';
+import { CreateAdminAccountDto, SetAdminRoleDto } from './dto/create-admin-account.dto';
 import { PermissionExempt } from '../common/permissions/permission.decorator';
 
 // Replaces the old cross-org "promote an existing customer" flow
@@ -23,6 +23,11 @@ export class AdminAccountsController {
   @Post()
   create(@Body() dto: CreateAdminAccountDto) {
     return this.adminAuthService.create(dto);
+  }
+
+  @Post(':id/role')
+  setRole(@Param('id') id: string, @Body() dto: SetAdminRoleDto, @CurrentAdmin() caller: AdminJwtPayload) {
+    return this.adminAuthService.setRole(id, dto.role, caller.sub);
   }
 
   @Post(':id/activate')

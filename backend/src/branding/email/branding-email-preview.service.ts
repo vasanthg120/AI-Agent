@@ -3,7 +3,7 @@ import { ConfigService } from '@nestjs/config';
 import { EmailContent, invitationEmail, notificationEmail, passwordResetOtp } from '../../mail/templates';
 import { BrandingAssetsService } from '../branding-assets.service';
 import { BrandingService } from '../branding.service';
-import { computeEffectiveBranding, computeEmailBrand } from '../theme/effective-branding';
+import { BrandingCapabilities, computeEffectiveBranding, computeEmailBrand } from '../theme/effective-branding';
 
 export const EMAIL_PREVIEW_TEMPLATES = ['invitation', 'notification', 'password_reset'] as const;
 export type EmailPreviewTemplate = (typeof EMAIL_PREVIEW_TEMPLATES)[number];
@@ -28,11 +28,11 @@ export class BrandingEmailPreviewService {
     private readonly config: ConfigService,
   ) {}
 
-  async render(organizationId: string, template: string): Promise<EmailPreview> {
+  async render(organizationId: string, template: string, capsOverride?: BrandingCapabilities): Promise<EmailPreview> {
     if (!(EMAIL_PREVIEW_TEMPLATES as readonly string[]).includes(template)) {
       throw new BadRequestException(`template must be one of: ${EMAIL_PREVIEW_TEMPLATES.join(', ')}`);
     }
-    const state = await this.branding.getState(organizationId);
+    const state = await this.branding.getState(organizationId, capsOverride);
     const effective = computeEffectiveBranding(state.draft, state.capabilities, {
       version: state.publishedVersion,
       assetUrl: (id) => id,

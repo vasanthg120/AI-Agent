@@ -1,5 +1,5 @@
 import { adminAxiosClient } from '@/api/adminAxiosClient';
-import type { AdminAccount } from './adminAuthService';
+import type { AdminAccount, AdminRole } from './adminAuthService';
 
 // Manages the AdminAccount collection itself — backend/src/auth/admin-accounts.controller.ts,
 // gated by AdminJwtAuthGuard only (a fully separate credential, not a role
@@ -12,8 +12,13 @@ export const adminAccountsService = {
     return data;
   },
 
-  async create(dto: { email: string; password: string; name: string }): Promise<AdminAccount> {
+  async create(dto: { email: string; password: string; name: string; role?: AdminRole }): Promise<AdminAccount> {
     const { data } = await adminAxiosClient.post<AdminAccount>('/auth/admin/accounts', dto);
+    return data;
+  },
+
+  async setRole(id: string, role: AdminRole): Promise<AdminAccount> {
+    const { data } = await adminAxiosClient.post<AdminAccount>(`/auth/admin/accounts/${id}/role`, { role });
     return data;
   },
 

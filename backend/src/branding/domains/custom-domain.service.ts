@@ -14,6 +14,7 @@ import { Resolver } from 'dns/promises';
 import { Model, isValidObjectId } from 'mongoose';
 import * as tls from 'tls';
 import { ShortCache } from '../../common/short-cache';
+import { isPartnerOwnerKey, partnerIdFromOwnerKey } from '../../partners/partner.constants';
 import { assertPublicHttpUrl } from '../../common/security/ssrf-guard';
 import { BrandingAuditService } from '../branding-audit.service';
 import { BrandingEntitlementService } from '../branding-entitlement.service';
@@ -81,6 +82,9 @@ export interface CustomDomainView {
   verificationStatus: CustomDomain['verificationStatus'];
   sslStatus: CustomDomain['sslStatus'];
   isPrimary: boolean;
+  suspended: boolean;
+  /** Owned by a partner rather than an organization. */
+  partnerId?: string;
   verifiedAt?: Date;
   lastCheckedAt?: Date;
   lastCheckError?: string;
@@ -132,16 +136,25 @@ export class CustomDomainService {
     return domains.map((d) => this.view(d));
   }
 
-  async add(organizationId: string, userId: string, input: string): Promise<CustomDomainView> {
-    const caps = await this.entitlements.capabilities(organizationId);
-    if (!caps.customDomains.allowed) throw new ForbiddenException('Custom domains aren’t included in your current plan.');
+  /**
+   * `organizationId` is an organization id, or a partner owner key. `opts.admin` is
+   * a HaiVE Super Admin acting for the owner: the plan/grant doesn't gate adding
+   * (what is *served* is still gated), but ownership is proved by DNS exactly the same.
+   */
+  async add(organizationId: string, userId: string, input: string, opts: { admin?: boolean } = {}): Promise<CustomDomainView> {
+    if (!opts.admin) {
+      const caps = await this.entitlements.capabilities(organizationId);
+      if (!caps.customDomains.allowed) throw new ForbiddenException('Custom domains aren’t included in your current plan.');
+    }
     const check = normalizeDomain(input);
     if (!check.ok) throw new BadRequestException(check.reason);
     const domain = check.domain;
     if (isPlatformDomain(domain, this.platformHosts())) throw new BadRequestException('That domain belongs to the platform and can’t be connected.');
 
     const count = await this.domainModel.countDocuments({ organizationId }).exec();
-    const limit = Math.min(caps.customDomains.limit ?? MAX_DOMAINS_PER_ORGANIZATION, MAX_DOMAINS_PER_ORGANIZATION);
+    const limit = opts.admin
+      ? MAX_DOMAINS_PER_ORGANIZATION
+      : Math.min((await this.entitlements.capabilities(organizationId)).customDomains.limit ?? MAX_DOMAINS_PER_ORGANIZATION, MAX_DOMAINS_PER_ORGANIZATION);
     if (count >= limit) throw new ForbiddenException(`Your plan allows ${limit} custom domain${limit === 1 ? '' : 's'}. Remove one to add another.`);
     if (await this.domainModel.exists({ domain, verificationStatus: 'verified', organizationId: { $ne: organizationId } })) {
       throw new ConflictException('That domain is already connected to another organization.');
@@ -154,6 +167,8 @@ export class CustomDomainService {
         verificationToken: randomBytes(24).toString('base64url'),
         createdBy: userId,
         isPrimary: count === 0,
+        ...(isPartnerOwnerKey(organizationId) ? { partnerId: partnerIdFromOwnerKey(organizationId) } : {}),
+        ...(opts.admin ? { adminManaged: true } : {}),
       });
       void this.audit.record(organizationId, userId, 'domain.added', { domain });
       return this.view(created);
@@ -163,10 +178,12 @@ export class CustomDomainService {
     }
   }
 
-  async verify(organizationId: string, userId: string, id: string): Promise<CustomDomainView> {
+  async verify(organizationId: string, userId: string, id: string, opts: { admin?: boolean } = {}): Promise<CustomDomainView> {
     const doc = await this.owned(organizationId, id);
-    const caps = await this.entitlements.capabilities(organizationId);
-    if (!caps.customDomains.allowed) throw new ForbiddenException('Custom domains aren’t included in your current plan.');
+    if (!opts.admin && !doc.adminManaged) {
+      const caps = await this.entitlements.capabilities(organizationId);
+      if (!caps.customDomains.allowed) throw new ForbiddenException('Custom domains aren’t included in your current plan.');
+    }
     if (doc.verificationStatus === 'verified') return this.checkSsl(organizationId, userId, id);
 
     const expected = verificationRecordValue(doc.verificationToken);
@@ -241,7 +258,66 @@ export class CustomDomainService {
     if (filter.domain) query.domain = { $regex: filter.domain.toLowerCase().replace(/[.*+?^${}()|[\]\\]/g, '\\$&') };
     if (filter.status) query.verificationStatus = filter.status;
     const docs = await this.domainModel.find(query).sort({ createdAt: -1 }).limit(500).exec();
-    return docs.map((d) => ({ ...this.view(d), organizationId: d.organizationId }));
+    return docs.map((d) => ({ ...this.view(d), organizationId: isPartnerOwnerKey(d.organizationId) ? undefined : d.organizationId }));
+  }
+
+  /** Forget which host belongs to whom (after any change to a domain, a partner or a grant). */
+  clearCache(): void {
+    this.hostCache.clear();
+  }
+
+  /**
+   * Moves a domain to another owner (a partner owner key or an organization id).
+   * The new owner starts from scratch: the claim is unverified, with a new token,
+   * until its own DNS record proves control. Assigning never makes a domain live.
+   */
+  async reassign(adminId: string, id: string, targetOwner: string, audit?: { from?: string }): Promise<CustomDomainView> {
+    if (!isValidObjectId(id)) throw new NotFoundException('Domain not found.');
+    const doc = await this.domainModel.findById(id).exec();
+    if (!doc) throw new NotFoundException('Domain not found.');
+    if (doc.organizationId === targetOwner) throw new BadRequestException('That domain already belongs to this owner.');
+    if (await this.domainModel.exists({ organizationId: targetOwner, domain: doc.domain })) throw new ConflictException('That owner already lists this domain.');
+    const from = doc.organizationId;
+    doc.organizationId = targetOwner;
+    doc.partnerId = isPartnerOwnerKey(targetOwner) ? partnerIdFromOwnerKey(targetOwner) : undefined;
+    doc.verificationToken = randomBytes(24).toString('base64url');
+    doc.verificationStatus = 'pending';
+    doc.sslStatus = 'pending';
+    doc.isPrimary = false;
+    doc.suspended = false;
+    doc.adminManaged = true;
+    doc.verifiedAt = undefined;
+    doc.lastCheckedAt = undefined;
+    doc.lastCheckError = undefined;
+    doc.sslCheckedAt = undefined;
+    doc.sslError = undefined;
+    doc.sslExpiresAt = undefined;
+    await doc.save();
+    this.hostCache.clear();
+    void this.audit.record(from, `platform:${adminId}`, 'domain.reassigned_away', { domain: doc.domain, to: targetOwner });
+    void this.audit.record(targetOwner, `platform:${adminId}`, 'domain.reassigned', { domain: doc.domain, from: audit?.from ?? from });
+    return this.view(doc);
+  }
+
+  /** A suspended domain stays on record (and verified) but serves nothing until resumed. */
+  async setSuspended(ownerKey: string, adminId: string, id: string, suspended: boolean): Promise<CustomDomainView> {
+    const doc = await this.owned(ownerKey, id);
+    doc.suspended = suspended;
+    await doc.save();
+    this.hostCache.clear();
+    void this.audit.record(ownerKey, `platform:${adminId}`, suspended ? 'domain.suspended' : 'domain.resumed', { domain: doc.domain });
+    return this.view(doc);
+  }
+
+  /** Verified, unsuspended domains of these owners, for the customer's read-only brand page. */
+  async verifiedDomainsFor(ownerKeys: string[]): Promise<{ domain: string; isPrimary: boolean; sslStatus: string }[]> {
+    const docs = await this.domainModel
+      .find({ organizationId: { $in: ownerKeys }, verificationStatus: 'verified', suspended: { $ne: true } })
+      .sort({ isPrimary: -1, createdAt: 1 })
+      .select({ domain: 1, isPrimary: 1, sslStatus: 1 })
+      .lean()
+      .exec();
+    return docs.map((d) => ({ domain: d.domain, isPrimary: d.isPrimary, sslStatus: d.sslStatus }));
   }
 
   /** Frees a name for reassignment (a disputed or abandoned domain). Recorded on the organization that had it. */
@@ -261,8 +337,15 @@ export class CustomDomainService {
     const normalized = hostFromHeader(host ?? '');
     if (!normalized || isPlatformDomain(normalized, this.platformHosts())) return Promise.resolve(null);
     return this.hostCache.get(normalized, async () => {
-      const doc = await this.domainModel.findOne({ domain: normalized, verificationStatus: 'verified' }).select({ organizationId: 1 }).lean().exec();
-      if (!doc) return null;
+      const doc = await this.domainModel
+        .findOne({ domain: normalized, verificationStatus: 'verified' })
+        .select({ organizationId: 1, adminManaged: 1, suspended: 1 })
+        .lean()
+        .exec();
+      if (!doc || doc.suspended) return null;
+      // Super Admin-managed organization domains are an explicit grant; a partner's
+      // domain serves only while the partner is active and its grants include domains.
+      if (doc.adminManaged && !isPartnerOwnerKey(doc.organizationId)) return doc.organizationId;
       const caps = await this.entitlements.capabilities(doc.organizationId);
       return caps.customDomains.allowed ? doc.organizationId : null;
     });
@@ -274,11 +357,12 @@ export class CustomDomainService {
    */
   async primaryAppUrl(organizationId: string): Promise<string | undefined> {
     const doc = await this.domainModel
-      .findOne({ organizationId, isPrimary: true, verificationStatus: 'verified', sslStatus: 'active' })
-      .select({ domain: 1 })
+      .findOne({ organizationId, isPrimary: true, verificationStatus: 'verified', sslStatus: 'active', suspended: { $ne: true } })
+      .select({ domain: 1, adminManaged: 1 })
       .lean()
       .exec();
     if (!doc) return undefined;
+    if (doc.adminManaged && !isPartnerOwnerKey(organizationId)) return `https://${doc.domain}`;
     const caps = await this.entitlements.capabilities(organizationId);
     return caps.customDomains.allowed ? `https://${doc.domain}` : undefined;
   }
@@ -309,6 +393,8 @@ export class CustomDomainService {
       verificationStatus: d.verificationStatus,
       sslStatus: d.sslStatus,
       isPrimary: d.isPrimary,
+      suspended: !!d.suspended,
+      partnerId: d.partnerId,
       verifiedAt: d.verifiedAt,
       lastCheckedAt: d.lastCheckedAt,
       lastCheckError: d.lastCheckError,

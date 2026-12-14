@@ -1,4 +1,4 @@
-import { IsEmail, IsString, MinLength } from 'class-validator';
+import { IsEmail, IsIn, IsOptional, IsString, MinLength } from 'class-validator';
 
 export class CreateAdminAccountDto {
   @IsEmail()
@@ -11,4 +11,13 @@ export class CreateAdminAccountDto {
   @IsString()
   @MinLength(1)
   name: string;
+
+  @IsOptional()
+  @IsIn(['super_admin', 'support_admin'])
+  role?: 'super_admin' | 'support_admin';
+}
+
+export class SetAdminRoleDto {
+  @IsIn(['super_admin', 'support_admin'])
+  role: 'super_admin' | 'support_admin';
 }

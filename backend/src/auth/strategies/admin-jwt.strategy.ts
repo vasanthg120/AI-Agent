@@ -4,7 +4,7 @@ import { ConfigService } from '@nestjs/config';
 import { PassportStrategy } from '@nestjs/passport';
 import { Model } from 'mongoose';
 import { ExtractJwt, Strategy } from 'passport-jwt';
-import { AdminAccount, AdminAccountDocument } from '../schemas/admin-account.schema';
+import { AdminAccount, AdminAccountDocument, adminRoleOf } from '../schemas/admin-account.schema';
 import { AdminJwtPayload } from '../admin-jwt-payload.interface';
 
 // Named 'admin-jwt' — a completely separate Passport strategy from the
@@ -39,6 +39,6 @@ export class AdminJwtStrategy extends PassportStrategy(Strategy, 'admin-jwt') {
     if (!account || account.active === false) {
       throw new UnauthorizedException();
     }
-    return { sub: account._id.toString(), email: account.email, isAdminAccount: true };
+    return { sub: account._id.toString(), email: account.email, isAdminAccount: true, role: adminRoleOf(account) };
   }
 }

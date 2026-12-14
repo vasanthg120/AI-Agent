@@ -20,6 +20,18 @@ export class AdminAccount {
 
   @Prop({ default: true })
   active: boolean;
+
+  // Absent on every account created before roles existed. Those accounts
+  // already had unrestricted platform access, so absent is read as
+  // 'super_admin' (see adminRoleOf) — no existing admin gains or loses access.
+  @Prop({ enum: ['super_admin', 'support_admin'] })
+  role?: AdminRole;
+}
+
+export type AdminRole = 'super_admin' | 'support_admin';
+
+export function adminRoleOf(account: { role?: AdminRole | null }): AdminRole {
+  return account.role === 'support_admin' ? 'support_admin' : 'super_admin';
 }
 
 export const AdminAccountSchema = SchemaFactory.createForClass(AdminAccount);

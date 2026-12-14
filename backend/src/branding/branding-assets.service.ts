@@ -3,6 +3,8 @@ import { InjectModel } from '@nestjs/mongoose';
 import { createHash } from 'crypto';
 import { Model, isValidObjectId } from 'mongoose';
 import { GridFsService } from '../common/gridfs/gridfs.service';
+import { isPartnerOwnerKey, partnerIdFromOwnerKey } from '../partners/partner.constants';
+import { Partner, PartnerDocument } from '../partners/schemas/partner.schema';
 import { OrganizationsService } from '../organizations/organizations.service';
 import { isOrganizationBlocked } from '../organizations/schemas/organization.schema';
 import { ASSET_KINDS, ASSET_MAX_BYTES, BrandingAssetKind } from './branding.constants';
@@ -39,6 +41,7 @@ export class BrandingAssetsService {
   constructor(
     @InjectModel(BrandingAsset.name) private readonly assetModel: Model<BrandingAssetDocument>,
     @InjectModel(OrganizationBranding.name) private readonly brandingModel: Model<OrganizationBrandingDocument>,
+    @InjectModel(Partner.name) private readonly partnerModel: Model<PartnerDocument>,
     private readonly gridFs: GridFsService,
     private readonly organizations: OrganizationsService,
     private readonly audit: BrandingAuditService,
@@ -127,8 +130,15 @@ export class BrandingAssetsService {
     if (!asset) throw new NotFoundException();
     const branding = await this.brandingModel.findOne({ organizationId: asset.organizationId }).select({ published: 1 }).lean().exec();
     if (!referencedAssetIds(branding?.published).includes(assetId)) throw new NotFoundException();
-    const org = await this.organizations.findOrgStatus(asset.organizationId);
-    if (!org || isOrganizationBlocked(org.status)) throw new NotFoundException();
+    if (isPartnerOwnerKey(asset.organizationId)) {
+      // A partner's images are served only while the partner is active.
+      if (!isValidObjectId(partnerIdFromOwnerKey(asset.organizationId)) || !(await this.partnerModel.exists({ _id: partnerIdFromOwnerKey(asset.organizationId), status: 'active' }))) {
+        throw new NotFoundException();
+      }
+    } else {
+      const org = await this.organizations.findOrgStatus(asset.organizationId);
+      if (!org || isOrganizationBlocked(org.status)) throw new NotFoundException();
+    }
     return { stream: this.gridFs.openDownloadStream(BRANDING_BUCKET, asset.fileId), mimeType: asset.mimeType, size: asset.size };
   }
 

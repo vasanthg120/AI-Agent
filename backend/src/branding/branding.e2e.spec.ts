@@ -121,6 +121,9 @@ describe('Branding & white label (whole app, real HTTP, real Mongo)', () => {
   }
 
   beforeAll(async () => {
+    // These specs exercise the engine as organizations used it before branding became
+    // Super Admin-managed. The locked default has its own spec (partners.e2e.spec.ts).
+    process.env.BRANDING_CUSTOMER_EDITING = 'true';
     const moduleRef = await Test.createTestingModule({ imports: [AppModule] })
       .overrideProvider(SchedulerOrchestrator)
       .useValue({ onApplicationBootstrap() {}, beforeApplicationShutdown() {}, addCron() {}, addTimeout() {}, addInterval() {} })

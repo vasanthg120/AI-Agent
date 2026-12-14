@@ -5,7 +5,11 @@ export interface AdminAccount {
   email: string;
   name: string;
   active: boolean;
+  // Absent from responses of an older backend; read as Super Admin (see adminRole below).
+  role?: AdminRole;
 }
+
+export type AdminRole = 'super_admin' | 'support_admin';
 
 export interface AdminLoginResult {
   accessToken: string;

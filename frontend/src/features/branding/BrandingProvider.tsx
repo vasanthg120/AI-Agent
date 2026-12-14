@@ -4,6 +4,7 @@ import { useQuery } from '@tanstack/react-query';
 import { FiEye, FiX } from 'react-icons/fi';
 import { useAuthStore } from '@/stores/authStore';
 import { BRANDING_QUERY, brandingService } from '@/services/brandingService';
+import { useBrandingApi } from './BrandingApiContext';
 import { applyBranding, assetSrc, isPrivateAssetPath } from './theme';
 import type { EffectiveBranding } from './types';
 import styles from './Branding.module.css';
@@ -119,6 +120,7 @@ export function useBranding(): BrandingContextValue {
  * shown from memory.
  */
 export function useAssetSrc(path: string | undefined): string | undefined {
+  const api = useBrandingApi();
   const privatePath = isPrivateAssetPath(path) ? path : undefined;
   const [objectUrl, setObjectUrl] = useState<string>();
   useEffect(() => {
@@ -126,7 +128,7 @@ export function useAssetSrc(path: string | undefined): string | undefined {
     let revoked = false;
     let url: string | undefined;
     const id = privatePath.split('/').slice(-2, -1)[0];
-    brandingService
+    api
       .assetObjectUrl(id)
       .then((u) => {
         if (revoked) URL.revokeObjectURL(u);
@@ -140,7 +142,7 @@ export function useAssetSrc(path: string | undefined): string | undefined {
       revoked = true;
       if (url) URL.revokeObjectURL(url);
     };
-  }, [privatePath]);
+  }, [privatePath, api]);
   if (!path) return undefined;
   return privatePath ? objectUrl : assetSrc(path);
 }

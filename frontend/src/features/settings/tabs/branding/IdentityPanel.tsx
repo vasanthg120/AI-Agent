@@ -1,11 +1,12 @@
 import { useRef, useState } from 'react';
 import clsx from 'clsx';
 import toast from 'react-hot-toast';
-import { FiImage, FiLayout, FiLock, FiNavigation, FiType, FiUploadCloud, FiAward, FiSmile } from 'react-icons/fi';
+import { FiImage, FiLayout, FiLifeBuoy, FiLock, FiNavigation, FiType, FiUploadCloud, FiAward, FiSmile } from 'react-icons/fi';
 import { Button, Input, Switch } from '@/components/ui';
 import { NAV_GROUPS } from '@/constants/navigation';
 import { useAssetSrc } from '@/features/branding/BrandingProvider';
-import { brandingError, brandingService } from '@/services/brandingService';
+import { brandingError } from '@/services/brandingService';
+import { useBrandingApi } from '@/features/branding/BrandingApiContext';
 import type {
   AssetKind,
   BrandingCapabilities,
@@ -236,6 +237,39 @@ export function IdentityPanel({
         />
       </SettingsSection>
 
+      <SettingsSection icon={<FiLifeBuoy />} title="Support & legal" description="Where this brand’s customers get help. Links must start with https://.">
+        <FieldGrid>
+          <Input
+            label="Support email"
+            type="email"
+            value={draft.support?.email ?? ''}
+            maxLength={254}
+            onChange={(e) => set('support', { ...draft.support, email: e.target.value })}
+          />
+          <Input
+            label="Website"
+            value={draft.support?.website ?? ''}
+            maxLength={300}
+            placeholder="https://"
+            onChange={(e) => set('support', { ...draft.support, website: e.target.value })}
+          />
+          <Input
+            label="Privacy policy URL"
+            value={draft.support?.privacyUrl ?? ''}
+            maxLength={300}
+            placeholder="https://"
+            onChange={(e) => set('support', { ...draft.support, privacyUrl: e.target.value })}
+          />
+          <Input
+            label="Terms and conditions URL"
+            value={draft.support?.termsUrl ?? ''}
+            maxLength={300}
+            placeholder="https://"
+            onChange={(e) => set('support', { ...draft.support, termsUrl: e.target.value })}
+          />
+        </FieldGrid>
+      </SettingsSection>
+
       <NavigationEditor navigation={draft.navigation} onChange={(navigation) => set('navigation', navigation)} />
     </div>
   );
@@ -295,6 +329,7 @@ function AssetSlot({
   assetId?: string;
   onChange: (id: string | undefined) => void;
 }) {
+  const api = useBrandingApi();
   const input = useRef<HTMLInputElement>(null);
   const [uploading, setUploading] = useState(false);
   const src = useAssetSrc(draftAssetPath(assetId));
@@ -303,7 +338,7 @@ function AssetSlot({
     if (!file) return;
     setUploading(true);
     try {
-      const asset = await brandingService.uploadAsset(kind, file);
+      const asset = await api.uploadAsset(kind, file);
       onChange(asset.id);
       toast.success(`${label} uploaded — save the draft to keep it.`);
     } catch (err) {

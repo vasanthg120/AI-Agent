@@ -2,6 +2,7 @@ import { Injectable } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { Model } from 'mongoose';
 import { AuditService } from '../audit/audit.service';
+import { AdminAccount, AdminAccountDocument } from '../auth/schemas/admin-account.schema';
 import { User, UserDocument } from '../users/schemas/user.schema';
 import { BRANDING_AUDIT_PREFIXES } from './branding.constants';
 
@@ -21,7 +22,12 @@ export type BrandingAuditAction =
   | 'domain.ssl_checked'
   | 'domain.primary_set'
   | 'domain.removed'
-  | 'domain.released_by_platform';
+  | 'domain.released_by_platform'
+  | 'domain.reassigned'
+  | 'domain.reassigned_away'
+  | 'domain.suspended'
+  | 'domain.resumed'
+  | 'branding.admin_changed';
 
 export interface BrandingAuditEntry {
   id: string;
@@ -39,6 +45,7 @@ export class BrandingAuditService {
   constructor(
     private readonly audit: AuditService,
     @InjectModel(User.name) private readonly userModel: Model<UserDocument>,
+    @InjectModel(AdminAccount.name) private readonly adminModel: Model<AdminAccountDocument>,
   ) {}
 
   /** Never fails the change it records — AuditService.log already swallows write errors. */
@@ -55,14 +62,18 @@ export class BrandingAuditService {
     });
   }
 
-  async history(organizationId: string, opts: { limit?: number; before?: Date } = {}): Promise<BrandingAuditEntry[]> {
-    const entries = await this.audit.listActions(organizationId, BRANDING_AUDIT_PREFIXES, opts);
+  async history(organizationId: string, opts: { limit?: number; before?: Date; prefixes?: readonly string[] } = {}): Promise<BrandingAuditEntry[]> {
+    const entries = await this.audit.listActions(organizationId, opts.prefixes ?? BRANDING_AUDIT_PREFIXES, opts);
     const ids = [...new Set(entries.map((e) => e.userId).filter((id) => /^[0-9a-f]{24}$/i.test(id)))];
     // Names are looked up inside the same organization only.
     const users = ids.length
       ? await this.userModel.find({ _id: { $in: ids }, organizationId }).select({ name: 1, email: 1 }).lean().exec()
       : [];
     const byId = new Map(users.map((u) => [String(u._id), u as unknown as { name?: string; email?: string }]));
+    // Changes made by HaiVE's own administrators are recorded as "platform:<adminId>".
+    const adminIds = [...new Set(entries.map((e) => e.userId).filter((id) => id.startsWith('platform:') && /^[0-9a-f]{24}$/i.test(id.slice(9))).map((id) => id.slice(9)))];
+    const admins = adminIds.length ? await this.adminModel.find({ _id: { $in: adminIds } }).select({ name: 1, email: 1 }).lean().exec() : [];
+    for (const a of admins) byId.set(`platform:${a._id}`, { name: `${a.name} (HaiVE)`, email: a.email });
     return entries.map((e) => {
       const u = byId.get(e.userId);
       return {

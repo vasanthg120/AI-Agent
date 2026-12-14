@@ -1,7 +1,7 @@
 import { useInfiniteQuery } from '@tanstack/react-query';
 import { FiActivity } from 'react-icons/fi';
 import { Button, EmptyState } from '@/components/ui';
-import { BRANDING_QUERY, brandingService } from '@/services/brandingService';
+import { useBrandingApi } from '@/features/branding/BrandingApiContext';
 import type { AuditEntry } from '@/features/branding/types';
 import { SettingsSection } from '../../components/SettingsSection';
 import { formatWhen } from './shared';
@@ -42,9 +42,10 @@ function describe(entry: AuditEntry): string {
 }
 
 export function AuditPanel() {
+  const api = useBrandingApi();
   const audit = useInfiniteQuery({
-    queryKey: [BRANDING_QUERY, 'audit'],
-    queryFn: ({ pageParam }) => brandingService.audit(pageParam),
+    queryKey: [api.queryRoot, 'audit'],
+    queryFn: ({ pageParam }) => api.audit(pageParam),
     initialPageParam: undefined as string | undefined,
     getNextPageParam: (last) => (last.length >= 50 ? last[last.length - 1].at : undefined),
   });

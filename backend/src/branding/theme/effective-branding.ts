@@ -4,6 +4,7 @@ import {
   BrandAttribution,
   BrandingConfig,
   BrandNavigation,
+  BrandSupport,
   BrandTheme,
   BrandWelcome,
   HAIVE_APP_NAME,
@@ -66,6 +67,8 @@ export interface EffectiveBranding {
   attribution: BrandAttribution;
   navigation: BrandNavigation;
   welcome: BrandWelcome;
+  /** Support and legal links the brand published. Only shown for branded modes. */
+  support: BrandSupport;
   /** Published version served; 0 = never published (Haive defaults). */
   version: number;
   /** Plain-language notes on what wasn't applied because of the plan. */
@@ -151,6 +154,7 @@ export function computeEffectiveBranding(
     attribution: { showPoweredBy, placement: config.attribution.placement },
     navigation: { labels: { ...config.navigation.labels }, hidden: [...config.navigation.hidden] },
     welcome,
+    support: branded ? { ...(config.support ?? {}) } : {},
     version: opts.version,
     restricted,
   };

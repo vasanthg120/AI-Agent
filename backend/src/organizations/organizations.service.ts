@@ -45,6 +45,9 @@ export class OrganizationsService {
   ): Promise<{ organization: OrganizationDocument; store: StoreDocument }> {
     const { organization, store } = await this.createOrganizationWithOwner(data.name);
     organization.parentOrganizationId = parentOrganizationId;
+    // A sub-account belongs to its Main Account's partner (if it has one).
+    const parent = await this.orgModel.findById(parentOrganizationId).select({ partnerId: 1 }).lean().exec();
+    if (parent?.partnerId) organization.partnerId = parent.partnerId;
     organization.timezone = data.timezone;
     organization.currency = data.currency;
     organization.profile = data.profile;

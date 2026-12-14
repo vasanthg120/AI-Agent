@@ -202,5 +202,6 @@ export function completeConfig(config: Partial<BrandingConfig> | null | undefine
     navigation: { labels: { ...(c.navigation?.labels ?? {}) }, hidden: [...(c.navigation?.hidden ?? [])] },
     welcome: { ...(c.welcome ?? {}) },
     email: { showLogo: true, ...(c.email ?? {}) },
+    support: { ...(c.support ?? {}) },
   };
 }

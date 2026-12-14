@@ -1,5 +1,5 @@
 import type { IconType } from 'react-icons';
-import { FiActivity, FiCpu, FiCreditCard, FiFileText, FiGrid, FiLayers, FiRefreshCw, FiSettings, FiShield, FiUsers } from 'react-icons/fi';
+import { FiActivity, FiBriefcase, FiCpu, FiCreditCard, FiFeather, FiFileText, FiGlobe, FiGrid, FiLayers, FiPieChart, FiRefreshCw, FiSettings, FiShield, FiUsers } from 'react-icons/fi';
 import { ADMIN_ROUTES } from '@/constants/routes';
 
 export interface AdminNavItem {
@@ -7,7 +7,7 @@ export interface AdminNavItem {
   label: string;
   path: string;
   icon: IconType;
-  section: 'Overview' | 'Customers' | 'Catalog' | 'Billing' | 'Wallet' | 'Platform' | 'More';
+  section: 'Overview' | 'Customers' | 'Partners' | 'Catalog' | 'Billing' | 'Wallet' | 'Platform' | 'More';
 }
 
 // Wallets and Audit Logs were removed from here deliberately — day-to-day
@@ -32,6 +32,11 @@ export const ADMIN_NAV_ITEMS: AdminNavItem[] = [
 
   { id: 'organizations', label: 'Organizations', path: ADMIN_ROUTES.organizations, icon: FiUsers, section: 'Customers' },
 
+  { id: 'partner-overview', label: 'Partner Overview', path: ADMIN_ROUTES.partnerOverview, icon: FiPieChart, section: 'Partners' },
+  { id: 'partners', label: 'Partners', path: ADMIN_ROUTES.partners, icon: FiBriefcase, section: 'Partners' },
+  { id: 'white-label-branding', label: 'Branding', path: ADMIN_ROUTES.whiteLabelBranding, icon: FiFeather, section: 'Partners' },
+  { id: 'white-label-domains', label: 'Domains', path: ADMIN_ROUTES.whiteLabelDomains, icon: FiGlobe, section: 'Partners' },
+
   { id: 'plans', label: 'Plans', path: ADMIN_ROUTES.plans, icon: FiLayers, section: 'Catalog' },
 
   { id: 'subscriptions', label: 'Subscriptions', path: ADMIN_ROUTES.subscriptions, icon: FiRefreshCw, section: 'Billing' },
@@ -48,7 +53,7 @@ export const ADMIN_NAV_ITEMS: AdminNavItem[] = [
 // nav (see ADMIN_NAV_ITEMS' own comment); AdminLayout.tsx renders one block
 // per section here with no empty-section guard, so an item-less section
 // would otherwise show a bare "WALLET" label with nothing under it.
-export const ADMIN_NAV_SECTIONS: AdminNavItem['section'][] = ['Overview', 'Customers', 'Catalog', 'Billing', 'Platform'];
+export const ADMIN_NAV_SECTIONS: AdminNavItem['section'][] = ['Overview', 'Customers', 'Partners', 'Catalog', 'Billing', 'Platform'];
 
 // Rendered as a single collapsed-by-default disclosure at the bottom of the
 // sidebar (see AdminLayout.tsx) rather than an always-visible section.

@@ -12,7 +12,10 @@ import { GridFsService } from '../common/gridfs/gridfs.service';
 import { EMAIL_BRAND_RESOLVER } from '../mail/email-brand';
 import { OrganizationsModule } from '../organizations/organizations.module';
 import { Organization, OrganizationSchema } from '../organizations/schemas/organization.schema';
+import { AdminAccount, AdminAccountSchema } from '../auth/schemas/admin-account.schema';
+import { Partner, PartnerSchema } from '../partners/schemas/partner.schema';
 import { User, UserSchema } from '../users/schemas/user.schema';
+import { CustomerBrandingEditGuard } from './customer-branding-edit.guard';
 import { TenantAiConfigurationController, TenantAiRuntimeController } from './ai-config/tenant-ai-configuration.controller';
 import { TenantAiConfigurationService } from './ai-config/tenant-ai-configuration.service';
 import { BrandingAssetsService } from './branding-assets.service';
@@ -57,6 +60,8 @@ import { TenantBrandingResolver } from './tenant-branding.resolver';
       { name: TenantAiConfiguration.name, schema: TenantAiConfigurationSchema },
       { name: Organization.name, schema: OrganizationSchema },
       { name: User.name, schema: UserSchema },
+      { name: Partner.name, schema: PartnerSchema },
+      { name: AdminAccount.name, schema: AdminAccountSchema },
       { name: Entitlement.name, schema: EntitlementSchema },
       { name: BillingPlan.name, schema: BillingPlanSchema },
       { name: BillingSubscription.name, schema: BillingSubscriptionSchema },
@@ -90,10 +95,11 @@ import { TenantBrandingResolver } from './tenant-branding.resolver';
     IndustryTemplateService,
     TenantAiConfigurationService,
     BrandingEntitlementsSeed,
+    CustomerBrandingEditGuard,
     { provide: DNS_TXT_RESOLVER, useFactory: systemDnsResolver },
     { provide: TLS_PROBER, useFactory: systemTlsProber },
     { provide: EMAIL_BRAND_RESOLVER, useExisting: TenantBrandingResolver },
   ],
-  exports: [TenantBrandingResolver, CustomDomainService, BrandingEntitlementService, EMAIL_BRAND_RESOLVER],
+  exports: [TenantBrandingResolver, CustomDomainService, BrandingEntitlementService, BrandingService, BrandingAssetsService, BrandingAuditService, BrandingEmailPreviewService, EMAIL_BRAND_RESOLVER, MongooseModule],
 })
 export class BrandingModule {}

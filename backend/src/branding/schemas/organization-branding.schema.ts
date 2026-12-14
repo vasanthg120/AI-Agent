@@ -35,6 +35,22 @@ export class OrganizationBranding {
   @Prop({ default: 0 })
   publishedVersion: number;
 
+  // Who owns this document. Absent (every existing document) = an organization's
+  // own branding. 'partner' = a partner's branding, in which case organizationId
+  // holds the partner owner key ("partner:<id>", see partners/partner.constants.ts)
+  // and partnerId the partner's id.
+  @Prop({ enum: ['organization', 'partner'] })
+  scope?: 'organization' | 'partner';
+
+  @Prop()
+  partnerId?: string;
+
+  // Set when a HaiVE Super Admin edits this organization's branding. That is an
+  // explicit grant: the organization's plan entitlements no longer limit what
+  // this document may show (BrandingEntitlementService).
+  @Prop({ default: false })
+  adminManaged?: boolean;
+
   @Prop()
   publishedBy?: string;
 
