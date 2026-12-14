@@ -32,7 +32,8 @@ import { BrandingEmailPreviewService } from './email/branding-email-preview.serv
 import { BrandingService } from './branding.service';
 import { CustomDomainService } from './domains/custom-domain.service';
 import { hostFromHeader } from './domains/domain-name';
-import { PublishBrandingDto, RollbackBrandingDto, SaveBrandingDraftDto } from './dto/branding-config.dto';
+import { EmailPreviewDto, PublishBrandingDto, RollbackBrandingDto, SaveBrandingDraftDto } from './dto/branding-config.dto';
+import type { BrandingConfig } from './theme/brand-config';
 import { IndustryTemplateService } from './industry/industry-template.service';
 import { TenantAiConfigurationService } from './ai-config/tenant-ai-configuration.service';
 import { BrandingEntitlementService } from './branding-entitlement.service';
@@ -202,6 +203,14 @@ export class BrandingAdminController {
   @Permission('branding', 'view')
   async previewEmail(@CurrentUser() user: JwtPayload, @Query('template') template: string | undefined) {
     return this.emailPreview.render(user.organizationId, template ?? 'invitation');
+  }
+
+  /** The same preview for an unsaved draft, so the editor shows changes as they're typed. Nothing is saved. */
+  @Post('email-preview')
+  @HttpCode(200)
+  @Permission('branding', 'view')
+  async previewDraftEmail(@CurrentUser() user: JwtPayload, @Body() dto: EmailPreviewDto) {
+    return this.emailPreview.render(user.organizationId, dto.template, undefined, dto.config as BrandingConfig);
   }
 
   @Get('assets')

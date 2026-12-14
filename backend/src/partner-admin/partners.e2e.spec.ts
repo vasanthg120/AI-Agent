@@ -7,7 +7,7 @@ import { Test } from '@nestjs/testing';
 import { Connection, Types } from 'mongoose';
 import { AppModule } from '../app.module';
 import { AuthService } from '../auth/auth.service';
-import { DNS_TXT_RESOLVER, TLS_PROBER } from '../branding/domains/custom-domain.service';
+import { DNS_ADDRESS_RESOLVER, DNS_TXT_RESOLVER, TLS_PROBER } from '../branding/domains/custom-domain.service';
 import { CustomerBrandingEditGuard } from '../branding/customer-branding-edit.guard';
 import { defaultBrandingConfig } from '../branding/theme/brand-config';
 import { MailService } from '../mail/mail.service';
@@ -153,6 +153,9 @@ describe('Partners, branding and domains (whole app, real HTTP, real Mongo)', ()
       })
       .overrideProvider(TLS_PROBER)
       .useValue({ probe: async (domain: string) => (tls.get(domain) ? { ok: true, validTo: new Date(Date.now() + 86_400_000 * 60) } : { ok: false, error: 'no certificate' }) })
+      // Every name "resolves" to the routing target, as a correct CNAME would.
+      .overrideProvider(DNS_ADDRESS_RESOLVER)
+      .useValue({ resolve4: async () => ['203.0.113.10'] })
       .compile();
     app = moduleRef.createNestApplication();
     app.useGlobalPipes(new ValidationPipe({ whitelist: true, transform: true, forbidNonWhitelisted: true }));
@@ -615,10 +618,20 @@ describe('Partners, branding and domains (whole app, real HTTP, real Mongo)', ()
       const list = await call('GET', `/v1/admin/partners/${partnerA}/domains`, superToken);
       const d = list.body.find((x: any) => x.id === domainId);
       txt.set(d.dns.verification.name, [[d.dns.verification.value]]);
+      // Verified, but the TLS proxy hasn't issued the certificate yet: provisioning, never active.
+      const first = await call('POST', `/v1/admin/partners/${partnerA}/domains/${domainId}/verify`, superToken);
+      expect(first.body).toMatchObject({ verificationStatus: 'verified', sslStatus: 'provisioning', serving: true });
+      expect(first.body.sslError).toBeTruthy();
+      expect(first.body.sslNextCheckAt).toBeTruthy();
+      // Once the certificate exists, "Retry certificate provisioning" turns it active.
       tls.set(domain, true);
-      const verified = await call('POST', `/v1/admin/partners/${partnerA}/domains/${domainId}/verify`, superToken);
+      const verified = await call('POST', `/v1/admin/partners/${partnerA}/domains/${domainId}/retry-ssl`, superToken);
+      expect(verified.status).toBe(200);
       expect(verified.body.verificationStatus).toBe('verified');
       expect(verified.body.sslStatus).toBe('active');
+      expect(verified.body.sslError).toBeUndefined();
+      expect(verified.body.sslExpiresAt).toBeTruthy();
+      expect((await call('POST', `/v1/admin/partners/${partnerA}/domains/${domainId}/retry-ssl`, supportToken)).status).toBe(403);
       const pub = await call('GET', `/v1/branding/public?host=${domain}`);
       expect(pub.body.source).toBe('custom_domain');
       expect(pub.body.branding.companyName).toBe('Alpha Technologies');

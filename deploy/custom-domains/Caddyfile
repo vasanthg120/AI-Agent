@@ -1,0 +1,94 @@
+# HTTPS for customers' own domains (app.customer.com → CNAME → the platform host).
+#
+# Nginx keeps serving the platform's own hostname with its certbot certificate.
+# Nginx's stream module (haive-stream.conf) reads the SNI of each new TLS
+# connection on :443 WITHOUT decrypting it and passes every name that isn't the
+# platform's to this Caddy, which:
+#
+#   * asks the backend whether it may serve the name (GET /v1/branding/tls-ask:
+#     200 only for a verified, unsuspended, entitled custom domain),
+#   * obtains a publicly trusted certificate for exactly that name from Let's
+#     Encrypt on the first handshake (TLS-ALPN-01 challenge, which reaches Caddy
+#     through the same SNI pass-through), renews it on its own about 30 days
+#     before expiry, and picks it by SNI on every connection,
+#   * proxies to the same containers as Nginx does.
+#
+# Nothing here names a domain, a public IP address or a certificate. Installed by
+# deploy/custom-domains/setup.sh as /etc/caddy/Caddyfile.
+
+{
+	# Nothing of Caddy's is reachable from outside: Nginx passes traffic in.
+	default_bind 127.0.0.1
+	https_port 9443
+	http_port 9080
+	# Nginx's port 80 sends customer domains to https itself.
+	auto_https disable_redirects
+
+	on_demand_tls {
+		ask http://127.0.0.1:3000/v1/branding/tls-ask
+	}
+
+	servers {
+		listener_wrappers {
+			# Nginx's stream proxy prefixes each connection with the client's real
+			# address (PROXY protocol); accepted from this host only.
+			proxy_protocol {
+				timeout 5s
+				allow 127.0.0.1/32
+			}
+			tls
+		}
+		# The Host header must equal the name the certificate was chosen for, so one
+		# tenant's hostname can't be used to reach another's over the same connection.
+		strict_sni_host on
+	}
+}
+
+https:// {
+	tls {
+		on_demand
+		issuer acme {
+			# Port 80 belongs to Nginx; TLS-ALPN-01 on :443 is enough.
+			disable_http_challenge
+		}
+	}
+
+	encode gzip
+
+	header {
+		X-Content-Type-Options "nosniff"
+		Referrer-Policy "strict-origin-when-cross-origin"
+		X-Frame-Options "SAMEORIGIN"
+		Strict-Transport-Security "max-age=31536000"
+		-Server
+	}
+
+	# Same routes as deploy/nginx/haive.conf.
+	handle_path /api/* {
+		reverse_proxy 127.0.0.1:3000 {
+			header_up X-Real-IP {remote_host}
+			transport http {
+				read_timeout 300s
+				write_timeout 300s
+			}
+		}
+	}
+
+	handle /socket.io/* {
+		reverse_proxy 127.0.0.1:3000 {
+			header_up X-Real-IP {remote_host}
+		}
+	}
+
+	handle {
+		reverse_proxy 127.0.0.1:5173
+	}
+
+	log {
+		output file /var/log/caddy/custom-domains.log {
+			roll_size 50MiB
+			roll_keep 5
+		}
+		format json
+	}
+}

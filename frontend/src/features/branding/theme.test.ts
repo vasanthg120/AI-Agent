@@ -1,5 +1,16 @@
 import { afterEach, describe, expect, it } from 'vitest';
-import { HAIVE_THEME, applyBranding, brandText, contrastRatio, isPrivateAssetPath, previewTheme, readableTextOn, themeVariables } from './theme';
+import {
+  HAIVE_THEME,
+  applyBranding,
+  brandText,
+  contrastRatio,
+  isPrivateAssetPath,
+  limitedTheme,
+  mixHex,
+  previewTheme,
+  readableTextOn,
+  themeVariables,
+} from './theme';
 import type { BrandTheme, EffectiveBranding } from './types';
 
 const ACME: BrandTheme = {
@@ -57,8 +68,34 @@ describe('themeVariables', () => {
     expect(vars['--sidebar-bg']).toBe('#ffffff');
   });
 
-  it('keeps the dark sidebar tokens unless the theme asks for a light sidebar', () => {
-    expect(themeVariables({ ...ACME, sidebarStyle: 'dark' })['--sidebar-bg']).toBeUndefined();
+  it('gives a dark sidebar HaiVE’s colour by default, with light text', () => {
+    const vars = themeVariables({ ...ACME, sidebarStyle: 'dark' });
+    expect(vars['--sidebar-bg']).toBe('#0a0a0a');
+    expect(readableTextOn(vars['--sidebar-text'])).toBe('#070707');
+  });
+
+  it('uses the palette’s own sidebar colour, with text that stays readable on it', () => {
+    const navy = themeVariables({ ...ACME, palette: { ...ACME.palette, sidebar: '#0b1f4d' } });
+    expect(navy['--sidebar-bg']).toBe('#0b1f4d');
+    expect(contrastRatio(navy['--sidebar-text'], '#0b1f4d')).toBeGreaterThan(7);
+    // A dark sidebar colour also becomes the dark panels' colour.
+    expect(navy['--brand-bg-primary']).toBe('#0b1f4d');
+    const mint = themeVariables({ ...ACME, sidebarStyle: 'dark', palette: { ...ACME.palette, sidebar: '#d1fae5' } });
+    expect(contrastRatio(mint['--sidebar-text'], '#d1fae5')).toBeGreaterThan(7);
+    expect(mint['--sidebar-active-text']).toBe(ACME.palette.primary);
+  });
+
+  it('keeps the chat panel on the surface colour, not the sidebar’s', () => {
+    expect(themeVariables({ ...ACME, palette: { ...ACME.palette, sidebar: '#0b1f4d' } })['--color-bg-sidebar']).toBe('#ffffff');
+  });
+
+  it('refuses an invalid sidebar colour', () => {
+    expect(themeVariables({ ...ACME, palette: { ...ACME.palette, sidebar: 'red;x' } })).toEqual({});
+  });
+
+  it('mixes colours', () => {
+    expect(mixHex('#ffffff', '#000000', 0.5)).toBe('#808080');
+    expect(mixHex('#1d4ed8', '#ffffff', 1)).toBe('#1d4ed8');
   });
 
   it('refuses a palette with anything but #rrggbb colours', () => {
@@ -80,6 +117,15 @@ describe('previewTheme', () => {
     expect(limited.palette.background).toBe(HAIVE_THEME.palette.background);
     expect(limited.typography).toEqual(HAIVE_THEME.typography);
     expect(previewTheme(ACME, 'haive', true).sidebarStyle).toBe('dark');
+  });
+
+  it('lets accent and secondary follow the primary in the limited theme', () => {
+    const limited = limitedTheme('#1d4ed8');
+    expect(limited.palette.accent).not.toBe(HAIVE_THEME.palette.accent);
+    expect(limited.palette.secondary).not.toBe(HAIVE_THEME.palette.secondary);
+    expect(limitedTheme('#d96f1f')).toEqual(HAIVE_THEME);
+    // Same colour, same object: previews memoised on the theme stay cached.
+    expect(limitedTheme('#1d4ed8')).toBe(limited);
   });
 });
 
@@ -128,5 +174,25 @@ describe('isPrivateAssetPath', () => {
     expect(isPrivateAssetPath('/v1/branding/assets/abc123/preview')).toBe(true);
     expect(isPrivateAssetPath('/v1/branding/assets/abc123')).toBe(false);
     expect(isPrivateAssetPath(undefined)).toBe(false);
+  });
+});
+
+describe('theme tokens beyond the palette', () => {
+  it('applies status colours with readable ink, and the platform defaults otherwise', () => {
+    const custom = themeVariables({ ...ACME, palette: { ...ACME.palette, success: '#059669' } });
+    expect(custom['--color-success']).toBe('#059669');
+    expect(custom['--color-danger']).toBe('#f87171');
+    expect(contrastRatio(custom['--color-success-ink'], '#ffffff')).toBeGreaterThan(3);
+  });
+
+  it('sets the shadow depth', () => {
+    expect(themeVariables({ ...ACME, shadow: 'flat' })['--shadow-sm']).toBe('none');
+    expect(themeVariables(ACME)['--shadow-md']).toContain('16px');
+  });
+
+  it('sets the derived tokens a scoped preview would otherwise miss', () => {
+    const vars = themeVariables(ACME);
+    expect(vars['--gradient-accent']).toContain(ACME.palette.accent);
+    expect(vars['--color-bg-hover']).toContain(ACME.palette.accent);
   });
 });

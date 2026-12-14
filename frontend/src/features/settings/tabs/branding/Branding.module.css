@@ -418,6 +418,7 @@
   padding: 12px 10px;
   background: var(--sidebar-bg);
   color: var(--sidebar-text);
+  border-right: 1px solid var(--sidebar-border-strong);
 }
 
 .previewLogo {
@@ -455,7 +456,7 @@
 }
 
 .previewNavActive {
-  background: var(--brand-accent-primary);
+  background: var(--sidebar-active-text);
 }
 
 .previewMain {

@@ -81,8 +81,11 @@ export const brandingService = {
     const { data } = await axiosClient.get<EffectiveBranding>('/v1/branding/preview');
     return data;
   },
-  async emailPreview(template: EmailPreview['template']): Promise<EmailPreview> {
-    const { data } = await axiosClient.get<EmailPreview>('/v1/branding/email-preview', { params: { template } });
+  /** With `draft`, an unsaved draft is rendered as typed; nothing is saved or sent. */
+  async emailPreview(template: EmailPreview['template'], draft?: BrandingConfig): Promise<EmailPreview> {
+    const { data } = draft
+      ? await axiosClient.post<EmailPreview>('/v1/branding/email-preview', { template, config: draft })
+      : await axiosClient.get<EmailPreview>('/v1/branding/email-preview', { params: { template } });
     return data;
   },
   async capabilities(): Promise<BrandingCapabilities> {
@@ -133,6 +136,10 @@ export const brandingService = {
   },
   async checkDomainSsl(id: string): Promise<CustomDomain> {
     const { data } = await axiosClient.post<CustomDomain>(`/v1/branding/domains/${encodeURIComponent(id)}/check-ssl`);
+    return data;
+  },
+  async retryDomainSsl(id: string): Promise<CustomDomain> {
+    const { data } = await axiosClient.post<CustomDomain>(`/v1/branding/domains/${encodeURIComponent(id)}/retry-ssl`);
     return data;
   },
   async setPrimaryDomain(id: string): Promise<CustomDomain[]> {

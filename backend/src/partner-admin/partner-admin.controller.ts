@@ -22,7 +22,8 @@ import { Request, Response } from 'express';
 import { AdminJwtPayload } from '../auth/admin-jwt-payload.interface';
 import { ASSET_UPLOAD_LIMIT_BYTES } from '../branding/branding.constants';
 import { CustomDomainService } from '../branding/domains/custom-domain.service';
-import { PublishBrandingDto, RollbackBrandingDto, SaveBrandingDraftDto } from '../branding/dto/branding-config.dto';
+import { EmailPreviewDto, PublishBrandingDto, RollbackBrandingDto, SaveBrandingDraftDto } from '../branding/dto/branding-config.dto';
+import type { BrandingConfig } from '../branding/theme/brand-config';
 import { CurrentAdmin } from '../common/decorators/current-admin.decorator';
 import { AdminJwtAuthGuard } from '../common/guards/admin-jwt-auth.guard';
 import { PermissionExempt } from '../common/permissions/permission.decorator';
@@ -229,6 +230,13 @@ export class AdminBrandingController {
     return this.branding.emailPreviewFor(await this.key(req, id), template ?? 'invitation');
   }
 
+  // The email preview of an unsaved draft. Nothing is saved (Support Admins, who can't edit, use the GET above).
+  @Post('email-preview')
+  @HttpCode(200)
+  async emailPreviewDraft(@Req() req: Request, @Param('id') id: string, @Body() dto: EmailPreviewDto) {
+    return this.branding.emailPreviewFor(await this.key(req, id), dto.template, dto.config as BrandingConfig);
+  }
+
   @Get('capabilities')
   async capabilities(@Req() req: Request, @Param('id') id: string) {
     return this.branding.capabilities(await this.key(req, id));
@@ -310,6 +318,14 @@ export class AdminDomainsController {
   @UseGuards(SuperAdminGuard)
   async checkSsl(@Req() req: Request, @Param('id') id: string, @Param('domainId') domainId: string, @CurrentAdmin() admin: AdminJwtPayload) {
     return this.domains.checkSsl(await this.key(req, id), `platform:${admin.sub}`, domainId);
+  }
+
+  /** "Retry certificate provisioning": a fresh issuing window, checked at once. */
+  @Post(':domainId/retry-ssl')
+  @HttpCode(200)
+  @UseGuards(SuperAdminGuard)
+  async retrySsl(@Req() req: Request, @Param('id') id: string, @Param('domainId') domainId: string, @CurrentAdmin() admin: AdminJwtPayload) {
+    return this.domains.retrySsl(await this.key(req, id), `platform:${admin.sub}`, domainId);
   }
 
   @Post(':domainId/primary')

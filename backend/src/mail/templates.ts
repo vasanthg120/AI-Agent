@@ -39,9 +39,11 @@ interface Accent {
   accentSoft: string;
   tint: string;
   tintLine: string;
+  /** Text on the accent (buttons, the initial tile): white, or ink on a light brand colour. */
+  onAccent: string;
 }
 
-const HAIVE_ACCENT: Accent = { accent: C.accent, accentSoft: C.accentSoft, tint: C.tint, tintLine: C.tintLine };
+const HAIVE_ACCENT: Accent = { accent: C.accent, accentSoft: C.accentSoft, tint: C.tint, tintLine: C.tintLine, onAccent: '#FFFFFF' };
 
 /** #rrggbb mixed with white: `amount` 0 = white, 1 = the colour. */
 function mixWithWhite(hex: string, amount: number): string {
@@ -50,9 +52,26 @@ function mixWithWhite(hex: string, amount: number): string {
   return `#${[16, 8, 0].map((s) => ch(s).toString(16).padStart(2, '0')).join('')}`.toUpperCase();
 }
 
+
+/** White or the ink colour, whichever reads better on #rrggbb (WCAG contrast). */
+function readableOn(hex: string): string {
+  const lum = (h: string) => {
+    const n = parseInt(h.slice(1), 16);
+    const lin = (c: number) => (c / 255 <= 0.03928 ? c / 255 / 12.92 : ((c / 255 + 0.055) / 1.055) ** 2.4);
+    return 0.2126 * lin((n >> 16) & 255) + 0.7152 * lin((n >> 8) & 255) + 0.0722 * lin(n & 255);
+  };
+  const bg = lum(hex);
+  return 1.05 / (bg + 0.05) >= (bg + 0.05) / (lum(C.ink) + 0.05) ? '#FFFFFF' : C.ink;
+}
 function accentFor(brand: EmailBrand): Accent {
   if (isHaiveBrand(brand) || !/^#[0-9a-f]{6}$/i.test(brand.accent)) return HAIVE_ACCENT;
-  return { accent: brand.accent, accentSoft: brand.accent, tint: mixWithWhite(brand.accent, 0.07), tintLine: mixWithWhite(brand.accent, 0.25) };
+  return {
+    accent: brand.accent,
+    accentSoft: brand.accent,
+    tint: mixWithWhite(brand.accent, 0.07),
+    tintLine: mixWithWhite(brand.accent, 0.25),
+    onAccent: readableOn(brand.accent),
+  };
 }
 
 const FONT = "-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif";
@@ -88,7 +107,7 @@ function button(label: string, url: string, a: Accent = HAIVE_ACCENT): string {
   return `<table role="presentation" cellpadding="0" cellspacing="0" border="0" class="btn" style="margin:22px 0 4px 0;">
       <tr>
         <td align="center" bgcolor="${a.accent}" style="border-radius:10px;background:${a.accent};background-image:linear-gradient(135deg,${a.accentSoft},${a.accent});">
-          <a href="${escapeHtml(url)}" target="_blank" style="display:inline-block;padding:13px 26px;font-family:${FONT};font-size:15px;line-height:20px;font-weight:600;color:#FFFFFF;text-decoration:none;border-radius:10px;">${label}&nbsp;&rarr;</a>
+          <a href="${escapeHtml(url)}" target="_blank" style="display:inline-block;padding:13px 26px;font-family:${FONT};font-size:15px;line-height:20px;font-weight:600;color:${a.onAccent};text-decoration:none;border-radius:10px;">${label}&nbsp;&rarr;</a>
         </td>
       </tr>
     </table>`;
@@ -150,7 +169,7 @@ function brandHeader(brand: EmailBrand, a: Accent): string {
   // https for real emails; an inline image only in the branding editor's preview.
   const mark = brand.logoUrl && /^(https:\/\/|data:image\/(png|jpeg|webp);base64,)/i.test(brand.logoUrl)
     ? `<td height="34" style="height:34px;"><img src="${escapeHtml(brand.logoUrl)}" alt="${name}" height="34" style="display:block;height:34px;width:auto;max-width:180px;border:0;"></td>`
-    : `<td width="34" height="34" align="center" bgcolor="${a.accent}" style="width:34px;height:34px;border-radius:10px;background:${a.accent};background-image:linear-gradient(135deg,${a.accentSoft},${a.accent});font-family:${FONT};font-size:17px;line-height:34px;font-weight:800;color:#FFFFFF;">${escapeHtml((brand.name.trim()[0] ?? 'H').toUpperCase())}</td>`;
+    : `<td width="34" height="34" align="center" bgcolor="${a.accent}" style="width:34px;height:34px;border-radius:10px;background:${a.accent};background-image:linear-gradient(135deg,${a.accentSoft},${a.accent});font-family:${FONT};font-size:17px;line-height:34px;font-weight:800;color:${a.onAccent};">${escapeHtml((brand.name.trim()[0] ?? 'H').toUpperCase())}</td>`;
   // A logo usually carries the name already; the text is only added beside the initial tile.
   const label = brand.logoUrl ? '' : `<td style="padding-left:10px;font-family:${FONT};font-size:19px;line-height:34px;font-weight:800;letter-spacing:-0.3px;color:${C.ink};">${name}</td>`;
   return `<table role="presentation" cellpadding="0" cellspacing="0" border="0"><tr>${mark}${label}</tr></table>`;

@@ -10,7 +10,7 @@ import { EMAIL_BRAND_RESOLVER, EmailBrandResolver } from '../mail/email-brand';
 import { MailService } from '../mail/mail.service';
 import { BRANDING_ENTITLEMENTS } from './branding.constants';
 import { BrandingEntitlementService } from './branding-entitlement.service';
-import { CustomDomainService, DNS_TXT_RESOLVER, TLS_PROBER } from './domains/custom-domain.service';
+import { CustomDomainService, DNS_ADDRESS_RESOLVER, DNS_TXT_RESOLVER, TLS_PROBER } from './domains/custom-domain.service';
 import { HAIVE_PDF_BRAND } from '../common/pdf/branded-pdf';
 import { TenantBrandingResolver } from './tenant-branding.resolver';
 import { defaultBrandingConfig } from './theme/brand-config';
@@ -146,6 +146,9 @@ describe('Branding & white label (whole app, real HTTP, real Mongo)', () => {
       })
       .overrideProvider(TLS_PROBER)
       .useValue({ probe: async (domain: string) => (tls.get(domain) ? { ok: true, validTo: new Date(Date.now() + 86_400_000 * 60) } : { ok: false, error: 'no certificate' }) })
+      // Every name "resolves" to the routing target, as a correct CNAME would.
+      .overrideProvider(DNS_ADDRESS_RESOLVER)
+      .useValue({ resolve4: async () => ['203.0.113.10'] })
       .compile();
     app = moduleRef.createNestApplication();
     app.useGlobalPipes(new ValidationPipe({ whitelist: true, transform: true, forbidNonWhitelisted: true }));

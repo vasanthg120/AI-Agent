@@ -53,6 +53,13 @@ export class CustomDomainController {
     return this.domains.checkSsl(user.organizationId, user.sub, id);
   }
 
+  @Post(':id/retry-ssl')
+  @UseGuards(CustomerBrandingEditGuard)
+  @HttpCode(200)
+  retrySsl(@CurrentUser() user: JwtPayload, @Param('id') id: string) {
+    return this.domains.retrySsl(user.organizationId, user.sub, id);
+  }
+
   @Post(':id/primary')
   @UseGuards(CustomerBrandingEditGuard)
   @HttpCode(200)

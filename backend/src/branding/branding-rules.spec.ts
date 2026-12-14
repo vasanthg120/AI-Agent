@@ -16,6 +16,7 @@ import {
   contrastChecks,
   contrastRatio,
   defaultBrandingConfig,
+  mixHex,
   referencedAssetIds,
 } from './theme/brand-config';
 import { BrandingCapabilities, UNRESTRICTED_CAPABILITIES, computeEffectiveBranding, computeEmailBrand } from './theme/effective-branding';
@@ -80,9 +81,12 @@ describe('Effective branding follows the plan, at serve time', () => {
     expect(b.assets.faviconUrl).toBeUndefined();
     expect(b.assets.loginImageUrl).toBeUndefined();
     expect(b.welcome).toEqual({});
-    // Only the primary colour survives (the "limited" theme).
+    // Only the primary colour survives (the "limited" theme); accent and
+    // secondary are shades of it, the rest is Haive's.
     expect(b.theme.palette.primary).toBe('#1d4ed8');
-    expect(b.theme.palette.secondary).toBe(HAIVE_THEME.palette.secondary);
+    expect(b.theme.palette.secondary).toBe(mixHex('#1d4ed8', '#000000', 0.78));
+    expect(b.theme.palette.accent).toBe(mixHex('#1d4ed8', '#ffffff', 0.88));
+    expect(b.theme.palette.background).toBe(HAIVE_THEME.palette.background);
     expect(b.theme.sidebarStyle).toBe('dark');
     expect(b.restricted.length).toBeGreaterThan(0);
   });

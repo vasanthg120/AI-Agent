@@ -1,6 +1,10 @@
 import { useCallback, useEffect, useState } from 'react';
 import toast from 'react-hot-toast';
+import { FiAlertTriangle, FiCheckCircle, FiGlobe, FiLock, FiPause, FiPlay, FiPlus, FiRefreshCw, FiRepeat, FiStar, FiTrash2 } from 'react-icons/fi';
 import { Badge, Button, Input, Skeleton } from '@/components/ui';
+import { DnsSetupGuide, DomainProgress } from '@/features/settings/tabs/branding/DnsSetupGuide';
+import { DomainHealth, SslBadge } from '@/features/settings/tabs/branding/DomainHealth';
+import studio from '@/features/settings/tabs/branding/Studio.module.css';
 import { ConfirmDialog } from '@/components/board/ConfirmDialog';
 import { partnerAdminService, type AdminDomain, type BrandingScope } from '@/services/partnerAdminService';
 import { apiError } from './partnerShared';
@@ -31,20 +35,22 @@ export function DomainManager({ scope, id, canEdit }: { scope: BrandingScope; id
     void load();
   }, [load]);
 
-  const run = async (key: string, fn: () => Promise<unknown>, ok: string) => {
+  const run = async (key: string, fn: () => Promise<unknown>, ok: string): Promise<boolean> => {
     setBusy(key);
     try {
       await fn();
       toast.success(ok);
       await load();
+      return true;
     } catch (e) {
       toast.error(apiError(e, 'That did not work.'));
+      return false;
     } finally {
       setBusy(null);
     }
   };
 
-  const action = (d: AdminDomain, a: 'verify' | 'check-ssl' | 'primary' | 'suspend' | 'resume', ok: string) =>
+  const action = (d: AdminDomain, a: 'verify' | 'check-ssl' | 'retry-ssl' | 'primary' | 'suspend' | 'resume', ok: string) =>
     run(`${d.id}:${a}`, () => partnerAdminService.domainAction(scope, id, d.id, a), ok);
 
   return (
@@ -52,17 +58,17 @@ export function DomainManager({ scope, id, canEdit }: { scope: BrandingScope; id
       {canEdit && (
         <div className={styles.card}>
           <h3 className={styles.cardTitle}>Add a domain</h3>
-          <p className={styles.cardHint}>
-            Add the hostname, then publish the DNS TXT record shown below. The domain starts serving only after the record is verified.
-          </p>
+          <p className={styles.cardHint}>Add the hostname; you’ll get the exact TXT and CNAME records with a step-by-step guide. The domain serves branding only after ownership is verified.</p>
           <div className={styles.filters}>
-            <Input label="Domain" placeholder="app.partner.com" value={domain} onChange={(e) => setDomain(e.target.value)} />
+            <Input label="Domain" placeholder="app.partner.com" leftIcon={<FiGlobe />} value={domain} onChange={(e) => setDomain(e.target.value)} />
             <Button
+              leftIcon={<FiPlus />}
               loading={busy === 'add'}
               disabled={!domain.trim()}
-              onClick={() =>
-                run('add', () => partnerAdminService.addDomain(scope, id, domain.trim()), 'Domain added — now publish the DNS record.').then(() => setDomain(''))
-              }
+              onClick={() => {
+                const host = domain.trim().toLowerCase().replace(/^https?:\/\//, '').replace(/\/.*$/, '');
+                void run('add', () => partnerAdminService.addDomain(scope, id, host), 'Domain added. Create the DNS records shown below.').then((ok) => ok && setDomain(''));
+              }}
             >
               Add domain
             </Button>
@@ -73,59 +79,88 @@ export function DomainManager({ scope, id, canEdit }: { scope: BrandingScope; id
       {items === null && <Skeleton height={80} />}
       {items?.length === 0 && <p className={styles.notice}>No domains yet.</p>}
 
-      {items?.map((d) => (
-        <div key={d.id} className={styles.card}>
-          <div className={styles.actions}>
-            <h3 className={styles.cardTitle}>{d.domain}</h3>
-            <Badge variant={d.verificationStatus === 'verified' ? 'success' : d.verificationStatus === 'failed' ? 'danger' : 'warning'} dot>
-              DNS {d.verificationStatus}
-            </Badge>
-            <Badge variant={d.sslStatus === 'active' ? 'success' : d.sslStatus === 'failed' ? 'danger' : 'warning'}>SSL {d.sslStatus}</Badge>
-            {d.isPrimary && <Badge variant="accent">Primary</Badge>}
-            {d.suspended && <Badge variant="danger">Suspended</Badge>}
-          </div>
-
-          {d.verificationStatus !== 'verified' && (
-            <div className={styles.dns}>
-              <div>
-                <strong>TXT</strong> {d.dns.verification.name} → {d.dns.verification.value}
-              </div>
-              {d.dns.routing && (
-                <div>
-                  <strong>CNAME</strong> {d.dns.routing.name} → {d.dns.routing.value}
+      {items?.map((d) => {
+        const verified = d.verificationStatus === 'verified';
+        const error = !verified ? d.lastCheckError : d.sslStatus !== 'active' ? d.sslError : undefined;
+        return (
+          <article key={d.id} className={studio.domainCard}>
+            <header className={studio.domainHead}>
+              <span className={studio.domainName}>
+                <FiGlobe aria-hidden />
+                {d.domain}
+                {d.isPrimary && <Badge variant="accent">Primary</Badge>}
+                <Badge variant={verified ? 'success' : d.verificationStatus === 'failed' ? 'danger' : 'warning'} dot>
+                  {verified ? 'Verified' : d.verificationStatus === 'failed' ? 'Not verified' : 'Awaiting DNS'}
+                </Badge>
+                {verified && (
+                  <SslBadge status={d.sslStatus} />
+                )}
+                {d.suspended && <Badge variant="danger">Suspended</Badge>}
+              </span>
+              {canEdit && (
+                <div className={styles.rowActions}>
+                  {!verified && (
+                    <Button size="sm" leftIcon={<FiCheckCircle />} loading={busy === `${d.id}:verify`} onClick={() => action(d, 'verify', 'Verification checked.')}>
+                      Verify DNS
+                    </Button>
+                  )}
+                  {verified && (
+                    <Button size="sm" variant="secondary" leftIcon={<FiLock />} loading={busy === `${d.id}:check-ssl`} onClick={() => action(d, 'check-ssl', 'Certificate checked.')}>
+                      Check HTTPS
+                    </Button>
+                  )}
+                  {verified && !d.suspended && d.sslStatus !== 'active' && (
+                    <Button
+                      size="sm"
+                      leftIcon={<FiRefreshCw />}
+                      loading={busy === `${d.id}:retry-ssl`}
+                      onClick={() => action(d, 'retry-ssl', 'Certificate provisioning retried.')}
+                    >
+                      Retry certificate provisioning
+                    </Button>
+                  )}
+                  {!d.isPrimary && verified && (
+                    <Button size="sm" variant="secondary" leftIcon={<FiStar />} loading={busy === `${d.id}:primary`} onClick={() => action(d, 'primary', 'Primary domain updated.')}>
+                      Make primary
+                    </Button>
+                  )}
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    leftIcon={d.suspended ? <FiPlay /> : <FiPause />}
+                    loading={busy === `${d.id}:${d.suspended ? 'resume' : 'suspend'}`}
+                    onClick={() => action(d, d.suspended ? 'resume' : 'suspend', d.suspended ? 'Domain resumed.' : 'Domain suspended.')}
+                  >
+                    {d.suspended ? 'Resume' : 'Suspend'}
+                  </Button>
+                  <Button size="sm" variant="ghost" leftIcon={<FiRepeat />} onClick={() => setAssigning(d)}>
+                    Reassign
+                  </Button>
+                  <Button size="sm" variant="ghost" leftIcon={<FiTrash2 />} onClick={() => setRemove(d)}>
+                    Remove
+                  </Button>
                 </div>
               )}
-            </div>
-          )}
-          {d.lastCheckError && <span className={styles.error}>{d.lastCheckError}</span>}
-          {d.sslError && <span className={styles.error}>{d.sslError}</span>}
-
-          {canEdit && (
-            <div className={styles.rowActions}>
-              <Button size="sm" variant="secondary" loading={busy === `${d.id}:verify`} onClick={() => action(d, 'verify', 'Verification checked.')}>
-                Verify DNS
-              </Button>
-              <Button size="sm" variant="secondary" loading={busy === `${d.id}:check-ssl`} onClick={() => action(d, 'check-ssl', 'SSL checked.')}>
-                Check SSL
-              </Button>
-              {!d.isPrimary && d.verificationStatus === 'verified' && (
-                <Button size="sm" variant="secondary" onClick={() => action(d, 'primary', 'Primary domain updated.')}>
-                  Make primary
-                </Button>
-              )}
-              <Button size="sm" variant="secondary" onClick={() => action(d, d.suspended ? 'resume' : 'suspend', d.suspended ? 'Domain resumed.' : 'Domain suspended.')}>
-                {d.suspended ? 'Resume' : 'Suspend'}
-              </Button>
-              <Button size="sm" variant="secondary" onClick={() => setAssigning(d)}>
-                Reassign
-              </Button>
-              <Button size="sm" variant="danger" onClick={() => setRemove(d)}>
-                Remove
-              </Button>
-            </div>
-          )}
-        </div>
-      ))}
+            </header>
+            <DomainProgress domain={d} />
+            <DomainHealth domain={d} />
+            {error && (
+              <p className={studio.callout} data-tone="danger">
+                <FiAlertTriangle aria-hidden />
+                <span>
+                  <strong>Last check:</strong> {error}
+                </span>
+              </p>
+            )}
+            {d.suspended && (
+              <p className={studio.callout} data-tone="warning">
+                <FiPause aria-hidden /> Suspended: this domain serves no branding until it is resumed.
+              </p>
+            )}
+            <DnsSetupGuide domain={d} />
+          </article>
+        );
+      })}
 
       <ConfirmDialog
         open={!!remove}

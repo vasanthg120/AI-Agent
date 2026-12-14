@@ -155,8 +155,8 @@ export class AdminBrandingService {
     });
   }
 
-  async emailPreviewFor(key: string, template: string) {
-    return this.emailPreview.render(key, template, await this.viewCaps(key));
+  async emailPreviewFor(key: string, template: string, draft?: BrandingConfig) {
+    return this.emailPreview.render(key, template, await this.viewCaps(key), draft);
   }
 
   async capabilities(key: string) {

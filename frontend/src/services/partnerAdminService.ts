@@ -249,7 +249,7 @@ export const partnerAdminService = {
     const { data } = await adminAxiosClient.post<AdminDomain>(`${base(scope, id)}/domains`, { domain });
     return data;
   },
-  async domainAction(scope: BrandingScope, id: string, domainId: string, action: 'verify' | 'check-ssl' | 'primary' | 'suspend' | 'resume') {
+  async domainAction(scope: BrandingScope, id: string, domainId: string, action: 'verify' | 'check-ssl' | 'retry-ssl' | 'primary' | 'suspend' | 'resume') {
     const { data } = await adminAxiosClient.post(`${base(scope, id)}/domains/${encodeURIComponent(domainId)}/${action}`);
     return data;
   },
@@ -284,7 +284,10 @@ export function adminBrandingApi(scope: BrandingScope, id: string): BrandingEdit
     versions: async () => (await adminAxiosClient.get<BrandingVersion[]>(`${url}/versions`)).data,
     rollback: async (version: number) => (await adminAxiosClient.post<BrandingState>(`${url}/rollback`, { version })).data,
     preview: async () => (await adminAxiosClient.get<EffectiveBranding>(`${url}/preview`)).data,
-    emailPreview: async (template: EmailPreview['template']) => (await adminAxiosClient.get<EmailPreview>(`${url}/email-preview`, { params: { template } })).data,
+    emailPreview: async (template: EmailPreview['template'], draft?: BrandingConfig) =>
+      draft
+        ? (await adminAxiosClient.post<EmailPreview>(`${url}/email-preview`, { template, config: draft })).data
+        : (await adminAxiosClient.get<EmailPreview>(`${url}/email-preview`, { params: { template } })).data,
     audit: async (before?: string) => (await adminAxiosClient.get<AuditEntry[]>(`${url}/audit`, { params: { before, limit: 50 } })).data,
     uploadAsset: async (kind, file) => {
       const form = new FormData();

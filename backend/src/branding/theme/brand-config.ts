@@ -4,6 +4,7 @@ import {
   ButtonStyle,
   FontFamilyId,
   RadiusScale,
+  ShadowStyle,
   SidebarStyle,
 } from '../branding.constants';
 
@@ -20,6 +21,13 @@ export interface BrandPalette {
   surface: string;
   text: string;
   border: string;
+  /** Sidebar background. Unset: Haive's dark sidebar, or the surface colour for a light one. */
+  sidebar?: string;
+  /** Status colours. Unset: the platform's own green, amber, red and blue. */
+  success?: string;
+  warning?: string;
+  danger?: string;
+  info?: string;
 }
 
 export interface BrandTypography {
@@ -34,6 +42,8 @@ export interface BrandTheme {
   buttonStyle: ButtonStyle;
   radius: RadiusScale;
   sidebarStyle: SidebarStyle;
+  /** Depth of cards and menus. Unset: soft. */
+  shadow?: ShadowStyle;
 }
 
 /** Asset ids (branding_assets) — never URLs: the resolver turns them into URLs. */
@@ -214,4 +224,27 @@ export function blockingContrastFailures(palette: BrandPalette): ContrastCheck[]
 export function referencedAssetIds(config: Pick<BrandingConfig, 'assets'> | null | undefined): string[] {
   if (!config?.assets) return [];
   return [...new Set(Object.values(config.assets).filter((v): v is string => typeof v === 'string' && v.length > 0))];
+}
+
+/** Mixes two #rrggbb colours: `weight` (0–1) of `a`, the rest of `b`. */
+export function mixHex(a: string, b: string, weight: number): string {
+  const x = parseInt(a.slice(1), 16);
+  const y = parseInt(b.slice(1), 16);
+  const ch = (shift: number) => Math.round(((x >> shift) & 255) * weight + ((y >> shift) & 255) * (1 - weight));
+  return `#${((1 << 24) | (ch(16) << 16) | (ch(8) << 8) | ch(0)).toString(16).slice(1)}`;
+}
+
+/**
+ * Haive's theme in an organization's primary colour (plans without a full custom
+ * theme, and Haive mode). Accent and secondary follow the primary so highlights,
+ * active menu items and gradients change with it, not only buttons. Mirrors the
+ * frontend's limitedTheme (features/branding/theme.ts).
+ */
+export function limitedTheme(primary: string): BrandTheme {
+  const theme = structuredClone(HAIVE_THEME);
+  if (!isHexColor(primary) || primary.toLowerCase() === HAIVE_PALETTE.primary) return theme;
+  theme.palette.primary = primary;
+  theme.palette.accent = mixHex(primary, '#ffffff', 0.88);
+  theme.palette.secondary = mixHex(primary, '#000000', 0.78);
+  return theme;
 }

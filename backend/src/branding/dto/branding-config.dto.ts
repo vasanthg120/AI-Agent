@@ -27,7 +27,9 @@ import {
   FontFamilyId,
   RADIUS_SCALES,
   RadiusScale,
+  SHADOW_STYLES,
   SIDEBAR_STYLES,
+  ShadowStyle,
   SidebarStyle,
 } from '../branding.constants';
 
@@ -48,6 +50,12 @@ export class BrandPaletteDto {
   @Matches(HEX_COLOR, { message: HEX_MESSAGE }) surface: string;
   @Matches(HEX_COLOR, { message: HEX_MESSAGE }) text: string;
   @Matches(HEX_COLOR, { message: HEX_MESSAGE }) border: string;
+  /** Sidebar background; unset means the sidebar style's default. */
+  @IsOptional() @Matches(HEX_COLOR, { message: HEX_MESSAGE }) sidebar?: string;
+  @IsOptional() @Matches(HEX_COLOR, { message: HEX_MESSAGE }) success?: string;
+  @IsOptional() @Matches(HEX_COLOR, { message: HEX_MESSAGE }) warning?: string;
+  @IsOptional() @Matches(HEX_COLOR, { message: HEX_MESSAGE }) danger?: string;
+  @IsOptional() @Matches(HEX_COLOR, { message: HEX_MESSAGE }) info?: string;
 }
 
 export class BrandTypographyDto {
@@ -62,6 +70,7 @@ export class BrandThemeDto {
   @IsIn(BUTTON_STYLES) buttonStyle: ButtonStyle;
   @IsIn(RADIUS_SCALES) radius: RadiusScale;
   @IsIn(SIDEBAR_STYLES) sidebarStyle: SidebarStyle;
+  @IsOptional() @IsIn(SHADOW_STYLES) shadow?: ShadowStyle;
 }
 
 export class BrandAssetsDto {
@@ -134,4 +143,10 @@ export class PublishBrandingDto {
 
 export class RollbackBrandingDto {
   @IsInt() @Min(1) version: number;
+}
+
+/** The email preview of an unsaved draft: nothing is saved or sent. */
+export class EmailPreviewDto {
+  @IsIn(['invitation', 'notification', 'password_reset']) template: 'invitation' | 'notification' | 'password_reset';
+  @ValidateNested() @Type(() => BrandingConfigDto) config: BrandingConfigDto;
 }

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type CSSProperties } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import toast from 'react-hot-toast';
 import { FiActivity, FiEye, FiFeather, FiMail, FiSend } from 'react-icons/fi';
@@ -6,13 +6,12 @@ import { Badge, Button, Spinner, Tabs } from '@/components/ui';
 import { ConfirmDialog } from '@/components/board/ConfirmDialog';
 import { ErrorBoundary } from '@/components/common/ErrorBoundary';
 import { BrandingApiProvider } from '@/features/branding/BrandingApiContext';
-import { useAssetSrc } from '@/features/branding/BrandingProvider';
-import { completeConfig, previewTheme, themeVariables } from '@/features/branding/theme';
+import { completeConfig } from '@/features/branding/theme';
 import type { BrandingConfig, BrandingState } from '@/features/branding/types';
 import { brandingError } from '@/services/brandingService';
 import { adminBrandingApi, type AdminBrandingState, type BrandingScope } from '@/services/partnerAdminService';
 import { AuditPanel } from '@/features/settings/tabs/branding/AuditPanel';
-import { BrandPreview, draftAssetPath } from '@/features/settings/tabs/branding/BrandPreview';
+import { BrandPreview } from '@/features/settings/tabs/branding/BrandPreview';
 import { EmailPanel } from '@/features/settings/tabs/branding/EmailPanel';
 import { IdentityPanel } from '@/features/settings/tabs/branding/IdentityPanel';
 import { PublishPanel } from '@/features/settings/tabs/branding/PublishPanel';
@@ -74,7 +73,9 @@ function Editor({ scope, api, canEdit, subtitle }: { scope: BrandingScope; api: 
     setDraft(structuredClone(config));
     setStale(false);
   };
-  const dirty = !!draft && !!base && JSON.stringify(draft) !== JSON.stringify(base.config);
+  // Serialised once per change, not on every render (a colour drag re-renders often).
+  const baseJson = useMemo(() => (base ? JSON.stringify(base.config) : null), [base]);
+  const dirty = useMemo(() => !!draft && baseJson !== null && JSON.stringify(draft) !== baseJson, [draft, baseJson]);
 
   const latest = state.data;
   useEffect(() => {
@@ -136,7 +137,6 @@ function Editor({ scope, api, canEdit, subtitle }: { scope: BrandingScope; api: 
 
   const data = state.data;
   const caps = data.capabilities;
-  const brandName = (draft.mode === 'white_label' ? draft.applicationName || draft.companyName : draft.companyName) ?? '';
   const editsDraft = tab === 'identity' || tab === 'email';
 
   return (
@@ -180,22 +180,20 @@ function Editor({ scope, api, canEdit, subtitle }: { scope: BrandingScope; api: 
               <IdentityPanel draft={draft} caps={caps} onChange={setDraft} />
             </fieldset>
             <aside className={styles.splitAside}>
-              <BrandPreview
-                theme={previewTheme(draft.theme, draft.mode, caps.customTheme)}
-                mode={draft.mode}
-                name={brandName}
-                tagline={draft.tagline}
-                logoId={draft.assets.logo}
-                logoDarkId={draft.assets.logoDark}
-                showPoweredBy={draft.attribution.showPoweredBy || !caps.removeAttribution}
-              />
-              <p className={styles.notice}>A preview of the draft. The “Live preview” tab shows the sign-in page too.</p>
+              <BrandPreview draft={draft} caps={caps} />
             </aside>
           </div>
         )}
-        {tab === 'preview' && <PreviewTab draft={draft} customTheme={caps.customTheme} removeAttribution={caps.removeAttribution} brandName={brandName} />}
+        {tab === 'preview' && (
+          <div className={styles.stack}>
+            <p className={styles.notice}>The draft exactly as customers would see it, with the plan applied. Switch between the app, the sign-in page and the component set, on desktop or mobile.</p>
+            <BrandPreview draft={draft} caps={caps} large />
+          </div>
+        )}
         {tab === 'email' && <EmailPanel draft={draft} caps={caps} canEdit={canEdit} revision={data.draftRevision} dirty={dirty} onChange={setDraft} />}
-        {tab === 'publish' && <PublishPanel state={data} dirty={dirty} canManage={canEdit} onState={applyState} />}
+        {tab === 'publish' && (
+          <PublishPanel state={data} dirty={dirty} canManage={canEdit} onState={applyState} onNavigate={setTab} onSave={canEdit ? () => void save() : undefined} saving={saving} />
+        )}
         {tab === 'audit' && <AuditPanel />}
       </ErrorBoundary>
 
@@ -238,64 +236,6 @@ function Editor({ scope, api, canEdit, subtitle }: { scope: BrandingScope; api: 
         onConfirm={() => void revertToPublished()}
         onCancel={() => setConfirmRevert(false)}
       />
-    </div>
-  );
-}
-
-// The sign-in page and the dashboard side by side, with the draft's theme applied to
-// each box only (the same variables the theme engine sets page-wide once published).
-function PreviewTab({ draft, customTheme, removeAttribution, brandName }: { draft: BrandingConfig; customTheme: boolean; removeAttribution: boolean; brandName: string }) {
-  const theme = previewTheme(draft.theme, draft.mode, customTheme);
-  const vars = themeVariables(theme) as CSSProperties;
-  const logo = useAssetSrc(draftAssetPath(draft.mode === 'haive' ? undefined : draft.assets.logoDark ?? draft.assets.logo));
-  const loginImage = useAssetSrc(draftAssetPath(draft.mode === 'haive' ? undefined : draft.assets.loginImage));
-  const showPoweredBy = draft.mode === 'co_branded' || (draft.mode === 'white_label' && (draft.attribution.showPoweredBy || !removeAttribution));
-  const name = draft.mode === 'haive' ? 'HaiVE AI' : brandName || 'Your brand';
-  return (
-    <div className={styles.split}>
-      <div className={styles.stack}>
-        <h3 style={{ margin: 0, fontSize: 'var(--text-sm)' }}>Sign-in page</h3>
-        <div
-          style={{
-            ...vars,
-            display: 'grid',
-            gridTemplateColumns: '1fr 1fr',
-            minHeight: 260,
-            borderRadius: 12,
-            overflow: 'hidden',
-            border: '1px solid var(--color-border)',
-            background: 'var(--color-bg-primary, #fff)',
-            color: 'var(--color-text-primary, #070707)',
-          }}
-        >
-          <div style={{ background: 'var(--auth-panel-bg, #111)', backgroundImage: loginImage ? `url(${loginImage})` : undefined, backgroundSize: 'cover', color: '#fff', padding: 20, display: 'flex', flexDirection: 'column', gap: 10, justifyContent: 'center' }}>
-            {logo && <img src={logo} alt="" style={{ maxHeight: 36, maxWidth: 140, objectFit: 'contain', alignSelf: 'flex-start' }} />}
-            <strong style={{ fontSize: 18 }}>{draft.welcome.title || `Welcome to ${name}`}</strong>
-            <span style={{ fontSize: 12, opacity: 0.85 }}>{draft.welcome.message || draft.tagline || 'Sign in to continue.'}</span>
-          </div>
-          <div style={{ padding: 20, display: 'flex', flexDirection: 'column', gap: 8, justifyContent: 'center' }}>
-            <strong>Sign in</strong>
-            <div style={{ height: 28, border: '1px solid var(--color-border, #ddd)', borderRadius: 6 }} />
-            <div style={{ height: 28, border: '1px solid var(--color-border, #ddd)', borderRadius: 6 }} />
-            <div style={{ height: 30, borderRadius: 'var(--button-radius, 8px)', background: 'var(--color-accent, #d96f1f)' }} />
-            {showPoweredBy && <span style={{ fontSize: 11, opacity: 0.7 }}>{draft.mode === 'co_branded' ? 'with HaiVE AI' : 'Powered by HaiVE AI'}</span>}
-            {(draft.support?.privacyUrl || draft.support?.termsUrl) && <span style={{ fontSize: 11, opacity: 0.7 }}>Privacy · Terms</span>}
-          </div>
-        </div>
-      </div>
-      <aside className={styles.splitAside}>
-        <h3 style={{ margin: '0 0 8px', fontSize: 'var(--text-sm)' }}>Customer dashboard</h3>
-        <BrandPreview
-          theme={theme}
-          mode={draft.mode}
-          name={brandName}
-          tagline={draft.tagline}
-          logoId={draft.assets.logo}
-          logoDarkId={draft.assets.logoDark}
-          showPoweredBy={showPoweredBy}
-        />
-        <p className={styles.notice}>Hiding Haive branding applies to supported customer-facing screens only. Billing receipts issued by Haive and third-party notices keep their own names.</p>
-      </aside>
     </div>
   );
 }

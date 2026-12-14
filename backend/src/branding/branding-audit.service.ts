@@ -20,6 +20,7 @@ export type BrandingAuditAction =
   | 'domain.verified'
   | 'domain.verification_failed'
   | 'domain.ssl_checked'
+  | 'domain.ssl_retried'
   | 'domain.primary_set'
   | 'domain.removed'
   | 'domain.released_by_platform'

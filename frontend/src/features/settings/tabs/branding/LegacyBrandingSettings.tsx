@@ -7,7 +7,7 @@ import { Badge, Button, Spinner, Tabs } from '@/components/ui';
 import { ConfirmDialog } from '@/components/board/ConfirmDialog';
 import { useAuthStore } from '@/stores/authStore';
 import { can, canViewAny } from '@/utils/access';
-import { completeConfig, previewTheme } from '@/features/branding/theme';
+import { completeConfig } from '@/features/branding/theme';
 import { ErrorBoundary } from '@/components/common/ErrorBoundary';
 import { BRANDING_QUERY, brandingError, brandingService } from '@/services/brandingService';
 import type { BrandingConfig, BrandingState } from '@/features/branding/types';
@@ -78,7 +78,9 @@ function BrandingSettingsPage() {
     setStale(false);
   };
 
-  const dirty = !!draft && !!base && JSON.stringify(draft) !== JSON.stringify(base.config);
+  // Serialised once per change, not on every render (a colour drag re-renders often).
+  const baseJson = useMemo(() => (base ? JSON.stringify(base.config) : null), [base]);
+  const dirty = useMemo(() => !!draft && baseJson !== null && JSON.stringify(draft) !== baseJson, [draft, baseJson]);
 
   // A newer saved draft (someone else's save, seen on a refetch) replaces the
   // editor only when nothing is being edited; otherwise the edits stay and the
@@ -168,7 +170,6 @@ function BrandingSettingsPage() {
 
   const data = state.data;
   const caps = data.capabilities;
-  const brandName = (draft.mode === 'white_label' ? draft.applicationName || draft.companyName : draft.companyName) ?? '';
   const editsDraft = tab === 'identity' || tab === 'email';
 
   return (
@@ -212,16 +213,7 @@ function BrandingSettingsPage() {
             <IdentityPanel draft={draft} caps={caps} onChange={setDraft} />
           </fieldset>
           <aside className={styles.splitAside}>
-            <BrandPreview
-              theme={previewTheme(draft.theme, draft.mode, caps.customTheme)}
-              mode={draft.mode}
-              name={brandName}
-              tagline={draft.tagline}
-              logoId={draft.assets.logo}
-              logoDarkId={draft.assets.logoDark}
-              showPoweredBy={draft.attribution.showPoweredBy || !caps.removeAttribution}
-            />
-            <p className={styles.notice}>A preview of the draft with your plan applied. Save, then use “Preview in app” on the Preview & publish tab to try it everywhere.</p>
+            <BrandPreview draft={draft} caps={caps} />
           </aside>
         </div>
       )}
@@ -230,7 +222,9 @@ function BrandingSettingsPage() {
       {tab === 'domains' && <DomainsPanel caps={caps} canManage={canManage} />}
       {tab === 'email' && <EmailPanel draft={draft} caps={caps} canEdit={canEdit} revision={data.draftRevision} dirty={dirty} onChange={setDraft} />}
       {tab === 'features' && <FeaturesPanel caps={caps} />}
-      {tab === 'publish' && <PublishPanel state={data} dirty={dirty} canManage={canManage} onState={applyState} />}
+      {tab === 'publish' && (
+        <PublishPanel state={data} dirty={dirty} canManage={canManage} onState={applyState} onNavigate={selectTab} onSave={canEdit ? () => void save() : undefined} saving={saving} />
+      )}
       {tab === 'audit' && <AuditPanel />}
       </ErrorBoundary>
 

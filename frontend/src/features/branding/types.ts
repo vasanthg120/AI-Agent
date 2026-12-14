@@ -2,10 +2,11 @@
 // so the provider, the theme engine and the settings page agree on them.
 
 export type BrandingMode = 'haive' | 'co_branded' | 'white_label';
-export type FontFamilyId = 'inter' | 'system' | 'helvetica' | 'segoe' | 'georgia' | 'mono';
+export type FontFamilyId = 'inter' | 'system' | 'helvetica' | 'segoe' | 'roboto' | 'verdana' | 'trebuchet' | 'georgia' | 'palatino' | 'mono';
 export type ButtonStyle = 'rounded' | 'pill' | 'square';
 export type RadiusScale = 'compact' | 'default' | 'soft';
 export type SidebarStyle = 'dark' | 'light';
+export type ShadowStyle = 'flat' | 'soft' | 'elevated';
 export type AttributionPlacement = 'sidebar' | 'login' | 'both';
 export type AssetKind = 'logo' | 'logo_dark' | 'favicon' | 'login_image';
 
@@ -17,6 +18,13 @@ export interface BrandPalette {
   surface: string;
   text: string;
   border: string;
+  /** Sidebar background. Unset: HaiVE's dark sidebar, or the surface colour for a light one. */
+  sidebar?: string;
+  /** Status colours. Unset: the platform's own green, amber, red and blue. */
+  success?: string;
+  warning?: string;
+  danger?: string;
+  info?: string;
 }
 
 export interface BrandTheme {
@@ -25,6 +33,8 @@ export interface BrandTheme {
   buttonStyle: ButtonStyle;
   radius: RadiusScale;
   sidebarStyle: SidebarStyle;
+  /** Depth of cards and menus. Unset: soft. */
+  shadow?: ShadowStyle;
 }
 
 export interface BrandingConfig {
@@ -142,14 +152,27 @@ export interface CustomDomain {
   id: string;
   domain: string;
   verificationStatus: 'pending' | 'verified' | 'failed';
-  sslStatus: 'pending' | 'active' | 'failed';
+  /** pending → provisioning → active; failed after the issuing window, expired when renewal lapsed. */
+  sslStatus: 'pending' | 'provisioning' | 'active' | 'failed' | 'expired';
   isPrimary: boolean;
+  suspended?: boolean;
   verifiedAt?: string;
   lastCheckedAt?: string;
   lastCheckError?: string;
   sslCheckedAt?: string;
   sslError?: string;
   sslExpiresAt?: string;
+  sslIssuer?: string;
+  /** The names on the certificate served at the last check. */
+  sslNames?: string[];
+  /** When the certificate monitor checks again on its own. */
+  sslNextCheckAt?: string;
+  routingStatus?: 'unknown' | 'ok' | 'mismatch' | 'unresolved';
+  routingCheckedAt?: string;
+  routingError?: string;
+  /** Whether the platform serves this domain now (and gives it a certificate), and why not. */
+  serving?: boolean;
+  servingReason?: string;
   createdAt?: string;
   dns: {
     verification: { type: 'TXT'; name: string; value: string };

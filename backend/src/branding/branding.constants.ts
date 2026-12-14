@@ -40,7 +40,7 @@ export const BRANDING_ENTITLEMENT_CATALOG: { key: BrandingEntitlementKey; name: 
 /** The audit action prefixes the Branding audit history shows. */
 export const BRANDING_AUDIT_PREFIXES = ['branding.', 'industry.', 'ai_config.', 'domain.'] as const;
 
-export const FONT_FAMILIES = ['inter', 'system', 'helvetica', 'segoe', 'georgia', 'mono'] as const;
+export const FONT_FAMILIES = ['inter', 'system', 'helvetica', 'segoe', 'roboto', 'verdana', 'trebuchet', 'georgia', 'palatino', 'mono'] as const;
 export type FontFamilyId = (typeof FONT_FAMILIES)[number];
 
 export const BUTTON_STYLES = ['rounded', 'pill', 'square'] as const;
@@ -51,6 +51,9 @@ export type RadiusScale = (typeof RADIUS_SCALES)[number];
 
 export const SIDEBAR_STYLES = ['dark', 'light'] as const;
 export type SidebarStyle = (typeof SIDEBAR_STYLES)[number];
+
+export const SHADOW_STYLES = ['flat', 'soft', 'elevated'] as const;
+export type ShadowStyle = (typeof SHADOW_STYLES)[number];
 
 export const ATTRIBUTION_PLACEMENTS = ['sidebar', 'login', 'both'] as const;
 export type AttributionPlacement = (typeof ATTRIBUTION_PLACEMENTS)[number];

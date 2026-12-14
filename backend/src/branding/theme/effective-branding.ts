@@ -8,8 +8,10 @@ import {
   BrandTheme,
   BrandWelcome,
   HAIVE_APP_NAME,
+  HAIVE_PALETTE,
   HAIVE_THEME,
   completeBrandingConfig,
+  limitedTheme,
 } from './brand-config';
 
 // What an organization is allowed to show is decided twice: when it publishes
@@ -102,14 +104,14 @@ export function computeEffectiveBranding(
   const companyName = config.companyName?.trim() || opts.organizationName?.trim() || undefined;
 
   // Theme: Haive mode and plans without a full custom theme get Haive's theme
-  // with only the primary colour changed (the "limited" theme).
+  // in the organization's primary colour (the "limited" theme).
   let theme: BrandTheme;
   if (branded && caps.customTheme) {
     theme = structuredClone(config.theme);
   } else {
-    theme = structuredClone(HAIVE_THEME);
-    theme.palette.primary = config.theme.palette.primary;
-    if (branded && !caps.customTheme && !sameTheme(config.theme, theme)) {
+    theme = limitedTheme(config.theme.palette.primary);
+    const asked = { ...HAIVE_THEME, palette: { ...HAIVE_PALETTE, primary: config.theme.palette.primary } };
+    if (branded && !caps.customTheme && !sameTheme(config.theme, asked)) {
       restricted.push('The full custom theme isn’t included in the current plan: only the primary colour is applied.');
     }
   }

@@ -179,6 +179,8 @@ describe('BrandingSettings', () => {
 
     await user.click(await screen.findByRole('tab', { name: /Preview & publish/ }));
     await user.click(await screen.findByRole('button', { name: 'Publish' }));
+    // Publishing asks to confirm first.
+    await user.click(await screen.findByRole('button', { name: 'Publish now' }));
     await waitFor(() => expect(api.publish).toHaveBeenCalledWith(3));
   });
 

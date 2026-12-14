@@ -6,8 +6,12 @@ export type CustomDomainDocument = CustomDomain & Document<Types.ObjectId>;
 export const DOMAIN_VERIFICATION_STATUSES = ['pending', 'verified', 'failed'] as const;
 export type DomainVerificationStatus = (typeof DOMAIN_VERIFICATION_STATUSES)[number];
 
-export const DOMAIN_SSL_STATUSES = ['pending', 'active', 'failed'] as const;
+// See domains/certificate-status.ts for what each means and how a domain moves between them.
+export const DOMAIN_SSL_STATUSES = ['pending', 'provisioning', 'active', 'failed', 'expired'] as const;
 export type DomainSslStatus = (typeof DOMAIN_SSL_STATUSES)[number];
+
+export const DOMAIN_ROUTING_STATUSES = ['unknown', 'ok', 'mismatch', 'unresolved'] as const;
+export type DomainRoutingStatus = (typeof DOMAIN_ROUTING_STATUSES)[number];
 
 // A hostname an organization wants Haive served on. Until its DNS proves the
 // organization controls it (a TXT record carrying verificationToken), it does
@@ -66,6 +70,31 @@ export class CustomDomain {
   @Prop()
   sslExpiresAt?: Date;
 
+  // Certificate checks since the last success (drives the provisioning back-off).
+  @Prop({ default: 0 })
+  sslAttempts?: number;
+
+  // When the certificate monitor looks at this domain next (see CertificateMonitorService).
+  @Prop()
+  sslNextCheckAt?: Date;
+
+  // What the server presented at the last check: its issuer and the names it covers.
+  @Prop()
+  sslIssuer?: string;
+
+  @Prop({ type: [String], default: undefined })
+  sslNames?: string[];
+
+  // Whether the name resolves to the platform's routing target (CUSTOM_DOMAIN_CNAME_TARGET).
+  @Prop({ enum: DOMAIN_ROUTING_STATUSES, default: 'unknown' })
+  routingStatus?: DomainRoutingStatus;
+
+  @Prop()
+  routingCheckedAt?: Date;
+
+  @Prop()
+  routingError?: string;
+
   @Prop({ required: true })
   createdBy: string;
 }
@@ -79,3 +108,5 @@ CustomDomainSchema.index(
   { domain: 1 },
   { unique: true, partialFilterExpression: { verificationStatus: 'verified' }, name: 'domain_verified_unique' },
 );
+// The certificate monitor's queue: verified domains due for a check.
+CustomDomainSchema.index({ verificationStatus: 1, sslNextCheckAt: 1 });

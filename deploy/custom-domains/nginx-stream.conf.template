@@ -1,0 +1,31 @@
+# Installed by deploy/custom-domains/setup.sh as /etc/nginx/haive-stream.conf and
+# included from the TOP level of nginx.conf (a stream block can't sit inside http).
+#
+# Port 443 is an SNI router. It never decrypts anything: it reads the server name
+# the browser sends in its TLS ClientHello and passes the raw connection on.
+#
+#   platform hostname(s)  → Nginx's own HTTPS server (certbot certificate), 127.0.0.1:8443
+#   any other name        → Caddy (a certificate per custom domain),       127.0.0.1:9443
+#
+# Both receive the client's real address via the PROXY protocol, so rate limits
+# and logs keep seeing the visitor, not 127.0.0.1.
+
+stream {
+    map $ssl_preread_server_name $haive_tls_backend {
+        # Clients that send no SNI (old tools, bare-IP probes) get the platform.
+        ""      127.0.0.1:8443;
+__PLATFORM_HOST_LINES__
+        default 127.0.0.1:9443;
+    }
+
+    server {
+        listen 443;
+        listen [::]:443;
+        ssl_preread on;
+        proxy_pass $haive_tls_backend;
+        proxy_protocol on;
+        proxy_connect_timeout 5s;
+        # Websockets (live chat, Call Copilot) stay open for a long time.
+        proxy_timeout 3600s;
+    }
+}

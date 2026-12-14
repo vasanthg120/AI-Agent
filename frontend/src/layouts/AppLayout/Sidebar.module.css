@@ -175,7 +175,7 @@
 }
 
 .navItem:hover {
-  background: rgba(225, 222, 212, 0.05);
+  background: color-mix(in srgb, var(--sidebar-text) 6%, transparent);
   color: var(--sidebar-text);
 }
 
@@ -226,7 +226,7 @@
   width: 30px;
   height: 30px;
   border-radius: 9px;
-  background: rgba(225, 222, 212, 0.05);
+  background: color-mix(in srgb, var(--sidebar-text) 6%, transparent);
   transition: background var(--duration-normal) var(--ease-out), color var(--duration-normal) var(--ease-out),
     transform var(--duration-slow) var(--ease-out), box-shadow var(--duration-normal) var(--ease-out);
 }

@@ -328,7 +328,9 @@ export class BrandingService {
     }
     config.support = support;
     for (const key of Object.keys(config.theme.palette) as (keyof BrandingConfig['theme']['palette'])[]) {
-      config.theme.palette[key] = config.theme.palette[key].toLowerCase();
+      const value = config.theme.palette[key];
+      if (value) config.theme.palette[key] = value.toLowerCase();
+      else delete (config.theme.palette as Partial<BrandingConfig['theme']['palette']>)[key];
     }
     return config;
   }

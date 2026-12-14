@@ -6,6 +6,7 @@ import {
   Injectable,
   Logger,
   NotFoundException,
+  Optional,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { InjectModel } from '@nestjs/mongoose';
@@ -17,8 +18,9 @@ import { ShortCache } from '../../common/short-cache';
 import { isPartnerOwnerKey, partnerIdFromOwnerKey } from '../../partners/partner.constants';
 import { assertPublicHttpUrl } from '../../common/security/ssrf-guard';
 import { BrandingAuditService } from '../branding-audit.service';
+import { classifyProbe, type TlsProbeResult } from './certificate-status';
 import { BrandingEntitlementService } from '../branding-entitlement.service';
-import { CustomDomain, CustomDomainDocument } from '../schemas/custom-domain.schema';
+import { CustomDomain, CustomDomainDocument, DomainRoutingStatus } from '../schemas/custom-domain.schema';
 import {
   hostFromHeader,
   isPlatformDomain,
@@ -31,24 +33,35 @@ import {
 export interface DnsTxtResolver {
   resolveTxt(name: string): Promise<string[][]>;
 }
-export interface TlsProbeResult {
-  ok: boolean;
-  validTo?: Date;
-  error?: string;
-}
 export interface TlsProber {
   probe(domain: string): Promise<TlsProbeResult>;
 }
 export const DNS_TXT_RESOLVER = Symbol('DNS_TXT_RESOLVER');
 export const TLS_PROBER = Symbol('TLS_PROBER');
+export const DNS_ADDRESS_RESOLVER = Symbol('DNS_ADDRESS_RESOLVER');
+export type { TlsProbeResult };
 
 export function systemDnsResolver(): DnsTxtResolver {
   const resolver = new Resolver({ timeout: 5000, tries: 2 });
   return { resolveTxt: (name) => resolver.resolveTxt(name) };
 }
 
-/** A real TLS handshake with certificate validation for the name — nothing is sent after it. */
-export function systemTlsProber(): TlsProber {
+/** Resolves a name's IPv4 addresses (following CNAMEs), for the routing check. */
+export interface DnsAddressResolver {
+  resolve4(name: string): Promise<string[]>;
+}
+
+/**
+ * A real TLS handshake, exactly as a browser makes it: SNI = the domain, the full
+ * chain checked against the public trust store, and the name checked against the
+ * certificate. Nothing is sent after the handshake.
+ *
+ * Verification is NOT relaxed: the handshake is completed (rejectUnauthorized:
+ * false) only so that, when Node's own verification fails, the check can report
+ * what the server presented ("a certificate for pollen.haive.tech"). `ok` is
+ * Node's verdict, `socket.authorized`, and nothing else.
+ */
+export function systemTlsProber(timeoutMs = 20_000): TlsProber {
   return {
     async probe(domain: string): Promise<TlsProbeResult> {
       try {
@@ -58,22 +71,34 @@ export function systemTlsProber(): TlsProber {
         return { ok: false, error: 'The domain points at a private network address.' };
       }
       return new Promise((resolve) => {
-        const socket = tls.connect({ host: domain, port: 443, servername: domain, rejectUnauthorized: true, timeout: 8000 });
+        // On-demand TLS issues the certificate during the first handshake: allow it time.
+        const socket = tls.connect({ host: domain, port: 443, servername: domain, rejectUnauthorized: false, timeout: timeoutMs, ALPNProtocols: ['http/1.1'] });
         const done = (result: TlsProbeResult) => {
           socket.destroy();
           resolve(result);
         };
         socket.once('secureConnect', () => {
           const cert = socket.getPeerCertificate();
-          done({ ok: socket.authorized, validTo: cert?.valid_to ? new Date(cert.valid_to) : undefined });
+          const names = (cert?.subjectaltname ?? '')
+            .split(',')
+            .map((s) => s.trim())
+            .filter((s) => s.startsWith('DNS:'))
+            .map((s) => s.slice(4));
+          const issuer = [cert?.issuer?.O, cert?.issuer?.CN].filter(Boolean).join(' ') || undefined;
+          const validTo = cert?.valid_to ? new Date(cert.valid_to) : undefined;
+          const code = socket.authorized ? undefined : String(socket.authorizationError ?? 'UNTRUSTED');
+          done({ ok: socket.authorized, validTo, names, issuer, code, error: code ? `No valid certificate yet (${code}).` : undefined });
         });
-        socket.once('timeout', () => done({ ok: false, error: 'No answer on port 443 yet.' }));
-        socket.once('error', (err: NodeJS.ErrnoException) =>
-          done({ ok: false, error: err.code === 'ENOTFOUND' ? 'The domain doesn’t resolve yet.' : `No valid certificate yet (${err.code ?? err.message}).` }),
-        );
+        socket.once('timeout', () => done({ ok: false, code: 'ETIMEDOUT', error: 'No answer on port 443 yet.' }));
+        socket.once('error', (err: NodeJS.ErrnoException) => done({ ok: false, code: err.code, error: `No valid certificate yet (${err.code ?? err.message}).` }));
       });
     },
   };
+}
+
+export function systemAddressResolver(): DnsAddressResolver {
+  const resolver = new Resolver({ timeout: 5000, tries: 2 });
+  return { resolve4: (name) => resolver.resolve4(name) };
 }
 
 export interface CustomDomainView {
@@ -91,6 +116,17 @@ export interface CustomDomainView {
   sslCheckedAt?: Date;
   sslError?: string;
   sslExpiresAt?: Date;
+  sslIssuer?: string;
+  /** The names on the certificate served at the last check. */
+  sslNames?: string[];
+  /** When the certificate monitor checks again on its own. */
+  sslNextCheckAt?: Date;
+  routingStatus: DomainRoutingStatus;
+  routingCheckedAt?: Date;
+  routingError?: string;
+  /** Whether the platform serves this domain right now (what the TLS proxy's approval call answers), and why not. */
+  serving: boolean;
+  servingReason?: string;
   createdAt?: Date;
   dns: {
     verification: { type: 'TXT'; name: string; value: string };
@@ -117,6 +153,7 @@ export class CustomDomainService {
     private readonly config: ConfigService,
     @Inject(DNS_TXT_RESOLVER) private readonly dns: DnsTxtResolver,
     @Inject(TLS_PROBER) private readonly tlsProber: TlsProber,
+    @Optional() @Inject(DNS_ADDRESS_RESOLVER) private readonly addresses?: DnsAddressResolver,
   ) {}
 
   /** The platform's own hostnames: configured ones plus those of CORS_ORIGIN and APP_URL. */
@@ -133,7 +170,7 @@ export class CustomDomainService {
 
   async list(organizationId: string): Promise<CustomDomainView[]> {
     const domains = await this.domainModel.find({ organizationId }).sort({ isPrimary: -1, createdAt: 1 }).exec();
-    return domains.map((d) => this.view(d));
+    return Promise.all(domains.map(async (d) => this.view(d, await this.servingState(d))));
   }
 
   /**
@@ -208,6 +245,9 @@ export class CustomDomainService {
     doc.verificationStatus = 'verified';
     doc.verifiedAt = new Date();
     doc.lastCheckError = undefined;
+    // The certificate is issued on the first HTTPS handshake (the check below makes one).
+    doc.sslStatus = 'provisioning';
+    doc.sslAttempts = 0;
     try {
       await doc.save();
     } catch (err) {
@@ -225,14 +265,110 @@ export class CustomDomainService {
   async checkSsl(organizationId: string, userId: string, id: string): Promise<CustomDomainView> {
     const doc = await this.owned(organizationId, id);
     if (doc.verificationStatus !== 'verified') throw new BadRequestException('Verify the domain first.');
-    const result = await this.tlsProber.probe(doc.domain);
-    doc.sslStatus = result.ok ? 'active' : 'pending';
-    doc.sslCheckedAt = new Date();
-    doc.sslError = result.ok ? undefined : result.error;
-    doc.sslExpiresAt = result.validTo;
-    await doc.save();
+    await this.runCertificateCheck(doc);
     void this.audit.record(organizationId, userId, 'domain.ssl_checked', { domain: doc.domain, sslStatus: doc.sslStatus });
-    return this.view(doc);
+    return this.view(doc, await this.servingState(doc));
+  }
+
+  /**
+   * "Retry certificate provisioning": starts the issuing window again (a fresh
+   * back-off) and checks at once. The check's handshake is what asks the TLS proxy
+   * to issue the certificate, so a retry is also a new issuance attempt.
+   */
+  async retrySsl(organizationId: string, userId: string, id: string): Promise<CustomDomainView> {
+    const doc = await this.owned(organizationId, id);
+    if (doc.verificationStatus !== 'verified') throw new BadRequestException('Verify the domain first.');
+    if (doc.suspended) throw new BadRequestException('Resume the domain first: a suspended domain gets no certificate.');
+    doc.sslAttempts = 0;
+    this.hostCache.clear();
+    await this.runCertificateCheck(doc);
+    void this.audit.record(organizationId, userId, 'domain.ssl_retried', { domain: doc.domain, sslStatus: doc.sslStatus });
+    return this.view(doc, await this.servingState(doc));
+  }
+
+  /** One certificate check (and routing check) of a verified domain, saved. Used by the monitor too. */
+  async runCertificateCheck(doc: CustomDomainDocument, now = new Date()): Promise<void> {
+    const [result] = await Promise.all([this.tlsProber.probe(doc.domain), this.checkRouting(doc, now)]);
+    const check = classifyProbe(result, doc.domain, doc.sslStatus === 'active' ? 0 : (doc.sslAttempts ?? 0), now);
+    const before = doc.sslStatus;
+    doc.sslStatus = check.status;
+    doc.sslAttempts = check.attempts;
+    doc.sslNextCheckAt = check.nextCheckAt;
+    doc.sslCheckedAt = now;
+    doc.sslError = check.error;
+    doc.sslExpiresAt = result.validTo;
+    doc.sslIssuer = result.issuer;
+    doc.sslNames = result.names?.length ? result.names : undefined;
+    await doc.save();
+    if (before !== doc.sslStatus) {
+      // Email links switch to (or away from) this domain only with a working certificate.
+      this.hostCache.clear();
+      this.logger.log(`Certificate for ${doc.domain}: ${before} → ${doc.sslStatus}${check.error ? ` (${check.error})` : ''}`);
+    }
+  }
+
+  /**
+   * Verified, unsuspended domains whose next certificate check is due, each claimed
+   * (its next check pushed back) before it is returned, so two backend processes
+   * never check the same domain at once.
+   */
+  async claimDueCertificateChecks(limit: number, now = new Date()): Promise<CustomDomainDocument[]> {
+    const claimed: CustomDomainDocument[] = [];
+    for (let i = 0; i < limit; i++) {
+      const doc = await this.domainModel
+        .findOneAndUpdate(
+          {
+            verificationStatus: 'verified',
+            suspended: { $ne: true },
+            $or: [{ sslNextCheckAt: { $lte: now } }, { sslNextCheckAt: { $exists: false } }],
+          },
+          { $set: { sslNextCheckAt: new Date(now.getTime() + 15 * 60_000) } },
+          { sort: { sslNextCheckAt: 1 }, new: true },
+        )
+        .exec();
+      if (!doc) break;
+      claimed.push(doc);
+    }
+    return claimed;
+  }
+
+  /** Does the name resolve to where the platform's routing target resolves? */
+  private async checkRouting(doc: CustomDomainDocument, now: Date): Promise<void> {
+    const target = this.config.get<string>('branding.cnameTarget');
+    doc.routingCheckedAt = now;
+    if (!target || !this.addresses) {
+      doc.routingStatus = 'unknown';
+      doc.routingError = target ? undefined : 'No routing target is configured (CUSTOM_DOMAIN_CNAME_TARGET).';
+      return;
+    }
+    try {
+      const [mine, theirs] = await Promise.all([this.addresses.resolve4(doc.domain), this.addresses.resolve4(target)]);
+      const ok = mine.some((ip) => theirs.includes(ip));
+      doc.routingStatus = ok ? 'ok' : 'mismatch';
+      doc.routingError = ok ? undefined : `${doc.domain} resolves to ${mine.join(', ')}, not to ${target} (${theirs.join(', ')}). Point a CNAME at ${target}.`;
+    } catch (err) {
+      const code = (err as NodeJS.ErrnoException).code;
+      doc.routingStatus = 'unresolved';
+      doc.routingError = code === 'ENOTFOUND' || code === 'ENODATA' ? `${doc.domain} doesn’t resolve yet. Add the CNAME record.` : `DNS lookup failed (${code ?? 'error'}).`;
+    }
+  }
+
+  /** Whether the platform serves the domain now, i.e. what tls-ask answers for it, with the reason when it doesn't. */
+  async servingState(doc: CustomDomainDocument): Promise<{ serving: boolean; reason?: string }> {
+    if (doc.verificationStatus !== 'verified') return { serving: false, reason: 'Ownership isn’t verified yet.' };
+    if (doc.suspended) return { serving: false, reason: 'The domain is suspended.' };
+    if (isPlatformDomain(doc.domain, this.platformHosts())) return { serving: false, reason: 'This is one of the platform’s own hostnames.' };
+    if (doc.adminManaged && !isPartnerOwnerKey(doc.organizationId)) return { serving: true };
+    const caps = await this.entitlements.capabilities(doc.organizationId);
+    if (!caps.customDomains.allowed) {
+      return {
+        serving: false,
+        reason: isPartnerOwnerKey(doc.organizationId)
+          ? 'The partner is inactive or its grants don’t include custom domains, so no certificate is issued.'
+          : 'The organization’s plan doesn’t include custom domains, so no certificate is issued.',
+      };
+    }
+    return { serving: true };
   }
 
   async setPrimary(organizationId: string, userId: string, id: string): Promise<CustomDomainView[]> {
@@ -258,7 +394,9 @@ export class CustomDomainService {
     if (filter.domain) query.domain = { $regex: filter.domain.toLowerCase().replace(/[.*+?^${}()|[\]\\]/g, '\\$&') };
     if (filter.status) query.verificationStatus = filter.status;
     const docs = await this.domainModel.find(query).sort({ createdAt: -1 }).limit(500).exec();
-    return docs.map((d) => ({ ...this.view(d), organizationId: isPartnerOwnerKey(d.organizationId) ? undefined : d.organizationId }));
+    return Promise.all(
+      docs.map(async (d) => ({ ...this.view(d, await this.servingState(d)), organizationId: isPartnerOwnerKey(d.organizationId) ? undefined : d.organizationId })),
+    );
   }
 
   /** Forget which host belongs to whom (after any change to a domain, a partner or a grant). */
@@ -292,6 +430,13 @@ export class CustomDomainService {
     doc.sslCheckedAt = undefined;
     doc.sslError = undefined;
     doc.sslExpiresAt = undefined;
+    doc.sslAttempts = 0;
+    doc.sslNextCheckAt = undefined;
+    doc.sslIssuer = undefined;
+    doc.sslNames = [];
+    doc.routingStatus = 'unknown';
+    doc.routingCheckedAt = undefined;
+    doc.routingError = undefined;
     await doc.save();
     this.hostCache.clear();
     void this.audit.record(from, `platform:${adminId}`, 'domain.reassigned_away', { domain: doc.domain, to: targetOwner });
@@ -306,7 +451,7 @@ export class CustomDomainService {
     await doc.save();
     this.hostCache.clear();
     void this.audit.record(ownerKey, `platform:${adminId}`, suspended ? 'domain.suspended' : 'domain.resumed', { domain: doc.domain });
-    return this.view(doc);
+    return this.view(doc, await this.servingState(doc));
   }
 
   /** Verified, unsuspended domains of these owners, for the customer's read-only brand page. */
@@ -385,7 +530,7 @@ export class CustomDomainService {
     return doc;
   }
 
-  private view(d: CustomDomainDocument): CustomDomainView {
+  private view(d: CustomDomainDocument, serving: { serving: boolean; reason?: string } = { serving: false }): CustomDomainView {
     const target = this.config.get<string>('branding.cnameTarget');
     return {
       id: d.id,
@@ -401,6 +546,14 @@ export class CustomDomainService {
       sslCheckedAt: d.sslCheckedAt,
       sslError: d.sslError,
       sslExpiresAt: d.sslExpiresAt,
+      sslIssuer: d.sslIssuer,
+      sslNames: d.sslNames?.length ? [...d.sslNames] : undefined,
+      sslNextCheckAt: d.sslNextCheckAt,
+      routingStatus: d.routingStatus ?? 'unknown',
+      routingCheckedAt: d.routingCheckedAt,
+      routingError: d.routingError,
+      serving: serving.serving,
+      servingReason: serving.reason,
       createdAt: (d as unknown as { createdAt?: Date }).createdAt,
       dns: {
         verification: { type: 'TXT', name: verificationRecordName(d.domain), value: verificationRecordValue(d.verificationToken) },

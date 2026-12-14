@@ -283,34 +283,56 @@ Notes:
 
 All four are documented in `deploy/env/backend.env.production.example`.
 
-**Serving customer domains.** The current Nginx file (`deploy/nginx/haive.conf`) serves one domain with certbot. To serve verified custom domains, choose one of these:
+**Serving customer domains (HTTPS).** Files: `deploy/custom-domains/`.
 
-1. **Caddy on-demand TLS** (recommended for many domains). A catch-all site with
-   ```
-   {
-       on_demand_tls {
-           ask http://127.0.0.1:3000/v1/branding/tls-ask
-       }
-   }
-   https:// {
-       tls { on_demand }
-       handle_path /api/* { reverse_proxy 127.0.0.1:3000 }
-       reverse_proxy 127.0.0.1:5173
-   }
-   ```
-   Caddy asks `tls-ask` before issuing a certificate, so certificates are issued only for verified, entitled domains.
-2. **Nginx + certbot**, for a few domains. For each verified domain, add its name to a `server_name` and run `certbot --nginx -d <domain>`.
+Without this, Nginx holds one certbot certificate (the platform's). It presents that certificate for every name that reaches port 443. A customer domain then fails in browsers with `ERR_TLS_CERT_ALTNAME_INVALID` even though DNS and the TXT verification are correct.
 
-In both cases:
-- The frontend is built with an absolute `VITE_API_URL` (the platform's API), so a custom-domain page calls the platform API cross-origin. CORS admits only verified, entitled https custom domains.
-- Ask customers to verify the domain (TXT) **before** pointing the CNAME, then press "Check certificate".
+```
+                         :443 (Nginx stream, ssl_preread: reads SNI, never decrypts)
+ browser ──TLS──▶ EC2 ──┬─ SNI = platform host ─▶ Nginx HTTPS 127.0.0.1:8443 (certbot cert)
+                        └─ any other SNI ───────▶ Caddy 127.0.0.1:9443 (on-demand cert per name)
+                                                     │  asks GET /v1/branding/tls-ask?domain=…
+                                                     ▼
+                                      both proxy to frontend :5173 / backend :3000
+```
+
+- **Issuance.** On the first handshake for a name, Caddy calls the backend's `tls-ask`. It answers 200 only for a verified, unsuspended domain whose owner's plan (or partner grant) includes custom domains. Only then does Caddy obtain a Let's Encrypt certificate for exactly that name (TLS-ALPN-01 through the SNI router). Unknown names get no certificate, so nobody can make the server issue certificates for arbitrary names.
+- **Selection and renewal.** The certificate is chosen by SNI and renewed automatically about 30 days before expiry.
+- **Host-header spoofing.** Caddy has `strict_sni_host` on, so the Host header must equal the SNI. On the platform side, a request with another Host gets 421. Branding is resolved from the verified host only.
+- **Client addresses.** They pass through the PROXY protocol (`real_ip_header proxy_protocol`), so rate limits and logs keep the visitor's IP.
+- **Status in the app** (Super Admin → Partner/Organization → Domains, and Settings → Branding → Domains):
+  - **DNS verification**, with the last verification time.
+  - **Routing**: whether the name resolves to the same addresses as `CUSTOM_DOMAIN_CNAME_TARGET`.
+  - **SSL**: Pending, Provisioning, Active, Failed or Expired.
+  - **Certificate**: expiry, issuer, and the names on the certificate presented at the last check.
+  - **Serving**: whether the platform serves the domain, and if not, why (for example, the plan lacks custom domains).
+  - **"Retry certificate provisioning"**, which starts a fresh issuing window.
+- **Certificate monitor.** A backend job runs every 5 minutes; set `CUSTOM_DOMAIN_CERT_MONITOR=off` to disable it. It re-checks provisioning domains on a back-off of 2, 5, 10, 20, 30 and 60 minutes, then marks them Failed and keeps re-checking every 6 hours. Active domains are re-checked daily, and the job warns when a certificate is within 14 days of expiry without renewal. Each check is a real TLS handshake with full verification.
+- **Email links** move to a custom domain only while its certificate is Active.
+
+**Safe deployment plan**
+1. **Backend first.** Set `CUSTOM_DOMAIN_CNAME_TARGET=<platform host>` and `BRANDING_PLATFORM_HOSTS=<platform host>`, then deploy as usual (`deploy.sh`). Nothing changes for traffic yet.
+2. **Diagnose why tls-ask refuses the domain.** On the server, run `curl -s -o /dev/null -w '%{http_code}' 'http://127.0.0.1:3000/v1/branding/tls-ask?domain=<custom domain>'`. It must print **200**. If it prints 404, open the domain in Super Admin → Domains; the **Served by the platform** row gives the reason. Typical reasons: the plan or partner grant lacks custom domains, the domain is suspended, or the partner is inactive. Fix that first, or Caddy will refuse to issue.
+3. **Back up and install.** In a quiet hour, run `sudo deploy/custom-domains/setup.sh install --platform-host <platform host> [--email ops@…]`. The script:
+   - archives `/etc/nginx`, installs Caddy from its official repository and validates both configurations;
+   - moves the certbot HTTPS server to `127.0.0.1:8443`;
+   - restarts Nginx, which drops existing connections for a second or two;
+   - checks that the platform host still serves its own trusted certificate, `/` and `/api/health`, and restores everything automatically if not.
+4. **Verify from outside.** Run `deploy/custom-domains/verify.sh <custom domain> <platform host> [other tenant domains…]` from a laptop. It checks DNS, that the SAN covers the name, that SNI selection is correct (the platform keeps its own certificate), HTTPS 200, tenant branding, tls-ask, the 421 on a Host/SNI mismatch, and that other tenants still work. Then press **Retry certificate provisioning** in the admin; the domain should turn **Active**.
+5. **Renewal.** Run `sudo journalctl -u caddy | grep -iE 'obtain|renew'` and `sudo certbot renew --dry-run` (the platform's certificate is unchanged).
+6. **Rollback.** `sudo deploy/custom-domains/setup.sh rollback` restores the saved Nginx configuration exactly and stops Caddy.
+
+**Caveats**
+- Clients that send no SNI are refused a handshake on `:443`. Every browser sends SNI.
+- After the install, don't run `certbot --nginx` again for the platform host: it would re-add `listen 443` and `nginx -t` would fail. Use `certbot certonly --nginx -d <host>`. Renewals (`certbot renew`) are unaffected.
+- The frontend is built with an absolute `VITE_API_URL` (the platform's API), so a page on a custom domain calls the API cross-origin. CORS admits only verified, entitled https custom domains.
 
 **Rollout checklist**
 1. Set the variables above.
 2. Deploy the backend. The entitlement catalog is seeded on boot, and the new collections and indexes are created by Mongoose.
 3. Grant the entitlements to plans.
 4. Deploy python-agent and then the frontend.
-5. Configure the proxy for custom domains if they will be offered.
+5. For custom domains, follow the safe deployment plan above (`deploy/custom-domains/setup.sh`).
 
 **No production deployment has been done.**
 

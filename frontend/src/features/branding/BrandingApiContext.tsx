@@ -20,7 +20,8 @@ export interface BrandingEditorApi {
   versions(): Promise<BrandingVersion[]>;
   rollback(version: number): Promise<BrandingState>;
   preview(): Promise<EffectiveBranding>;
-  emailPreview(template: EmailPreview['template']): Promise<EmailPreview>;
+  /** With `draft`, an unsaved draft is rendered as typed (nothing is saved); without, the saved draft. */
+  emailPreview(template: EmailPreview['template'], draft?: BrandingConfig): Promise<EmailPreview>;
   audit(before?: string): Promise<AuditEntry[]>;
   uploadAsset(kind: AssetKind, file: File): Promise<BrandingAsset>;
   assetObjectUrl(id: string): Promise<string>;
@@ -36,7 +37,7 @@ export const customerBrandingApi: BrandingEditorApi = {
   versions: () => brandingService.versions(),
   rollback: (version) => brandingService.rollback(version),
   preview: () => brandingService.preview(),
-  emailPreview: (template) => brandingService.emailPreview(template),
+  emailPreview: (template, draft) => brandingService.emailPreview(template, draft),
   audit: (before) => brandingService.audit(before),
   uploadAsset: (kind, file) => brandingService.uploadAsset(kind, file),
   assetObjectUrl: (id) => brandingService.assetObjectUrl(id),

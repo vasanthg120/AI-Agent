@@ -21,6 +21,7 @@ const ACTIONS: Record<string, string> = {
   'domain.verified': 'Verified a custom domain',
   'domain.verification_failed': 'Domain verification failed',
   'domain.ssl_checked': 'Checked a domain’s certificate',
+  'domain.ssl_retried': 'Retried a domain’s certificate',
   'domain.primary_set': 'Changed the primary domain',
   'domain.removed': 'Removed a custom domain',
   'domain.released_by_platform': 'A domain was released by the platform',

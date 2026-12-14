@@ -1,5 +1,5 @@
 import { env } from '@/config/env';
-import type { BrandTheme, BrandingConfig, EffectiveBranding, FontFamilyId, RadiusScale } from './types';
+import type { BrandTheme, BrandingConfig, EffectiveBranding, FontFamilyId, RadiusScale, ShadowStyle } from './types';
 
 // The dynamic theme engine: an organization's published theme becomes CSS
 // custom properties on <html>. Every component already styles itself from the
@@ -10,14 +10,29 @@ import type { BrandTheme, BrandingConfig, EffectiveBranding, FontFamilyId, Radiu
 
 const HEX = /^#[0-9a-f]{6}$/i;
 
-const FONT_STACKS: Record<FontFamilyId, string> = {
+export const FONT_STACKS: Record<FontFamilyId, string> = {
   inter: "'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', system-ui, sans-serif",
   system: "-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, system-ui, sans-serif",
   helvetica: "'Helvetica Neue', Helvetica, Arial, sans-serif",
   segoe: "'Segoe UI', -apple-system, BlinkMacSystemFont, Roboto, sans-serif",
+  roboto: "Roboto, 'Helvetica Neue', Arial, sans-serif",
+  verdana: 'Verdana, Geneva, Tahoma, sans-serif',
+  trebuchet: "'Trebuchet MS', 'Lucida Grande', 'Lucida Sans Unicode', sans-serif",
   georgia: "Georgia, 'Times New Roman', serif",
+  palatino: "'Palatino Linotype', Palatino, 'Book Antiqua', serif",
   mono: "'JetBrains Mono', 'Fira Code', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace",
 };
+
+/** Card, menu and dialog shadows for each depth. */
+const SHADOWS: Record<ShadowStyle, [string, string, string]> = {
+  flat: ['none', '0 0 0 1px rgba(7, 7, 7, 0.06)', '0 0 0 1px rgba(7, 7, 7, 0.08), 0 8px 20px rgba(7, 7, 7, 0.08)'],
+  soft: ['0 1px 2px rgba(7, 7, 7, 0.06)', '0 4px 16px rgba(7, 7, 7, 0.08)', '0 12px 32px rgba(7, 7, 7, 0.12)'],
+  elevated: ['0 2px 6px rgba(7, 7, 7, 0.1)', '0 10px 28px rgba(7, 7, 7, 0.14)', '0 22px 48px rgba(7, 7, 7, 0.2)'],
+};
+
+/** The optional palette colours, and the platform's value used when one is unset. */
+export const STATUS_DEFAULTS = { success: '#4ade80', warning: '#fbbf24', danger: '#f87171', info: '#60a5fa' } as const;
+const OPTIONAL_COLORS = ['sidebar', 'success', 'warning', 'danger', 'info'] as const;
 
 const RADII: Record<RadiusScale, [string, string, string, string]> = {
   compact: ['4px', '6px', '10px', '14px'],
@@ -45,12 +60,53 @@ export function readableTextOn(hex: string): '#ffffff' | '#070707' {
   return contrastRatio('#ffffff', hex) >= contrastRatio('#070707', hex) ? '#ffffff' : '#070707';
 }
 
-/** The CSS custom properties for a theme. Pure, so it can be tested and previewed. */
+/** Mixes two #rrggbb colours: `weight` (0–1) of `a`, the rest of `b`. Returns #rrggbb. */
+export function mixHex(a: string, b: string, weight: number): string {
+  const x = parseInt(a.slice(1), 16);
+  const y = parseInt(b.slice(1), 16);
+  const ch = (shift: number) => Math.round(((x >> shift) & 255) * weight + ((y >> shift) & 255) * (1 - weight));
+  return `#${((1 << 24) | (ch(16) << 16) | (ch(8) << 8) | ch(0)).toString(16).slice(1)}`;
+}
+
+/** HaiVE's dark sidebar: the default when a theme names no sidebar colour. */
+export const DEFAULT_DARK_SIDEBAR = '#0a0a0a';
+
+/** The sidebar colour a theme shows: its own, else the default for its sidebar style. */
+export function sidebarColor(theme: BrandTheme): string {
+  const own = theme.palette.sidebar;
+  if (own && HEX.test(own)) return own;
+  return theme.sidebarStyle === 'light' ? theme.palette.surface : DEFAULT_DARK_SIDEBAR;
+}
+
+/** Whether the sidebar a branding shows is light or dark (picks the logo variant). */
+export function sidebarSurface(branding: EffectiveBranding | null): 'light' | 'dark' {
+  if (!branding?.customized) return 'dark';
+  return readableTextOn(sidebarColor(branding.theme)) === '#ffffff' ? 'dark' : 'light';
+}
+
+/**
+ * The CSS custom properties for a theme. Pure, so it can be tested and previewed.
+ * Every colour token in styles/variables.css is derived from the palette here
+ * (sidebar, dark panels, hover/active states and inverse text included), so no
+ * part of the app keeps HaiVE's colours once a theme is published.
+ */
 export function themeVariables(theme: BrandTheme): Record<string, string> {
   const p = theme.palette;
   if (![p.primary, p.secondary, p.accent, p.background, p.surface, p.text, p.border].every((c) => HEX.test(c))) return {};
+  if (OPTIONAL_COLORS.some((k) => p[k] && !HEX.test(p[k]!))) return {};
+  const [shadowSm, shadowMd, shadowLg] = SHADOWS[theme.shadow ?? 'soft'] ?? SHADOWS.soft;
   const [sm, md, lg, xl] = RADII[theme.radius] ?? RADII.default;
-  const vars: Record<string, string> = {
+
+  // Sidebar: any colour, with its text picked to stay readable on it.
+  const sb = sidebarColor(theme);
+  const sbDark = readableTextOn(sb) === '#ffffff';
+  const sbInk = sbDark ? '#ffffff' : p.text;
+  const sbActive = sbDark ? (contrastRatio(p.accent, sb) >= 3 ? p.accent : mixHex(p.accent, '#ffffff', 0.55)) : p.primary;
+  // Dark panels (call console, transcript bubbles, hero cards…): the sidebar when
+  // it is dark, otherwise a deep shade of the primary colour.
+  const deep = sbDark ? sb : mixHex(p.primary, '#0a0a0a', 0.18);
+
+  return {
     // The brand tokens the specification names.
     '--brand-primary': p.primary,
     '--brand-secondary': p.secondary,
@@ -59,23 +115,52 @@ export function themeVariables(theme: BrandTheme): Record<string, string> {
     '--brand-surface': p.surface,
     '--brand-text': p.text,
     '--brand-border': p.border,
+    '--brand-sidebar': sb,
     // The tokens every component already reads.
     '--brand-accent-primary': p.accent,
     '--brand-accent-secondary': p.secondary,
+    '--brand-bg-primary': deep,
+    '--brand-bg-secondary': mixHex(deep, '#ffffff', 0.86),
+    '--brand-surface-light': mixHex('#ffffff', deep, 0.9),
     '--color-accent': p.primary,
-    '--color-accent-hover': `color-mix(in srgb, ${p.primary} 86%, #000000)`,
-    '--color-accent-muted': `color-mix(in srgb, ${p.primary} 22%, ${p.surface})`,
+    '--color-accent-hover': mixHex(p.primary, '#000000', 0.86),
+    '--color-accent-muted': mixHex(p.primary, p.surface, 0.22),
     '--color-accent-contrast': readableTextOn(p.primary),
+    '--color-text-inverse': readableTextOn(p.accent),
     '--color-bg-app': p.background,
+    // Despite the name, the chat's right panel: it stays on the surface colour.
     '--color-bg-sidebar': p.surface,
     '--color-bg-surface': p.surface,
     '--color-bg-surface-elevated': p.surface,
     '--color-bg-input': p.surface,
     '--color-text-primary': p.text,
-    '--color-text-secondary': `color-mix(in srgb, ${p.text} 74%, ${p.background})`,
-    '--color-text-muted': `color-mix(in srgb, ${p.text} 52%, ${p.background})`,
+    '--color-text-secondary': mixHex(p.text, p.background, 0.74),
+    '--color-text-muted': mixHex(p.text, p.background, 0.52),
     '--color-border': p.border,
-    '--color-border-strong': `color-mix(in srgb, ${p.border} 70%, ${p.text})`,
+    '--color-border-strong': mixHex(p.border, p.text, 0.7),
+    // The sidebar (the app's and the Super Admin panel's).
+    '--sidebar-bg': sb,
+    '--sidebar-surface-elevated': mixHex(sbInk, sb, sbDark ? 0.12 : 0.06),
+    '--sidebar-text': mixHex(sbInk, sb, 0.92),
+    '--sidebar-text-secondary': mixHex(sbInk, sb, 0.74),
+    '--sidebar-text-muted': mixHex(sbInk, sb, 0.5),
+    '--sidebar-border': mixHex(sbInk, sb, sbDark ? 0.1 : 0.12),
+    '--sidebar-border-strong': mixHex(sbInk, sb, sbDark ? 0.18 : 0.22),
+    '--sidebar-hover-bg': `color-mix(in srgb, ${sbActive} 12%, transparent)`,
+    '--sidebar-active-bg': `color-mix(in srgb, ${sbActive} 18%, transparent)`,
+    '--sidebar-active-text': sbActive,
+    // Tokens built from others in variables.css. A var() inside a custom property is
+    // resolved where it is declared (:root), so a preview box that sets only the
+    // palette would keep HaiVE's here: they are set explicitly.
+    '--color-bg-hover': `color-mix(in srgb, ${p.accent} 8%, transparent)`,
+    '--color-bg-active': `color-mix(in srgb, ${p.accent} 14%, transparent)`,
+    '--gradient-accent': `linear-gradient(135deg, ${p.accent} 0%, ${p.secondary} 100%)`,
+    '--gradient-surface': `linear-gradient(180deg, color-mix(in srgb, ${p.accent} 6%, transparent) 0%, transparent 60%)`,
+    '--shadow-glow': `0 0 0 1px color-mix(in srgb, ${p.primary} 25%, transparent), 0 8px 24px color-mix(in srgb, ${p.primary} 15%, transparent)`,
+    '--shadow-sm': shadowSm,
+    '--shadow-md': shadowMd,
+    '--shadow-lg': shadowLg,
+    ...statusVariables(p),
     '--radius-sm': sm,
     '--radius-md': md,
     '--radius-lg': lg,
@@ -85,36 +170,35 @@ export function themeVariables(theme: BrandTheme): Record<string, string> {
     '--font-heading': FONT_STACKS[theme.typography.headingFontFamily] ?? FONT_STACKS.inter,
     '--text-md': `${Math.min(16, Math.max(13, Math.round(theme.typography.baseFontSize)))}px`,
     // The sign-in panel: a deep tint of the brand instead of HaiVE's ember.
-    '--auth-panel-bg': `linear-gradient(155deg, color-mix(in srgb, ${p.primary} 14%, #0c0c0c) 0%, color-mix(in srgb, ${p.primary} 24%, #0c0c0c) 45%, color-mix(in srgb, ${p.primary} 8%, #090909) 100%)`,
+    '--auth-panel-bg': `linear-gradient(155deg, ${mixHex(p.primary, '#0c0c0c', 0.14)} 0%, ${mixHex(p.primary, '#0c0c0c', 0.24)} 45%, ${mixHex(p.primary, '#090909', 0.08)} 100%)`,
   };
-  if (theme.sidebarStyle === 'light') {
-    Object.assign(vars, {
-      '--sidebar-bg': p.surface,
-      '--sidebar-surface-elevated': `color-mix(in srgb, ${p.text} 6%, ${p.surface})`,
-      '--sidebar-text': p.text,
-      '--sidebar-text-secondary': `color-mix(in srgb, ${p.text} 74%, ${p.surface})`,
-      '--sidebar-text-muted': `color-mix(in srgb, ${p.text} 50%, ${p.surface})`,
-      '--sidebar-border': p.border,
-      '--sidebar-border-strong': `color-mix(in srgb, ${p.border} 70%, ${p.text})`,
-      '--sidebar-active-text': p.primary,
-    });
+}
+
+/** Status colours with their text ("-ink") and fill ("-soft") shades, as variables.css derives them. */
+function statusVariables(p: BrandTheme['palette']): Record<string, string> {
+  const vars: Record<string, string> = {};
+  const ink = { success: 0.52, warning: 0.5, danger: 0.62, info: 0.58 } as const;
+  const soft = { success: 14, warning: 16, danger: 13, info: 13 } as const;
+  for (const key of ['success', 'warning', 'danger', 'info'] as const) {
+    const color = p[key] && HEX.test(p[key]!) ? p[key]! : STATUS_DEFAULTS[key];
+    vars[`--color-${key}`] = color;
+    vars[`--color-${key}-ink`] = mixHex(color, '#070707', ink[key]);
+    vars[`--color-${key}-soft`] = `color-mix(in srgb, ${color} ${soft[key]}%, transparent)`;
   }
   return vars;
 }
 
-let applied: string[] = [];
+let applied: Record<string, string> = {};
 
 /** Puts the branding on the page; null (or Haive's own theme) puts HaiVE's back. */
 export function applyBranding(branding: EffectiveBranding | null, root: HTMLElement = document.documentElement): void {
-  for (const name of applied) root.style.removeProperty(name);
-  applied = [];
-  if (branding?.customized) {
-    const vars = themeVariables(branding.theme);
-    for (const [name, value] of Object.entries(vars)) root.style.setProperty(name, value);
-    applied = Object.keys(vars);
-  }
+  const next = branding?.customized ? themeVariables(branding.theme) : {};
+  // Only what changed is touched, so switching themes restyles the page once.
+  for (const name of Object.keys(applied)) if (!(name in next)) root.style.removeProperty(name);
+  for (const [name, value] of Object.entries(next)) if (applied[name] !== value) root.style.setProperty(name, value);
+  applied = next;
   root.dataset.brandMode = branding?.mode ?? 'haive';
-  root.dataset.sidebarStyle = branding?.customized ? branding.theme.sidebarStyle : 'dark';
+  root.dataset.sidebarStyle = sidebarSurface(branding);
   if (typeof document !== 'undefined') {
     document.title = branding?.documentTitle ?? DEFAULT_TITLE;
     const favicon = branding?.assets.faviconUrl;
@@ -176,8 +260,30 @@ export const HAIVE_THEME: BrandTheme = {
  */
 export function previewTheme(theme: BrandTheme, mode: EffectiveBranding['mode'], customTheme: boolean): BrandTheme {
   if (mode !== 'haive' && customTheme) return theme;
-  return { ...HAIVE_THEME, palette: { ...HAIVE_THEME.palette, primary: theme.palette.primary } };
+  return limitedTheme(theme.palette.primary);
 }
+
+/**
+ * HaiVE's theme in someone else's primary colour. Accent and secondary follow
+ * the primary, so highlights, active menu items and gradients change with it,
+ * not only buttons. Mirrors the server's limitedTheme.
+ */
+export function limitedTheme(primary: string): BrandTheme {
+  // Cached per colour: the same primary gives the same object, so previews
+  // memoised on the theme don't recompute on every render. Treat as read-only.
+  const cached = limitedCache.get(primary);
+  if (cached) return cached;
+  const base: BrandTheme = { ...HAIVE_THEME, palette: { ...HAIVE_THEME.palette }, typography: { ...HAIVE_THEME.typography } };
+  if (HEX.test(primary) && primary.toLowerCase() !== HAIVE_THEME.palette.primary) {
+    base.palette.primary = primary;
+    base.palette.accent = mixHex(primary, '#ffffff', 0.88);
+    base.palette.secondary = mixHex(primary, '#000000', 0.78);
+  }
+  if (limitedCache.size > 64) limitedCache.clear();
+  limitedCache.set(primary, base);
+  return base;
+}
+const limitedCache = new Map<string, BrandTheme>();
 
 /**
  * A branding config with every section present, whatever the server sent:

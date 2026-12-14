@@ -3,6 +3,7 @@ import { ConfigService } from '@nestjs/config';
 import { EmailContent, invitationEmail, notificationEmail, passwordResetOtp } from '../../mail/templates';
 import { BrandingAssetsService } from '../branding-assets.service';
 import { BrandingService } from '../branding.service';
+import { BrandingConfig, completeBrandingConfig } from '../theme/brand-config';
 import { BrandingCapabilities, computeEffectiveBranding, computeEmailBrand } from '../theme/effective-branding';
 
 export const EMAIL_PREVIEW_TEMPLATES = ['invitation', 'notification', 'password_reset'] as const;
@@ -28,18 +29,20 @@ export class BrandingEmailPreviewService {
     private readonly config: ConfigService,
   ) {}
 
-  async render(organizationId: string, template: string, capsOverride?: BrandingCapabilities): Promise<EmailPreview> {
+  /** `draft`: an unsaved draft from the editor, previewed as typed; otherwise the saved draft. */
+  async render(organizationId: string, template: string, capsOverride?: BrandingCapabilities, draft?: BrandingConfig): Promise<EmailPreview> {
     if (!(EMAIL_PREVIEW_TEMPLATES as readonly string[]).includes(template)) {
       throw new BadRequestException(`template must be one of: ${EMAIL_PREVIEW_TEMPLATES.join(', ')}`);
     }
     const state = await this.branding.getState(organizationId, capsOverride);
-    const effective = computeEffectiveBranding(state.draft, state.capabilities, {
+    const config = draft ? completeBrandingConfig(draft) : state.draft;
+    const effective = computeEffectiveBranding(config, state.capabilities, {
       version: state.publishedVersion,
       assetUrl: (id) => id,
     });
     const logoId = effective.assets.logoUrl;
-    const logo = logoId && state.draft.email?.showLogo !== false ? await this.assets.dataUriForOrganization(organizationId, logoId) : undefined;
-    const brand = computeEmailBrand(effective, state.draft.email, state.capabilities, () => logo);
+    const logo = logoId && config.email?.showLogo !== false ? await this.assets.dataUriForOrganization(organizationId, logoId) : undefined;
+    const brand = computeEmailBrand(effective, config.email, state.capabilities, () => logo);
     const appUrl = this.config.get<string>('mail.appUrl') ?? '';
     const sample = effective.companyName ?? brand.name;
 

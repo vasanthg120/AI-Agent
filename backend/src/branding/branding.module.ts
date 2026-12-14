@@ -25,7 +25,8 @@ import { BrandingEntitlementsSeed } from './branding-entitlements.seed';
 import { BrandingAdminController, BrandingPublicController, BrandingSessionController } from './branding.controller';
 import { BrandingService } from './branding.service';
 import { AdminCustomDomainController, CustomDomainController } from './domains/custom-domain.controller';
-import { CustomDomainService, DNS_TXT_RESOLVER, TLS_PROBER, systemDnsResolver, systemTlsProber } from './domains/custom-domain.service';
+import { CustomDomainService, DNS_ADDRESS_RESOLVER, DNS_TXT_RESOLVER, TLS_PROBER, systemAddressResolver, systemDnsResolver, systemTlsProber } from './domains/custom-domain.service';
+import { CertificateMonitorService } from './domains/certificate-monitor.service';
 import { BrandingEmailPreviewService } from './email/branding-email-preview.service';
 import { IndustryTemplateService } from './industry/industry-template.service';
 import { IndustryController } from './industry/industry.controller';
@@ -97,7 +98,9 @@ import { TenantBrandingResolver } from './tenant-branding.resolver';
     BrandingEntitlementsSeed,
     CustomerBrandingEditGuard,
     { provide: DNS_TXT_RESOLVER, useFactory: systemDnsResolver },
-    { provide: TLS_PROBER, useFactory: systemTlsProber },
+    { provide: TLS_PROBER, useFactory: () => systemTlsProber() },
+    { provide: DNS_ADDRESS_RESOLVER, useFactory: systemAddressResolver },
+    CertificateMonitorService,
     { provide: EMAIL_BRAND_RESOLVER, useExisting: TenantBrandingResolver },
   ],
   exports: [TenantBrandingResolver, CustomDomainService, BrandingEntitlementService, BrandingService, BrandingAssetsService, BrandingAuditService, BrandingEmailPreviewService, EMAIL_BRAND_RESOLVER, MongooseModule],

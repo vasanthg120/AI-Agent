@@ -121,4 +121,5 @@ Done. Next (docs/deployment/AWS-EC2.md):
   4. Put the GitHub Actions public key in /home/$DEPLOY_USER/.ssh/authorized_keys
   5. As $DEPLOY_USER: clone the repository into $APP_DIR and create the three .env files
   6. Nginx site + HTTPS with certbot
+  7. (Customer domains) sudo deploy/custom-domains/setup.sh install --platform-host YOUR.DOMAIN
 NEXT
