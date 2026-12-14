@@ -1,11 +1,10 @@
 import { useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
-import { FiBookOpen, FiCheck, FiRotateCcw, FiShield } from 'react-icons/fi';
+import { FiBookOpen, FiCheck, FiMapPin, FiMessageCircle, FiPackage, FiRotateCcw } from 'react-icons/fi';
 import toast from 'react-hot-toast';
 import { Button, Input, SectionCard, Skeleton, StringListEditor } from '@/components/ui';
 import { extractErrorMessage } from '@/utils/errors';
 import { businessProfileService, type BusinessProfile, type UpsertBusinessProfilePayload } from '@/services/businessProfileService';
-import { TermsAndConditionsPolicy } from './TermsAndConditionsPolicy';
 import styles from '../business-knowledge.module.css';
 
 function TextAreaField({
@@ -93,6 +92,12 @@ export function BusinessProfileForm({
         industry: working.industry,
         website: working.website,
         branches: working.branches,
+        address: working.address,
+        contactEmail: working.contactEmail,
+        contactPhone: working.contactPhone,
+        operatingHours: working.operatingHours,
+        communicationTone: working.communicationTone,
+        aiInstructions: working.aiInstructions,
         products: working.products,
         services: working.services,
         brands: working.brands,
@@ -167,9 +172,56 @@ export function BusinessProfileForm({
         </div>
       </SectionCard>
 
-      <SectionCard title="Policies" icon={FiShield}>
+      <SectionCard title="Products, services & customers" icon={FiPackage}>
         <div className={styles.formGrid}>
-          <TermsAndConditionsPolicy canEdit={canEdit} />
+          <StringListEditor label="Products" items={working.products} onChange={(v) => set('products', v)} addLabel="Add product" />
+          <StringListEditor label="Services" items={working.services} onChange={(v) => set('services', v)} addLabel="Add service" />
+          <TextAreaField
+            label="Target customers"
+            value={working.targetAudience}
+            disabled={!canEdit}
+            placeholder="Who buys from you, and what they care about."
+            onChange={(v) => set('targetAudience', v)}
+          />
+        </div>
+      </SectionCard>
+
+      <SectionCard title="Contact, locations & hours" icon={FiMapPin}>
+        <div className={styles.formGrid}>
+          <Input label="Business address" value={working.address ?? ''} disabled={!canEdit} maxLength={500} onChange={(e) => set('address', e.target.value)} />
+          <div className={styles.twoColumn}>
+            <Input label="Contact email" type="email" value={working.contactEmail ?? ''} disabled={!canEdit} maxLength={200} onChange={(e) => set('contactEmail', e.target.value)} />
+            <Input label="Contact phone" value={working.contactPhone ?? ''} disabled={!canEdit} maxLength={100} onChange={(e) => set('contactPhone', e.target.value)} />
+          </div>
+          <TextAreaField
+            label="Operating hours"
+            value={working.operatingHours}
+            disabled={!canEdit}
+            placeholder="Mon–Fri 8am–5pm, Sat 9am–12pm, closed public holidays"
+            onChange={(v) => set('operatingHours', v)}
+          />
+        </div>
+      </SectionCard>
+
+      <SectionCard title="How the AI represents you" icon={FiMessageCircle}>
+        <div className={styles.formGrid}>
+          <TextAreaField
+            label="Brand tone & personality"
+            value={working.communicationTone}
+            disabled={!canEdit}
+            placeholder="e.g. Friendly and plain-spoken, Australian English, no jargon, never pushy."
+            onChange={(v) => set('communicationTone', v)}
+          />
+          <TextAreaField
+            label="Business-specific instructions"
+            value={working.aiInstructions}
+            disabled={!canEdit}
+            placeholder="e.g. Always offer a free site inspection for jobs over $5,000. Never quote installation times without checking the schedule."
+            onChange={(v) => set('aiInstructions', v)}
+          />
+          <p className={styles.explainer}>
+            Privacy Policy and Terms & Conditions now have their own tabs, with links, text, files and version history.
+          </p>
         </div>
       </SectionCard>
 

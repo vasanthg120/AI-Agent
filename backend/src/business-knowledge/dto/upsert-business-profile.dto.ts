@@ -1,5 +1,5 @@
 import { Type } from 'class-transformer';
-import { IsArray, IsOptional, IsString, ValidateNested } from 'class-validator';
+import { IsArray, IsOptional, IsString, MaxLength, ValidateNested } from 'class-validator';
 
 class BusinessProfileFaqDto {
   @IsString() question: string;
@@ -16,6 +16,12 @@ export class UpsertBusinessProfileDto {
   @IsOptional() @IsString() industry?: string;
   @IsOptional() @IsString() website?: string;
   @IsOptional() @IsArray() @IsString({ each: true }) branches?: string[];
+  @IsOptional() @IsString() @MaxLength(500) address?: string;
+  @IsOptional() @IsString() @MaxLength(200) contactEmail?: string;
+  @IsOptional() @IsString() @MaxLength(100) contactPhone?: string;
+  @IsOptional() @IsString() @MaxLength(1000) operatingHours?: string;
+  @IsOptional() @IsString() @MaxLength(1000) communicationTone?: string;
+  @IsOptional() @IsString() @MaxLength(4000) aiInstructions?: string;
 
   @IsOptional() @IsArray() @IsString({ each: true }) products?: string[];
   @IsOptional() @IsArray() @IsString({ each: true }) services?: string[];

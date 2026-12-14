@@ -34,6 +34,16 @@ export class BusinessProfile {
   @Prop() industry?: string;
   @Prop() website?: string;
   @Prop({ type: [String], default: [] }) branches: string[];
+  @Prop() address?: string;
+  @Prop() contactEmail?: string;
+  @Prop() contactPhone?: string;
+  @Prop() operatingHours?: string;
+
+  // ---- how the AI should represent the business ----
+  // Plain description of the brand's voice ("warm, plain-spoken, Australian English").
+  @Prop() communicationTone?: string;
+  // Business-specific instructions for the AI ("always offer a site visit for jobs over $5k").
+  @Prop() aiInstructions?: string;
 
   // ---- offering ----
   @Prop({ type: [String], default: [] }) products: string[];

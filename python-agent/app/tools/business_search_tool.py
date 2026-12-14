@@ -89,6 +89,27 @@ def _search_filter(source_types: list[str], user_id: str, organization_id: str |
     return branches[0] if len(branches) == 1 else qmodels.Filter(should=branches)
 
 
+_AUDIENCE_LABEL = {"internal": "internal — employees only", "customer_facing": "customer-facing"}
+
+
+def _label(hit: dict) -> str:
+    """The source type, plus — for a Business Knowledge document — what it is and who it is for,
+    so the agent can cite it and keep internal guidance out of customer-facing replies."""
+    label = str(hit.get("source_type") or "")
+    if label != "business_knowledge_document":
+        return label
+    parts = [str(hit.get("title") or hit.get("filename") or "document")[:120]]
+    if hit.get("category"):
+        parts.append(str(hit["category"]).replace("_", " "))
+    if hit.get("department"):
+        parts.append(f"department: {str(hit['department'])[:60]}")
+    if hit.get("version"):
+        parts.append(f"v{str(hit['version'])[:10]}")
+    if hit.get("audience") in _AUDIENCE_LABEL:
+        parts.append(_AUDIENCE_LABEL[hit["audience"]])
+    return f"{label}: " + " · ".join(parts)
+
+
 def run(tool_input: dict, context: dict) -> str:
     query = tool_input.get("query", "")
     if not query:
@@ -124,7 +145,7 @@ def run(tool_input: dict, context: dict) -> str:
             # claims they support in its final answer.
             lines = []
             for h in hits:
-                label = h.get("source_type")
+                label = _label(h)
                 if include_record_ids and h.get("record_id"):
                     label = f"{label}, id={h.get('record_id')}"
                 lines.append(f"({label}) {compression.compress(query, h.get('text', ''))}")

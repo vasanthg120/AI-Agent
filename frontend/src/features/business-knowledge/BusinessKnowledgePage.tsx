@@ -2,13 +2,15 @@ import { useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { motion } from 'framer-motion';
-import { FiBookOpen, FiBriefcase, FiFileText } from 'react-icons/fi';
+import { FiActivity, FiBookOpen, FiBriefcase, FiFileText, FiLock, FiShield } from 'react-icons/fi';
 import { PageHeader, Tabs } from '@/components/ui';
 import { useAuthStore } from '@/stores/authStore';
 import { hasRole } from '@/utils/roles';
 import { businessProfileService } from '@/services/businessProfileService';
 import { BusinessProfileForm } from './components/BusinessProfileForm';
 import { BusinessKnowledgeDocumentsSection } from './components/BusinessKnowledgeDocumentsSection';
+import { PolicyPanel } from './components/PolicyPanel';
+import { KnowledgeStatusPanel } from './components/KnowledgeStatusPanel';
 import styles from './business-knowledge.module.css';
 import { can, isPermissionManaged } from '@/utils/access';
 
@@ -24,7 +26,10 @@ import { can, isPermissionManaged } from '@/utils/access';
 // python-agent/app/tools/business_search_tool.py), not a dedicated advisor here.
 const TAB_ITEMS = [
   { id: 'profile', label: 'Business Profile', icon: <FiBriefcase /> },
-  { id: 'documents', label: 'Documents', icon: <FiFileText /> },
+  { id: 'privacy', label: 'Privacy Policy', icon: <FiLock /> },
+  { id: 'terms', label: 'Terms & Conditions', icon: <FiShield /> },
+  { id: 'documents', label: 'SOP & Documents', icon: <FiFileText /> },
+  { id: 'status', label: 'AI Knowledge Status', icon: <FiActivity /> },
 ];
 const TAB_IDS = TAB_ITEMS.map((t) => t.id);
 
@@ -57,7 +62,7 @@ export function BusinessKnowledgePage() {
       <PageHeader
         icon={FiBookOpen}
         title="Business Knowledge"
-        subtitle="The AI's permanent business brain — everything saved here, every AI assistant in your organization can use."
+        subtitle="Your business identity, policies and procedures. Once processed, every AI agent in your organization answers from them — and says so when something isn't covered."
       />
 
       <div className={styles.tabBar}>
@@ -79,7 +84,10 @@ export function BusinessKnowledgePage() {
           />
         )}
 
+        {activeTab === 'privacy' && <PolicyPanel type="privacy_policy" canEdit={canEdit} />}
+        {activeTab === 'terms' && <PolicyPanel type="terms_and_conditions" canEdit={canEdit} />}
         {activeTab === 'documents' && <BusinessKnowledgeDocumentsSection canEdit={canEdit} />}
+        {activeTab === 'status' && <KnowledgeStatusPanel canEdit={canEdit} />}
       </motion.div>
     </div>
   );

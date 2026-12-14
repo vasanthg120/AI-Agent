@@ -1,3 +1,4 @@
+import { BusinessBrief, BusinessBriefSchema } from '../business-knowledge/schemas/business-brief.schema';
 import { Global, Module } from '@nestjs/common';
 import { MongooseModule } from '@nestjs/mongoose';
 import { AgentRolesModule } from '../agent-roles/agent-roles.module';
@@ -59,6 +60,8 @@ import { TenantBrandingResolver } from './tenant-branding.resolver';
       { name: CustomDomain.name, schema: CustomDomainSchema },
       { name: IndustryConfiguration.name, schema: IndustryConfigurationSchema },
       { name: TenantAiConfiguration.name, schema: TenantAiConfigurationSchema },
+      // Read-only here: the business brief is written by business-knowledge (BusinessBriefService).
+      { name: BusinessBrief.name, schema: BusinessBriefSchema },
       { name: Organization.name, schema: OrganizationSchema },
       { name: User.name, schema: UserSchema },
       { name: Partner.name, schema: PartnerSchema },

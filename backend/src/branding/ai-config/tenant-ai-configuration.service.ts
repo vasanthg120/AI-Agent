@@ -14,6 +14,7 @@ import {
   TenantAiConfigurationDocument,
 } from '../schemas/tenant-ai-configuration.schema';
 import { renderOrgContext } from './org-context';
+import { BusinessBrief, BusinessBriefDocument } from '../../business-knowledge/schemas/business-brief.schema';
 
 export interface AiConfigurationView {
   tone: TenantAiConfiguration['tone'];
@@ -54,6 +55,7 @@ export class TenantAiConfigurationService {
     @InjectModel(TenantAiConfiguration.name) private readonly configModel: Model<TenantAiConfigurationDocument>,
     @InjectModel(IndustryConfiguration.name) private readonly industryModel: Model<IndustryConfigurationDocument>,
     @InjectModel(Organization.name) private readonly orgModel: Model<OrganizationDocument>,
+    @InjectModel(BusinessBrief.name) private readonly briefModel: Model<BusinessBriefDocument>,
     private readonly agentRoles: AgentRolesService,
     private readonly entitlements: BrandingEntitlementService,
     private readonly audit: BrandingAuditService,
@@ -128,11 +130,12 @@ export class TenantAiConfigurationService {
 
   /** What python-agent applies on a chat turn, for the organization in the service token. */
   async runtime(organizationId: string): Promise<AiRuntimeConfiguration> {
-    const [org, doc, industry, caps] = await Promise.all([
+    const [org, doc, industry, caps, brief] = await Promise.all([
       this.orgModel.findById(organizationId).select({ name: 1, status: 1 }).lean().exec(),
       this.configModel.findOne({ organizationId }).lean().exec(),
       this.industryModel.findOne({ organizationId }).lean().exec(),
       this.entitlements.capabilities(organizationId),
+      this.briefModel.findOne({ organizationId }).select({ text: 1, enabled: 1, sourceCount: 1 }).lean().exec(),
     ]);
     if (!org || isOrganizationBlocked(org.status)) return { contextBlock: null, disabledAgents: [], defaultModelTier: null, version: 0 };
     const template = industry ? industryTemplate(industry.industryId) : undefined;
@@ -141,6 +144,8 @@ export class TenantAiConfigurationService {
       industry: industry && template ? { template, terminology: industry.terminology ?? {}, enabledWorkflows: industry.enabledWorkflows ?? [], humanReviewRequired: !!industry.humanReviewRequired } : null,
       ai: doc ? { tone: doc.tone, assistantName: doc.assistantName, instructions: doc.instructions, glossary: doc.glossary ?? [], useIndustryContext: doc.useIndustryContext !== false } : null,
       customAi: caps.customAi,
+      // Business Knowledge is its own feature: the brief reaches agents whatever the AI-configuration plan.
+      knowledge: brief ? { available: (brief.sourceCount ?? 0) > 0 || !!brief.text?.trim(), brief: brief.enabled !== false ? brief.text : null } : null,
     });
     return {
       contextBlock,
