@@ -467,78 +467,324 @@
 
 /* ---- comparison ---- */
 
-.tableWrap {
+/* ---- why haive: comparison ---- */
+
+.why {
+  overflow: hidden;
+  isolation: isolate;
+}
+
+.whyGlow {
+  position: absolute;
+  inset: auto -10% -30% 35%;
+  height: 80%;
+  background: radial-gradient(closest-side, rgba(217, 111, 31, 0.22), transparent 70%);
+  filter: blur(20px);
+  pointer-events: none;
+  z-index: -1;
+}
+
+.whyAccent {
+  background: linear-gradient(100deg, #f8d2b0 0%, #f0a062 45%, #d0681c 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+
+.cmpWrap {
+  margin-top: clamp(40px, 5vw, 64px);
   overflow-x: auto;
+  padding: 8px 4px 24px;
 }
 
-.table {
+.cmp {
   width: 100%;
-  min-width: 720px;
-  border-collapse: collapse;
+  min-width: 860px;
+  border-collapse: separate;
+  border-spacing: 0;
   font-size: 15px;
+  line-height: 1.5;
 }
 
-.table th,
-.table td {
-  padding: 18px 22px;
+.cmp th,
+.cmp td {
+  padding: 20px 22px;
   text-align: left;
-  vertical-align: top;
-  border-bottom: 1px solid var(--mk-line);
+  vertical-align: middle;
+  border-bottom: 1px solid var(--mk-line-dark);
 }
 
-.table thead th {
-  font-size: 13px;
+/* column heads */
+.cmpCorner {
+  width: 24%;
+  vertical-align: bottom !important;
+}
+
+.cmpCornerLabel {
+  font-size: 12px;
   font-weight: 650;
-  letter-spacing: 0.04em;
-  color: var(--mk-muted);
-  border-bottom-color: var(--mk-line-strong);
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: rgba(255, 255, 255, 0.4);
 }
 
-.table tbody th {
-  font-weight: 600;
-  width: 22%;
+.cmpHead {
+  width: 23%;
+  vertical-align: bottom !important;
+  padding-top: 28px !important;
+  padding-bottom: 22px !important;
 }
 
-.table td {
-  color: var(--mk-ink-2);
-}
-
-.table tbody tr:last-child th,
-.table tbody tr:last-child td {
-  border-bottom: 0;
-}
-
-.haiveCol {
-  background: linear-gradient(180deg, rgba(217, 111, 31, 0.07), rgba(217, 111, 31, 0.04));
-  color: var(--mk-ink) !important;
-  font-weight: 500;
-}
-
-.haiveHead {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  color: var(--mk-violet-ink);
-}
-
-.yes,
-.no {
+.cmpHeadIcon {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 26px;
-  height: 26px;
-  border-radius: 50%;
+  width: 40px;
+  height: 40px;
+  margin-bottom: 14px;
+  border-radius: 12px;
+  font-size: 18px;
+  color: rgba(255, 255, 255, 0.6);
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid var(--mk-line-dark);
 }
 
-.yes {
+.cmpHeadIconHaive {
+  background: rgba(217, 111, 31, 0.14);
+  border-color: rgba(217, 111, 31, 0.45);
+  box-shadow: 0 8px 24px -8px rgba(217, 111, 31, 0.6);
+}
+
+.cmpHeadName {
+  display: block;
+  font-size: 17px;
+  font-weight: 700;
+  color: rgba(255, 255, 255, 0.78);
+  letter-spacing: -0.01em;
+}
+
+.cmpHeadTag {
+  display: block;
+  margin-top: 4px;
+  font-size: 13px;
+  font-weight: 500;
+  color: rgba(255, 255, 255, 0.42);
+}
+
+/* rows */
+.cmpRow th,
+.cmpRow td {
+  transition: background-color 0.2s ease;
+}
+
+.cmpRow:hover th,
+.cmpRow:hover td:not(.cmpHaive) {
+  background: rgba(255, 255, 255, 0.025);
+}
+
+.cmpLabel {
+  font-weight: 600;
+  color: #ffffff;
+}
+
+.cmpLabelIcon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 30px;
+  margin-right: 12px;
+  vertical-align: middle;
+  border-radius: 9px;
+  font-size: 15px;
+  color: var(--mk-lilac);
+  background: rgba(217, 111, 31, 0.1);
+}
+
+.cmpText {
+  color: rgba(255, 255, 255, 0.58);
+}
+
+.cmpNo {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 14px;
+  color: rgba(255, 255, 255, 0.3);
+}
+
+.cmpNo svg {
+  width: 22px;
+  height: 22px;
+  padding: 4px;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.05);
+}
+
+.cmpYes {
+  display: inline-flex;
+  align-items: flex-start;
+  gap: 12px;
+  color: #ffffff;
+  font-weight: 500;
+}
+
+.cmpTick {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  margin-top: 1px;
+  border-radius: 50%;
+  font-size: 13px;
   color: #0a0a0a;
   background: var(--mk-cta);
+  box-shadow: 0 4px 12px -4px rgba(217, 111, 31, 0.8);
 }
 
-.no {
-  color: var(--mk-muted);
-  background: rgba(10, 10, 10, 0.06);
+/* the highlighted Haive column: one raised, glowing panel */
+.cmpHaive {
+  width: 30%;
+  background: linear-gradient(180deg, rgba(217, 111, 31, 0.13), rgba(217, 111, 31, 0.07));
+  border-left: 1px solid rgba(217, 111, 31, 0.45);
+  border-right: 1px solid rgba(217, 111, 31, 0.45);
+  border-bottom-color: rgba(217, 111, 31, 0.16) !important;
+}
+
+.cmpHaiveTop {
+  position: relative;
+  border-top: 1px solid rgba(217, 111, 31, 0.45);
+  border-radius: 22px 22px 0 0;
+  background: linear-gradient(180deg, rgba(217, 111, 31, 0.24), rgba(217, 111, 31, 0.13));
+}
+
+.cmpHaiveTop .cmpHeadName {
+  color: #ffffff;
+  font-size: 18px;
+}
+
+.cmpHaiveTop .cmpHeadTag {
+  color: var(--mk-lilac);
+}
+
+.cmpBadge {
+  position: absolute;
+  top: -13px;
+  left: 22px;
+  padding: 5px 12px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: #0a0a0a;
+  background: var(--mk-cta);
+  box-shadow: 0 8px 20px -8px rgba(217, 111, 31, 0.9);
+}
+
+.cmpHaiveBottom {
+  border-bottom: 1px solid rgba(217, 111, 31, 0.45) !important;
+  border-radius: 0 0 22px 22px;
+  padding-top: 22px !important;
+  padding-bottom: 26px !important;
+}
+
+.cmpFootSpacer {
+  border-bottom: 0 !important;
+}
+
+.cmpCta {
+  width: 100%;
+  justify-content: center;
+}
+
+/* phones: each capability becomes its own card */
+@media (max-width: 760px) {
+  .cmpWrap {
+    overflow: visible;
+    padding: 0;
+  }
+
+  .cmp,
+  .cmp tbody,
+  .cmp tfoot,
+  .cmp tr,
+  .cmp th,
+  .cmp td {
+    display: block;
+    width: auto;
+    min-width: 0;
+  }
+
+  .cmp thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+    white-space: nowrap;
+  }
+
+  .cmpRow {
+    margin-bottom: 14px;
+    border: 1px solid var(--mk-line-dark);
+    border-radius: 18px;
+    overflow: hidden;
+    background: rgba(255, 255, 255, 0.03);
+  }
+
+  .cmpRow th,
+  .cmpRow td {
+    padding: 14px 18px;
+  }
+
+  .cmpLabel {
+    font-size: 16px;
+  }
+
+  .cmpCell {
+    display: grid !important;
+    grid-template-columns: 112px minmax(0, 1fr);
+    gap: 12px;
+    align-items: start;
+  }
+
+  .cmpCell::before {
+    content: attr(data-col);
+    font-size: 12px;
+    font-weight: 600;
+    letter-spacing: 0.04em;
+    color: rgba(255, 255, 255, 0.4);
+    padding-top: 2px;
+  }
+
+  .cmpRow .cmpHaive {
+    border: 0;
+    border-top: 1px solid rgba(217, 111, 31, 0.35);
+    border-bottom: 0 !important;
+  }
+
+  .cmpRow .cmpHaive::before {
+    color: var(--mk-lilac);
+  }
+
+  .cmpRow:last-child th,
+  .cmpRow:last-child td {
+    border-bottom: 1px solid var(--mk-line-dark);
+  }
+
+  .cmpFootSpacer {
+    display: none !important;
+  }
+
+  .cmpHaiveBottom {
+    border: 0 !important;
+    border-radius: 0;
+    background: none;
+    padding: 8px 0 0 !important;
+  }
 }
 
 /* ---- about ---- */

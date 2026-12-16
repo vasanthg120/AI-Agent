@@ -277,7 +277,7 @@
 .btnPrimary {
   background: var(--mk-cta);
   color: #0a0a0a;
-  box-shadow: 0 1px 0 rgba(255, 255, 255, 0.18) inset, 0 10px 24px -10px rgba(150, 105, 20, 0.7);
+  box-shadow: 0 1px 0 rgba(255, 255, 255, 0.18) inset, 0 10px 24px -10px rgba(160, 72, 14, 0.7);
 }
 
 .btnPrimary:hover {

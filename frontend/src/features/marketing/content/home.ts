@@ -2,14 +2,17 @@ import type { IconType } from 'react-icons';
 import {
   FiActivity,
   FiBarChart2,
+  FiBell,
   FiBriefcase,
   FiCheckCircle,
   FiClipboard,
   FiCompass,
   FiDatabase,
+  FiEdit3,
   FiGitMerge,
   FiHeadphones,
   FiLayers,
+  FiLink,
   FiMail,
   FiMessageCircle,
   FiMic,
@@ -18,6 +21,7 @@ import {
   FiTarget,
   FiUserCheck,
   FiUsers,
+  FiZap,
 } from 'react-icons/fi';
 
 export const HERO = {
@@ -190,17 +194,24 @@ export const USE_CASES: UseCase[] = [
 ];
 
 /** "Why Haive?": what each kind of tool does out of the box. Kept to plain, defensible distinctions. */
+export type ComparisonValue = string | boolean;
+
 export const COMPARISON = {
-  columns: ['AI chatbot', 'AI assistant', 'Haive AI Agent'] as const,
+  columns: [
+    { name: 'AI chatbot', tagline: 'Answers questions', icon: FiMessageCircle },
+    { name: 'AI assistant', tagline: 'Helps when asked', icon: FiEdit3 },
+    { name: 'Haive AI Agent', tagline: 'Runs alongside your team', badge: 'Built to operate' },
+  ],
   rows: [
-    { label: 'Business context', values: ['Generic knowledge', 'What you paste in', 'Your CRM, inbox, calls and documents'] },
-    { label: 'Connected applications', values: ['None', 'A few, one at a time', 'CRM, email, accounting, files and phones together'] },
-    { label: 'Notices issues on its own', values: [false, false, true] },
-    { label: 'Memory', values: ['Within one chat', 'Within one chat', 'Conversation, page context and history per customer'] },
-    { label: 'Decision support', values: [false, 'When asked', 'Ranked findings with the evidence and a next step'] },
-    { label: 'Human approvals', values: [false, false, 'Four permission levels, enforced on every action'] },
-    { label: 'Workflow execution', values: [false, 'Drafts only', 'Runs approved actions and records each step'] },
-  ] as { label: string; values: (string | boolean)[] }[],
+    { label: 'Business context', icon: FiDatabase, values: ['Generic knowledge', 'What you paste in', 'Your CRM, inbox, calls and documents'] },
+    { label: 'Connected applications', icon: FiLink, values: ['None', 'A few, one at a time', 'CRM, email, accounting, files and phones together'] },
+    { label: 'Notices issues on its own', icon: FiBell, values: [false, false, 'Specialist agents watch the business and raise what matters'] },
+    { label: 'Memory', icon: FiLayers, values: ['Within one chat', 'Within one chat', 'Conversation, page context and history per customer'] },
+    { label: 'Decision support', icon: FiCompass, values: [false, 'When asked', 'Ranked findings with the evidence and a next step'] },
+    { label: 'Human approvals', icon: FiShield, values: [false, false, 'Four permission levels, enforced on every action'] },
+    { label: 'Workflow execution', icon: FiZap, values: [false, 'Drafts only', 'Runs approved actions and records each step'] },
+  ] as { label: string; icon: IconType; values: ComparisonValue[] }[],
+  cta: 'See it on your business',
 };
 
 export const FINAL_CTA = {

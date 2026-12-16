@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom';
 import { motion } from 'framer-motion';
 import clsx from 'clsx';
 import { FiArrowRight, FiCheck, FiMinus } from 'react-icons/fi';
-import { ABOUT, CAPABILITIES, COMPARISON, HERO, INTRO, USE_CASES } from '../content/home';
+import { ABOUT, CAPABILITIES, COMPARISON, HERO, INTRO, USE_CASES, type ComparisonValue } from '../content/home';
 import { APP_LINKS, BRAND, INTEGRATIONS, MARKETING_ROUTES, PRODUCT_MODULES, productAnchor } from '../content/site';
 import { CtaBand } from '../components/CtaBand';
 import { MK_EASE, Reveal } from '../components/Reveal';
@@ -299,75 +299,121 @@ function Integrations() {
               </li>
             ))}
           </ul>
-          <p className={styles.logoNote}>Plus Zapier and webhooks for the rest of your stack.</p>
+          <p className={styles.logoNote}>Plus webhooks for the rest of your stack.</p>
         </Reveal>
       </div>
     </section>
   );
 }
 
-function Cell({ value }: { value: string | boolean }) {
-  if (value === true)
-    return (
-      <span className={styles.yes}>
-        <FiCheck aria-hidden />
-        <span className="visually-hidden">Yes</span>
-      </span>
-    );
+function Cell({ value, haive }: { value: ComparisonValue; haive?: boolean }) {
   if (value === false)
     return (
-      <span className={styles.no}>
+      <span className={styles.cmpNo}>
         <FiMinus aria-hidden />
-        <span className="visually-hidden">No</span>
+        <span>No</span>
       </span>
     );
-  return <>{value}</>;
+  if (haive)
+    return (
+      <span className={styles.cmpYes}>
+        <span className={styles.cmpTick} aria-hidden>
+          <FiCheck />
+        </span>
+        <span>{value === true ? 'Yes' : value}</span>
+      </span>
+    );
+  return <span className={styles.cmpText}>{value === true ? 'Yes' : value}</span>;
 }
 
 function WhyHaive() {
+  const [chatbot, assistant, haive] = COMPARISON.columns;
   return (
-    <section className={clsx(mk.section, mk.sectionLight)} aria-labelledby="mk-why">
+    <section className={clsx(mk.section, mk.sectionDark, styles.why)} aria-labelledby="mk-why">
+      <div className={styles.whyGlow} aria-hidden />
       <div className={mk.container}>
         <SectionHeading
           id="mk-why"
           center
           eyebrow="Why Haive"
-          title="Beyond answers. Built to operate."
+          title={
+            <>
+              Beyond answers. <span className={styles.whyAccent}>Built to operate.</span>
+            </>
+          }
           lead="How a general AI chatbot, a typical AI assistant and Haive differ out of the box."
         />
-        <Reveal className={clsx(mk.card, styles.tableWrap)}>
-          <table className={styles.table}>
+        <Reveal className={styles.cmpWrap}>
+          <table className={styles.cmp}>
             <caption className="visually-hidden">Comparison of AI chatbots, AI assistants and the Haive AI Agent</caption>
             <thead>
               <tr>
-                <th scope="col">
-                  <span className="visually-hidden">Capability</span>
+                <th scope="col" className={styles.cmpCorner}>
+                  <span className={styles.cmpCornerLabel}>Capability</span>
                 </th>
-                {COMPARISON.columns.map((c, i) => (
-                  <th key={c} scope="col" className={clsx(i === 2 && styles.haiveCol)}>
-                    {i === 2 ? (
-                      <span className={styles.haiveHead}>
-                        <img src={BRAND.logo} alt="" width={18} height={18} /> {c}
+                {[chatbot, assistant].map((c) => {
+                  const Icon = c.icon!;
+                  return (
+                    <th key={c.name} scope="col" className={styles.cmpHead}>
+                      <span className={styles.cmpHeadIcon} aria-hidden>
+                        <Icon />
                       </span>
-                    ) : (
-                      c
-                    )}
-                  </th>
-                ))}
+                      <span className={styles.cmpHeadName}>{c.name}</span>
+                      <span className={styles.cmpHeadTag}>{c.tagline}</span>
+                    </th>
+                  );
+                })}
+                <th scope="col" className={clsx(styles.cmpHead, styles.cmpHaive, styles.cmpHaiveTop)}>
+                  <span className={styles.cmpBadge}>{haive.badge}</span>
+                  <span className={clsx(styles.cmpHeadIcon, styles.cmpHeadIconHaive)} aria-hidden>
+                    <img src={BRAND.logo} alt="" width={22} height={22} />
+                  </span>
+                  <span className={styles.cmpHeadName}>{haive.name}</span>
+                  <span className={styles.cmpHeadTag}>{haive.tagline}</span>
+                </th>
               </tr>
             </thead>
             <tbody>
-              {COMPARISON.rows.map((r) => (
-                <tr key={r.label}>
-                  <th scope="row">{r.label}</th>
-                  {r.values.map((v, i) => (
-                    <td key={i} className={clsx(i === 2 && styles.haiveCol)}>
-                      <Cell value={v} />
-                    </td>
-                  ))}
-                </tr>
-              ))}
+              {COMPARISON.rows.map((r, n) => {
+                const Icon = r.icon;
+                return (
+                  <motion.tr
+                    key={r.label}
+                    className={styles.cmpRow}
+                    initial={{ opacity: 0, y: 12 }}
+                    whileInView={{ opacity: 1, y: 0 }}
+                    viewport={{ once: true, margin: '-40px' }}
+                    transition={{ duration: 0.45, ease: MK_EASE, delay: n * 0.05 }}
+                  >
+                    <th scope="row" className={styles.cmpLabel}>
+                      <span className={styles.cmpLabelIcon} aria-hidden>
+                        <Icon />
+                      </span>
+                      {r.label}
+                    </th>
+                    {r.values.map((v, i) => (
+                      <td
+                        key={i}
+                        data-col={COMPARISON.columns[i].name}
+                        className={clsx(styles.cmpCell, i === 2 && styles.cmpHaive)}
+                      >
+                        <Cell value={v} haive={i === 2} />
+                      </td>
+                    ))}
+                  </motion.tr>
+                );
+              })}
             </tbody>
+            <tfoot>
+              <tr>
+                <td className={styles.cmpFootSpacer} colSpan={3} aria-hidden />
+                <td className={clsx(styles.cmpHaive, styles.cmpHaiveBottom)}>
+                  <Link to={APP_LINKS.bookDemo} className={clsx(mk.btn, mk.btnPrimary, mk.btnSm, styles.cmpCta)}>
+                    {COMPARISON.cta} <FiArrowRight aria-hidden />
+                  </Link>
+                </td>
+              </tr>
+            </tfoot>
           </table>
         </Reveal>
       </div>

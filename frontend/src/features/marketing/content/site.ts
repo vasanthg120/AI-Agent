@@ -340,9 +340,9 @@ export const INTEGRATIONS: { name: string; logo?: string; category: string }[] =
   { name: 'Square', logo: '/integrations/square.png', category: 'Finance' },
   { name: 'Google Drive', logo: '/integrations/google-drive.svg', category: 'Files' },
   { name: 'OneDrive', logo: '/integrations/onedrive.svg', category: 'Files' },
-  { name: 'Twilio', category: 'Calls & messaging' },
-  { name: 'Plivo', category: 'Calls & messaging' },
-  { name: 'WhatsApp', category: 'Calls & messaging' },
-  { name: 'Zapier', category: 'Automation' },
+  { name: 'Twilio', logo: '/integrations/twilio.svg', category: 'Calls & messaging' },
+  { name: 'Plivo', logo: '/integrations/plivo.svg', category: 'Calls & messaging' },
+  { name: 'WhatsApp', logo: '/integrations/whatsapp.svg', category: 'Calls & messaging' },
+  { name: 'Zapier', logo: '/integrations/zapier.svg', category: 'Automation' },
 ];
 
