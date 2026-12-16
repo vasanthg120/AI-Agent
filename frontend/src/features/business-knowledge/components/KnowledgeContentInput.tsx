@@ -145,7 +145,7 @@ export function KnowledgeContentInput({
           placeholder="https://www.yourcompany.com/about"
           value={url}
           onChange={(e) => setUrl(e.target.value)}
-          hint="We read this page and up to 19 more pages it links to on the same site (About, Products, FAQ… first)."
+          hint="We read this page and up to 19 more pages it links to on the same site (About, Products, FAQ… first), and read it again every week — a new version is made only when the site changed."
         />
       )}
       {mode === 'text' && (

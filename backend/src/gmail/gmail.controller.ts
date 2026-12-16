@@ -6,6 +6,7 @@ import { CurrentUser } from '../common/decorators/current-user.decorator';
 import { JwtPayload } from '../auth/jwt-payload.interface';
 import { GmailService } from './gmail.service';
 import { Permission, PermissionExempt } from '../common/permissions/permission.decorator';
+import { signOAuthState, verifyOAuthState } from '../common/security/oauth-state';
 
 // Same route shape as outlook.controller.ts — connect-url/callback/status/
 // accounts/activate/disconnect.
@@ -36,7 +37,8 @@ export class GmailController {
   async getConnectUrl(@CurrentUser() user: JwtPayload) {
     // Short-lived JWT as OAuth `state` — carries the user id through the
     // Google redirect round-trip without needing a server session.
-    const state = this.jwtService.sign({ sub: user.sub }, { expiresIn: '10m' });
+    // Carries a purpose, so it is never usable as a bearer token (see oauth-state.ts).
+    const state = signOAuthState(this.jwtService, 'gmail-oauth', { sub: user.sub });
     return { url: await this.gmailService.buildAuthorizeUrl(state) };
   }
 
@@ -54,7 +56,7 @@ export class GmailController {
       return { url: `${frontendUrl}/chat?gmail=error`, statusCode: 302 };
     }
     try {
-      const payload = this.jwtService.verify<{ sub: string }>(state);
+      const payload = verifyOAuthState<{ sub: string }>(this.jwtService, state, 'gmail-oauth');
       await this.gmailService.handleCallback(code, payload.sub);
       return { url: `${frontendUrl}/chat?gmail=connected`, statusCode: 302 };
     } catch (err) {

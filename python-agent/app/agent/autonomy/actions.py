@@ -187,6 +187,11 @@ def execute(tool: str, payload: dict, context: dict) -> Outcome:
     """One call. The caller has claimed the ledger record and re-checked that
     the action is still allowed."""
     arguments = {**payload, "confirmed": True} if tool == "crm_create_task" else dict(payload)
+    # The owner approved exactly this input (hash-checked by the caller), which
+    # is the person's approval app.tools.outbound_gate asks for.
+    from app.tools.outbound_gate import PREAPPROVED_CONTEXT_KEY
+
+    context = {**context, PREAPPROVED_CONTEXT_KEY: "autonomy_owner_approval"}
     try:
         # Not cached_execute_tool: a write is never answered from a cache.
         output = execute_tool(tool, arguments, context, allowed_tools=[tool])

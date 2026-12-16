@@ -1,6 +1,7 @@
 """Phase 5 over HTTP: real FastAPI routing, JWT verification and request
 validation around the real service. Models, tools and billing are faked."""
 
+import time
 import unittest
 from unittest.mock import patch
 
@@ -16,14 +17,24 @@ from app.routes import agent_workflows
 EMAIL = {"to": "boss@example.com", "subject": "S", "body": "B"}
 
 
+def _expiry():
+    # Every real token carries an expiry; app.security refuses one without.
+    return int(time.time()) + 600
+
+
 def token(user=USER, organization=ORG, key=None, **claims):
-    claims = {"sub": user, "organizationId": organization, "jti": "session-1", **claims}
+    claims = {"sub": user, "organizationId": organization, "jti": "session-1", "exp": _expiry(), **claims}
     return {"Authorization": f"Bearer {jwt.encode(claims, key or settings.jwt_secret, algorithm='HS256')}"}
 
 
 class RouteTest(WorkflowTest):
     def setUp(self):
         super().setUp()
+        # The session these tokens name is live (session revocation itself is
+        # covered in tests/test_agent_token_acceptance.py).
+        patcher = patch("app.security._session_is_live", return_value=True)
+        patcher.start()
+        self.addCleanup(patcher.stop)
         app = FastAPI()
         app.include_router(agent_workflows.router)
         self.client = TestClient(app)
@@ -53,7 +64,7 @@ class RouteTest(WorkflowTest):
 
     def test_missing_forged_and_service_tokens_are_refused(self):
         paths = [("get", "/agent-workflows"), ("get", "/agent-workflows/metrics"), ("post", "/agent-workflows")]
-        service_token = {"sub": USER, "organizationId": ORG, "roles": ["service"]}
+        service_token = {"sub": USER, "organizationId": ORG, "roles": ["service"], "exp": _expiry()}
         for method, path in paths:
             body = {"json": {"goal": "g"}} if method == "post" else {}
             self.assertEqual(getattr(self.client, method)(path, **body).status_code, 401)

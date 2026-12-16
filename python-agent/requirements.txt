@@ -1,12 +1,12 @@
 fastapi==0.115.6
 uvicorn[standard]==0.34.0
-python-multipart==0.0.20
-python-dotenv==1.0.1
-pyjwt==2.10.1
+python-multipart==0.0.31
+python-dotenv==1.2.2
+pyjwt==2.15.0
 # Was already present transitively (via pyjwt's crypto extra) — pinned
 # explicitly now that app/encryption.py imports it directly (per-org Azure
 # app client secrets, see outlook_store.py).
-cryptography==49.0.0
+cryptography==50.0.0
 
 langchain==0.3.13
 langchain-text-splitters==0.3.4
@@ -48,7 +48,7 @@ mem0ai==2.0.20
 mcp==1.9.0
 sse-starlette==2.2.1
 
-pymongo==4.10.1
+pymongo==4.18.3
 apscheduler==3.10.4
 redis==8.0.1
 
@@ -59,7 +59,7 @@ pandas==2.2.3
 openpyxl==3.1.5
 xlrd==2.0.1
 beautifulsoup4==4.12.3
-requests==2.32.3
+requests==2.33.0
 groq==1.6.0
 langfuse==5.2.0
 # langfuse pulls in a newer opentelemetry-sdk (1.45.x) than the one

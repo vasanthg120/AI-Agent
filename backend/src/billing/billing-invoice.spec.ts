@@ -111,6 +111,8 @@ describe('Invoices (real Mongo)', () => {
       'billing.freeTrialCredits': 0,
       'billing.autoRechargeDefault': false,
       'billing.lowBalanceThresholdCredits': 200,
+      // EncryptionService has no built-in key any more (SECURITY_AUDIT.md H-4).
+      encryptionKey: 'billing-invoice-spec-encryption-key-000000',
     };
 
     const moduleRef = await Test.createTestingModule({

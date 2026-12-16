@@ -1,7 +1,8 @@
-import { randomUUID } from 'crypto';
+import { createHash, randomUUID } from 'crypto';
 import { HttpService } from '@nestjs/axios';
 import { BadRequestException, HttpException, Injectable, Logger, NotFoundException, OnModuleInit, Optional, UnprocessableEntityException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
+import { Cron, CronExpression } from '@nestjs/schedule';
 import { JwtService } from '@nestjs/jwt';
 import { InjectModel } from '@nestjs/mongoose';
 import { AxiosError } from 'axios';
@@ -10,6 +11,7 @@ import FormData from 'form-data';
 import { firstValueFrom } from 'rxjs';
 import { AuditService } from '../audit/audit.service';
 import { ReservationService } from '../billing/reservation.service';
+import { ReportsJobFailures } from '../agent-monitoring/ingest/failure-reporter';
 import {
   BusinessKnowledgeAssetType,
   BusinessKnowledgeAudience,
@@ -45,6 +47,11 @@ const FILE_FORMAT_BY_EXT: Record<string, BusinessKnowledgeDocument['fileFormat']
 
 /** A document whose processing started this long ago and never finished was interrupted (restart, crash). */
 const STUCK_AFTER_MS = 15 * 60 * 1000;
+/** How often a website link is read again. */
+export const LINK_REFRESH_AFTER_MS = 7 * 24 * 60 * 60 * 1000;
+/** Links re-read per scheduled run (each is a few page fetches). */
+const LINK_REFRESH_BATCH = 20;
+
 /** The longest text accepted when typed in directly (a policy or procedure). */
 export const MAX_TEXT_CHARS = 200_000;
 
@@ -73,6 +80,7 @@ interface StoredContent {
   sourceUrl?: string;
   pagesFetched?: number;
   suggestedTitle?: string;
+  contentHash?: string;
 }
 
 async function streamToBuffer(stream: NodeJS.ReadableStream): Promise<Buffer> {
@@ -179,6 +187,7 @@ export class BusinessKnowledgeDocumentsService implements OnModuleInit {
       sourceUrl: content.sourceUrl,
       lastFetchedAt: content.sourceKind === 'link' ? new Date() : undefined,
       pagesFetched: content.pagesFetched,
+      contentHash: content.contentHash,
       assetType: meta.assetType ?? (content.sourceKind === 'link' ? 'website' : 'other'),
       title: meta.title?.trim() || content.suggestedTitle || undefined,
       description: meta.description?.trim() || undefined,
@@ -200,12 +209,12 @@ export class BusinessKnowledgeDocumentsService implements OnModuleInit {
    * A new version of a document from new content. The old version's file is kept
    * in the version history; its vectors are removed once the new one is indexed.
    */
-  async replace(id: string, organizationId: string, userId: string, source: BusinessKnowledgeSource): Promise<BusinessKnowledgeDocumentDocument> {
+  async replace(id: string, organizationId: string, userId: string, source: BusinessKnowledgeSource, prepared?: StoredContent): Promise<BusinessKnowledgeDocumentDocument> {
     const doc = await this.findOne(id, organizationId);
     if (doc.extractionStatus === 'processing' && doc.processingStage !== 'failed') {
       throw new BadRequestException('This document is still being processed. Try again when it has finished.');
     }
-    const content = await this.prepare(organizationId, userId, source);
+    const content = prepared ?? (await this.prepare(organizationId, userId, source));
     const gridFsFileId = await this.gridFs.upload(content.originalFilename, content.buffer, { organizationId, uploadedBy: userId });
     const previousVersion = doc.version ?? 1;
     const updated = await this.documentModel
@@ -236,6 +245,7 @@ export class BusinessKnowledgeDocumentsService implements OnModuleInit {
             sourceKind: content.sourceKind,
             sourceUrl: content.sourceUrl,
             pagesFetched: content.pagesFetched,
+            contentHash: content.contentHash,
             ...(content.sourceKind === 'link' ? { lastFetchedAt: new Date() } : {}),
             version: previousVersion + 1,
             uploadedBy: userId,
@@ -268,6 +278,64 @@ export class BusinessKnowledgeDocumentsService implements OnModuleInit {
     const buffer = await streamToBuffer(this.gridFs.openDownloadStream(doc.gridFsFileId));
     this.record(organizationId, userId, 'business_knowledge.document_reprocessed', { documentId: id });
     return this.startProcessing(doc, organizationId, userId, buffer);
+  }
+
+  /**
+   * Weekly: website links are read again. Unchanged sites only get a new
+   * "read on" date; a changed site becomes a new version (indexed again, billed
+   * to the organization like any processing, on behalf of whoever added it).
+   */
+  @Cron(CronExpression.EVERY_HOUR)
+  @ReportsJobFailures('business_knowledge_link_refresh')
+  async scheduledLinkRefresh(): Promise<void> {
+    await this.refreshStaleLinks();
+  }
+
+  /** Re-reads links last read before the refresh interval. Returns what happened, for tests and logs. */
+  async refreshStaleLinks(now = new Date()): Promise<{ checked: number; changed: number; unchanged: number; failed: number }> {
+    const cutoff = new Date(now.getTime() - LINK_REFRESH_AFTER_MS);
+    const result = { checked: 0, changed: 0, unchanged: 0, failed: 0 };
+    for (let i = 0; i < LINK_REFRESH_BATCH; i += 1) {
+      // Claimed one at a time by moving its read date forward, so two servers never re-read the same link.
+      const doc = await this.documentModel
+        .findOneAndUpdate(
+          { sourceKind: 'link', status: { $ne: 'archived' }, processingStage: 'active', sourceUrl: { $exists: true }, lastFetchedAt: { $lt: cutoff } },
+          { $set: { lastFetchedAt: now } },
+          { new: false, sort: { lastFetchedAt: 1 } },
+        )
+        .exec();
+      if (!doc) break;
+      result.checked += 1;
+      const organizationId = doc.organizationId;
+      const userId = doc.uploadedBy || 'system';
+      try {
+        const content = await this.prepare(organizationId, userId, { kind: 'link', url: doc.sourceUrl! });
+        if (doc.contentHash && doc.contentHash === content.contentHash) {
+          result.unchanged += 1;
+          continue;
+        }
+        if (!doc.contentHash) {
+          // Read before hashes existed: compare with the stored text instead.
+          const stored = (await streamToBuffer(this.gridFs.openDownloadStream(doc.gridFsFileId))).toString('utf8');
+          const storedBody = stored.split('\n').filter((line) => !line.startsWith('Read on: ')).join('\n');
+          const freshBody = content.buffer.toString('utf8').split('\n').filter((line) => !line.startsWith('Read on: ')).join('\n');
+          if (storedBody === freshBody) {
+            await this.documentModel.updateOne({ _id: doc._id }, { $set: { contentHash: content.contentHash } }).exec();
+            result.unchanged += 1;
+            continue;
+          }
+        }
+        await this.replace(doc.id, organizationId, userId, { kind: 'link', url: doc.sourceUrl! }, content);
+        this.record(organizationId, 'system', 'business_knowledge.link_refreshed', { documentId: doc.id, url: doc.sourceUrl });
+        result.changed += 1;
+      } catch (err) {
+        // Kept as it was; tried again next week.
+        result.failed += 1;
+        this.logger.warn(`Scheduled re-read of ${doc.sourceUrl} failed: ${(err as Error).message}`);
+      }
+    }
+    if (result.checked) this.logger.log(`Website links re-read: ${JSON.stringify(result)}`);
+    return result;
   }
 
   // ------------------------------------------------------------ governance
@@ -450,6 +518,7 @@ export class BusinessKnowledgeDocumentsService implements OnModuleInit {
     const host = new URL(page.url).hostname;
     const fetched = new Date().toISOString();
     const body = page.pages.map((p) => `## ${p.title || p.url}\nSource: ${p.url}\n\n${p.text}`).join('\n\n---\n\n');
+    const contentHash = createHash('sha256').update(`${page.title}\n${body}`).digest('hex');
     const buffer = Buffer.from(`# ${page.title || host}\nWebsite: ${page.url}\nRead on: ${fetched}\n\n${body}\n`, 'utf8');
     return {
       sourceKind: 'link',
@@ -461,6 +530,7 @@ export class BusinessKnowledgeDocumentsService implements OnModuleInit {
       sourceUrl: page.url,
       pagesFetched: page.pages.length,
       suggestedTitle: page.title || host,
+      contentHash,
     };
   }
 

@@ -89,6 +89,65 @@ describe('AdminAuthService (real Mongo)', () => {
     await expect(service.setActive(created.id, false, created.id)).rejects.toThrow();
   });
 
+  // Platform admin tokens can be revoked (SECURITY_AUDIT.md H-2): every token
+  // carries the account's tokenVersion, and raising it signs the admin out everywhere.
+  describe('token revocation', () => {
+    const decode = (token: string) => JSON.parse(Buffer.from(token.split('.')[1], 'base64url').toString('utf8'));
+
+    it('issues short-lived tokens that carry the token version', async () => {
+      const email = `${TEST_PREFIX}-tv1@example.com`;
+      await service.create({ email, password: 'password123', name: 'TV' });
+      const { accessToken } = await service.login(email, 'password123');
+      const claims = decode(accessToken);
+      expect(claims.tv).toBe(0);
+      // 8h default, never the customer day-long lifetime.
+      expect(claims.exp - claims.iat).toBe(8 * 3600);
+    });
+
+    it('logout (revokeAllTokens) makes every earlier token stop validating, a new sign-in works', async () => {
+      const email = `${TEST_PREFIX}-tv2@example.com`;
+      const created = await service.create({ email, password: 'password123', name: 'TV' });
+      const before = decode((await service.login(email, 'password123')).accessToken);
+      await expect(strategy.validate(before)).resolves.toMatchObject({ sub: created.id });
+
+      await service.revokeAllTokens(created.id);
+      await expect(strategy.validate(before)).rejects.toThrow();
+
+      const after = decode((await service.login(email, 'password123')).accessToken);
+      expect(after.tv).toBe(1);
+      await expect(strategy.validate(after)).resolves.toMatchObject({ sub: created.id });
+    });
+
+    it('a token from before token versions existed (no tv) keeps working until the first revocation', async () => {
+      const email = `${TEST_PREFIX}-tv3@example.com`;
+      const created = await service.create({ email, password: 'password123', name: 'TV' });
+      await expect(strategy.validate({ sub: created.id, email, isAdminAccount: true })).resolves.toBeTruthy();
+      await service.revokeAllTokens(created.id);
+      await expect(strategy.validate({ sub: created.id, email, isAdminAccount: true })).rejects.toThrow();
+    });
+
+    it('a role change signs the account out; re-activation does not revive old tokens', async () => {
+      const email = `${TEST_PREFIX}-tv4@example.com`;
+      const created = await service.create({ email, password: 'password123', name: 'TV', role: 'super_admin' });
+      const token = decode((await service.login(email, 'password123')).accessToken);
+      await service.create({ email: `${TEST_PREFIX}-tv4-keeper@example.com`, password: 'password123', name: 'Keeper', role: 'super_admin' });
+      await service.setRole(created.id, 'support_admin', 'someone-else');
+      await expect(strategy.validate(token)).rejects.toThrow();
+
+      const token2 = decode((await service.login(email, 'password123')).accessToken);
+      await service.setActive(created.id, false, 'someone-else');
+      await service.setActive(created.id, true, 'someone-else');
+      await expect(strategy.validate(token2)).rejects.toThrow();
+    });
+
+    it('an unknown email and a wrong password both fail the same way', async () => {
+      await expect(service.login(`${TEST_PREFIX}-nobody@example.com`, 'x')).rejects.toThrow('Invalid credentials');
+      const email = `${TEST_PREFIX}-tv5@example.com`;
+      await service.create({ email, password: 'password123', name: 'TV' });
+      await expect(service.login(email, 'wrong')).rejects.toThrow('Invalid credentials');
+    });
+  });
+
   it('lists created accounts', async () => {
     const all = await service.list();
     const testCreated = all.filter((a) => a.email.startsWith(TEST_PREFIX));

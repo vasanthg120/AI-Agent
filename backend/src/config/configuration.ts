@@ -93,9 +93,15 @@ export default () => ({
     secret: process.env.JWT_SECRET,
     expiresIn: process.env.JWT_EXPIRES_IN ?? '1d',
   },
-  // See common/encryption/encryption.service.ts — falls back to deriving
-  // from jwt.secret if unset, so this is optional, not required.
+  // Platform admin (Admin Haive) token lifetime; AdminAuthService defaults to 8h.
+  adminJwtExpiresIn: (process.env.ADMIN_JWT_EXPIRES_IN ?? '').trim(),
+  // See common/encryption/encryption.service.ts. Falls back to a key derived
+  // from jwt.secret when unset (logged as an error in production); data written
+  // under that fallback stays readable after ENCRYPTION_KEY is set.
   encryptionKey: process.env.ENCRYPTION_KEY ?? '',
+  // Earlier ENCRYPTION_KEY values (comma separated), only used to read data
+  // written before a rotation. Remove a key once nothing uses it.
+  encryptionKeyPrevious: process.env.ENCRYPTION_KEY_PREVIOUS ?? '',
   mail: {
     host: process.env.SMTP_HOST ?? '',
     port: parseInt(process.env.SMTP_PORT ?? '587', 10),

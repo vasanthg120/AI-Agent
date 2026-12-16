@@ -35,7 +35,6 @@ agent-role.schema.ts).
 
 import contextvars
 
-import jwt
 import mcp.types as types
 from mcp.server import Server
 from mcp.server.sse import SseServerTransport
@@ -118,9 +117,13 @@ def _verify_jwt(request) -> dict | None:
     header = request.headers.get("authorization", "")
     if not header.lower().startswith("bearer "):
         return None
+    # Same acceptance rules as every REST route (app.security.verify_token):
+    # no special-purpose tokens, and a session token only while its session lives.
+    from app.security import TokenRejected, verify_token
+
     try:
-        return jwt.decode(header[7:], settings.jwt_secret, algorithms=["HS256"])
-    except jwt.PyJWTError:
+        return verify_token(header[7:])
+    except TokenRejected:
         return None
 
 

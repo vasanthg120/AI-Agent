@@ -8,4 +8,6 @@ export interface AdminJwtPayload {
   isAdminAccount: true;
   // Re-read from the database on every request by AdminJwtStrategy — never from the token.
   role?: 'super_admin' | 'support_admin';
+  // The account's tokenVersion when this token was issued (see AdminAccount.tokenVersion).
+  tv?: number;
 }

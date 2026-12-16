@@ -75,6 +75,8 @@ function fakeDocuments() {
       if (v && typeof v === 'object' && !(v instanceof Date)) {
         const op = v as Record<string, unknown>;
         if ('$ne' in op) return value !== op.$ne;
+        if ('$lt' in op) return value instanceof Date && value < (op.$lt as Date);
+        if ('$exists' in op) return (value !== undefined) === op.$exists;
         if ('$in' in op) return (op.$in as unknown[]).includes(value);
         return false;
       }
@@ -99,10 +101,11 @@ function fakeDocuments() {
       return wrap(row);
     },
     findOne: (filter: Record<string, unknown>) => exec(wrap(rows.find((r) => matches(r, filter)))),
-    findOneAndUpdate: (filter: Record<string, unknown>, update: Record<string, Record<string, unknown>>) => {
+    findOneAndUpdate: (filter: Record<string, unknown>, update: Record<string, Record<string, unknown>>, options?: { new?: boolean }) => {
       const row = rows.find((r) => matches(r, filter));
+      const before = wrap(row);
       if (row) apply(row, update);
-      return exec(wrap(row));
+      return exec(options?.new === false ? before : wrap(row));
     },
     findByIdAndUpdate: (id: string, update: Record<string, Record<string, unknown>>) => {
       const row = rows.find((r) => r._id === id);
@@ -314,6 +317,55 @@ describe('BusinessKnowledgeDocumentsService governance', () => {
     await expect(t.service.remove(doc.id, 'org-2', 'intruder')).rejects.toBeInstanceOf(NotFoundException);
     await expect(t.service.getFileStream(doc.id, 'org-2')).rejects.toBeInstanceOf(NotFoundException);
     expect(t.documents.rows[0]).toMatchObject({ status: 'active' });
+  });
+});
+
+describe('scheduled website re-read', () => {
+  const WEEK = 7 * 24 * 60 * 60 * 1000;
+
+  async function linkAddedLongAgo(t: ReturnType<typeof makeService>) {
+    const doc = await t.service.add('org-1', 'admin', { kind: 'link', url: 'voltech.com' });
+    await t.settled();
+    t.documents.rows[0].lastFetchedAt = new Date(Date.now() - WEEK - 60_000);
+    return doc;
+  }
+
+  it('only touches the read date when the website has not changed (no new version, no AI cost)', async () => {
+    const t = makeService();
+    await linkAddedLongAgo(t);
+    const extractsBefore = t.pythonCalls.filter((c) => c.url.endsWith('/documents/extract')).length;
+    expect(await t.service.refreshStaleLinks()).toEqual({ checked: 1, changed: 0, unchanged: 1, failed: 0 });
+    expect(t.documents.rows[0]).toMatchObject({ version: 1 });
+    expect(t.pythonCalls.filter((c) => c.url.endsWith('/documents/extract'))).toHaveLength(extractsBefore);
+    // Not due again until next week.
+    expect(await t.service.refreshStaleLinks()).toEqual({ checked: 0, changed: 0, unchanged: 0, failed: 0 });
+  });
+
+  it('makes a new version when the website changed', async () => {
+    const t = makeService();
+    await linkAddedLongAgo(t);
+    const http = (t.service as unknown as { http: { post: jest.Mock } }).http;
+    const original = http.post.getMockImplementation()!;
+    http.post.mockImplementation((url: string, body: unknown) =>
+      url.endsWith('/links/fetch')
+        ? of({ data: { url: 'https://voltech.com/', title: 'Voltech', pages: [{ url: 'https://voltech.com/', title: 'Home', text: 'Now also solar installs.' }] } })
+        : original(url, body),
+    );
+    expect(await t.service.refreshStaleLinks()).toMatchObject({ checked: 1, changed: 1 });
+    await t.settled();
+    expect(t.documents.rows[0]).toMatchObject({ version: 2, processingStage: 'active', vectorDocumentId: 'vec-2' });
+    expect(t.discarded()).toEqual(['vec-1']);
+  });
+
+  it('leaves the document as it was when the website cannot be read', async () => {
+    const t = makeService();
+    await linkAddedLongAgo(t);
+    const http = (t.service as unknown as { http: { post: jest.Mock } }).http;
+    http.post.mockImplementationOnce(() => {
+      throw Object.assign(new Error('down'), { response: { status: 422, data: { detail: 'The page answered with an error (HTTP 503).' } } });
+    });
+    expect(await t.service.refreshStaleLinks()).toMatchObject({ checked: 1, failed: 1 });
+    expect(t.documents.rows[0]).toMatchObject({ version: 1, processingStage: 'active', vectorDocumentId: 'vec-1' });
   });
 });
 

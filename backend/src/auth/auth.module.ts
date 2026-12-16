@@ -36,7 +36,9 @@ import { AdminAuthService } from './admin-auth.service';
       inject: [ConfigService],
       useFactory: (config: ConfigService) => ({
         secret: config.get<string>('jwt.secret'),
-        signOptions: { expiresIn: config.get<string>('jwt.expiresIn') },
+        signOptions: { expiresIn: config.get<string>('jwt.expiresIn'), algorithm: 'HS256' },
+        // Only the algorithm this app signs with: no algorithm confusion on verify().
+        verifyOptions: { algorithms: ['HS256'] },
       }),
     }),
   ],

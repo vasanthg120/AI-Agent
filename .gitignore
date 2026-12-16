@@ -50,3 +50,20 @@ __pycache__/
 
 # Deploy state kept on the server by deploy.sh
 .deploy/
+
+# Redis snapshots (local queue/cache data, never source)
+*.rdb
+*.aof
+appendonlydir/
+
+# Database dumps and backups
+*.archive
+*.archive.gz
+*.bson
+*.dump
+
+# Keys and certificates
+*.pem
+*.key
+*.p12
+*.pfx

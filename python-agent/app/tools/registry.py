@@ -6,6 +6,7 @@ from app.memory.rate_limiter import allow as rate_limit_allow
 from app.observability import monitoring
 from app.observability.redaction import for_client
 from app.observability.tracing import traced_tool_call
+from app.tools import outbound_gate
 from app.tools import (
     business_search_tool,
     calendar_tool,
@@ -69,9 +70,10 @@ _MODULES = [
     call_reviews_tool,
 ]
 
-TOOL_DEFINITIONS = [m.SPEC for m in _MODULES]
+# Outbound tools gain a `confirmed` input (see app.tools.outbound_gate).
+TOOL_DEFINITIONS = [outbound_gate.with_confirmation(m.SPEC) for m in _MODULES]
 _HANDLERS = {m.SPEC["name"]: m.run for m in _MODULES}
-_SPECS_BY_NAME = {m.SPEC["name"]: m.SPEC for m in _MODULES}
+_SPECS_BY_NAME = {d["name"]: d for d in TOOL_DEFINITIONS}
 
 TOOL_CALLS_PER_MINUTE = 30
 
@@ -170,6 +172,16 @@ def execute_tool(name: str, tool_input: dict, context: dict, allowed_tools: list
                 outcome["block_reason"] = block_reason
                 return f"Tool '{name}' is not permitted for an autonomous sub-agent: {block_reason}"
             tool_input = safe_input
+        # Platform minimum for anything that leaves Haive: a person approved a
+        # preview of these exact inputs in an earlier turn. Checked before
+        # governance (which may add its own approval) and used up only after
+        # governance allows the call, so a governance refusal keeps it.
+        outbound = outbound_gate.check(name, tool_input, context)
+        if outbound.refusal is not None:
+            outcome["success"] = False
+            outcome["blocked"] = True
+            outcome["block_reason"] = "awaiting human approval"
+            return outbound.refusal
         # The organization's permissions, policy and approval rules, checked on
         # the input as it will really run. Inert unless governance is on.
         ticket = _governance_ticket(name, tool_input, context)
@@ -180,6 +192,14 @@ def execute_tool(name: str, tool_input: dict, context: dict, allowed_tools: list
             # For monitoring only: tells "needs approval" from a plain refusal.
             outcome["monitor_reason"] = ticket.refusal
             return ticket.refusal
+        if not outbound_gate.consume(outbound, context):
+            outcome["success"] = False
+            outcome["blocked"] = True
+            outcome["block_reason"] = "approval already used"
+            _governance_finished(ticket, False)
+            return f"Not approved: the approval for '{name}' was already used. Ask the user to approve it again."
+        if outbound.strip_confirmed:
+            tool_input = outbound_gate.arguments_of(tool_input)
         try:
             result = handler(tool_input, context)
         except requests.RequestException as exc:

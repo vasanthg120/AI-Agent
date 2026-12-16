@@ -23,4 +23,10 @@ export const adminAuthService = {
     const { data } = await adminAxiosClient.post<AdminLoginResult>('/auth/admin/login', { email, password });
     return data;
   },
+
+  /** Ends every session of this admin on the server (all devices). The token is
+   * passed explicitly: the caller clears it from the store right after. */
+  async logout(accessToken: string): Promise<void> {
+    await adminAxiosClient.post('/auth/admin/logout', undefined, { headers: { Authorization: `Bearer ${accessToken}` } });
+  },
 };

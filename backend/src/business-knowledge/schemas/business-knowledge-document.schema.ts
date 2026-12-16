@@ -122,6 +122,11 @@ export class BusinessKnowledgeDocument {
   @Prop()
   pagesFetched?: number;
 
+  // sha256 of the readable text last read from the link (date line excluded):
+  // a scheduled re-read only makes a new version when the website changed.
+  @Prop()
+  contentHash?: string;
+
   // ---- management metadata ----
   @Prop()
   description?: string;
