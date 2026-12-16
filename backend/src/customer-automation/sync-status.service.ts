@@ -6,6 +6,7 @@ import { CRM_PROVIDERS } from '../data-sources/provider-catalog';
 import { ACCOUNTING_PAYMENTS, ACCOUNTING_SYNC_STATE } from './accounting-payments.service';
 import { AUTOMATION_SETTINGS } from './follow-up-automation.service';
 import { GMAIL_SYNC_STATE } from './gmail-customer-sync.service';
+import { ZOHO_MAIL_SYNC_STATE } from './zoho-customer-sync.service';
 import { JOB_AUTOMATION_STATE } from './job-automation.service';
 import { REMITTANCES } from './remittance.service';
 
@@ -131,6 +132,21 @@ export class SyncStatusService {
       status: gmailStates.length === 0 ? 'not_connected' : gmailStates.some((g) => g.lastStatus === 'needs_reauth') ? 'needs_reauth' : gmailStates.some((g) => g.lastStatus === 'error') ? 'error' : 'ok',
       ...(gmailStates.find((g) => g.lastMessage) ? { message: String(gmailStates.find((g) => g.lastMessage)!.lastMessage) } : {}),
       records: gmailStates.length,
+    });
+
+    const zohoStates = await c(ZOHO_MAIL_SYNC_STATE).find({ organizationId }).toArray();
+    const zohoOk = zohoStates.filter((g) => g.lastStatus === 'ok');
+    sources.push({
+      key: 'zoho_mail',
+      label: 'Zoho Mail',
+      kind: 'mail',
+      connected: zohoStates.length > 0,
+      mechanism: 'polling',
+      mechanismNote: `${MECHANISM_NOTE.polling} Every 15 minutes; message headers only (no bodies or attachments).`,
+      lastSyncAt: zohoOk.map((g) => g.lastSuccessAt as Date).sort((a, b) => b.getTime() - a.getTime())[0],
+      status: zohoStates.length === 0 ? 'not_connected' : zohoStates.some((g) => g.lastStatus === 'needs_reauth') ? 'needs_reauth' : zohoStates.some((g) => g.lastStatus === 'error') ? 'error' : 'ok',
+      ...(zohoStates.find((g) => g.lastMessage) ? { message: String(zohoStates.find((g) => g.lastMessage)!.lastMessage) } : {}),
+      records: zohoStates.length,
     });
 
     // Job board columns kept in step with Hoops, provider payments and the job's own POs (job-automation.service.ts).

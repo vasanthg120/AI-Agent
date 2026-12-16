@@ -35,6 +35,7 @@ export const TOOL_SYSTEMS: ToolSystem[] = [
     tools: [
       { name: 'outlook_lookup', label: 'Read Outlook mail & contacts', provider: 'outlook' },
       { name: 'gmail_lookup', label: 'Read Gmail mail & contacts', provider: 'gmail' },
+      { name: 'zoho_mail_lookup', label: 'Read Zoho Mail (search, read, threads)' },
       { name: 'send_email', label: 'Send emails', sensitive: true },
     ],
   },

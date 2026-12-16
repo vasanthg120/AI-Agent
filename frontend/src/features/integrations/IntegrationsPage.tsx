@@ -37,6 +37,7 @@ import {
   type ProviderRule,
   type TenantAuthorizationStatus,
   type TestConnectionResult,
+  type ZohoMailAccount,
 } from '@/services/integrationsService';
 import { crmIntegrationsService, integrationErrorOf, type CrmIntegration } from '@/services/crmIntegrationsService';
 import { xeroService, type XeroStatus, type XeroTenantOption } from '@/services/xeroService';
@@ -154,6 +155,11 @@ export function IntegrationsPage() {
   const [gmailStatus, setGmailStatus] = useState<CardStatus>('loading');
   const [gmailError, setGmailError] = useState<string | undefined>();
   const [gmailModalOpen, setGmailModalOpen] = useState(false);
+  const [zohoMailAccounts, setZohoMailAccounts] = useState<ZohoMailAccount[]>([]);
+  const [zohoMailStatus, setZohoMailStatus] = useState<CardStatus>('loading');
+  const [zohoMailError, setZohoMailError] = useState<string | undefined>();
+  const [zohoMailModalOpen, setZohoMailModalOpen] = useState(false);
+  const [zohoMailAvailable, setZohoMailAvailable] = useState(true);
 
   // Generic "connect any CRM/SaaS" flow — see integrationsService.ts's
   // ConnectCustomIntegrationPayload / auth-methods.ts on the backend.
@@ -340,6 +346,26 @@ export function IntegrationsPage() {
       });
   };
 
+  // Connected unless every mailbox needs reconnecting (then the card shows "Needs attention" and a Reconnect button).
+  const loadZohoMailAccounts = () => {
+    integrationsService
+      .getZohoMailAccounts()
+      .then((accounts) => {
+        setZohoMailAccounts(accounts);
+        setZohoMailStatus(
+          accounts.length === 0 ? 'disconnected' : accounts.every((a) => a.status === 'needs_reauth') ? 'error' : 'connected',
+        );
+      })
+      .catch((error) => {
+        setZohoMailStatus('error');
+        setZohoMailError(extractErrorMessage(error));
+      });
+    integrationsService
+      .getZohoMailAppStatus()
+      .then((s) => setZohoMailAvailable(s.configured))
+      .catch(() => setZohoMailAvailable(true));
+  };
+
   const loadXeroStatus = () => {
     xeroService
       .getStatus()
@@ -426,6 +452,7 @@ export function IntegrationsPage() {
     loadOutlookOrgAccounts();
     loadTenantAuthStatus();
     loadGmailAccounts();
+    loadZohoMailAccounts();
     // Everything else here is owner/admin-only on the backend (see
     // canManageIntegrations' own comment above) — skipped entirely for
     // anyone else so the page never fires a request that can only 403.
@@ -476,6 +503,34 @@ export function IntegrationsPage() {
     setSearchParams((prev) => {
       const next = new URLSearchParams(prev);
       next.delete('outlook');
+      return next;
+    }, { replace: true });
+  }, [searchParams]);
+
+  // Landing back from the Zoho Mail sign-in (backend: /integrations/zoho/callback redirects to /integrations?zoho=<status>).
+  // Plain-language messages only — never Zoho's raw error text.
+  const handledZohoMailResult = useRef<string | null>(null);
+  useEffect(() => {
+    const zohoResult = searchParams.get('zoho');
+    if (!zohoResult || handledZohoMailResult.current === zohoResult) return;
+    handledZohoMailResult.current = zohoResult;
+    switch (zohoResult) {
+      case 'connected':
+        toast.success('Zoho Mail connected');
+        loadZohoMailAccounts();
+        break;
+      case 'denied':
+        toast.error('Zoho Mail access was not approved, so nothing was connected.');
+        break;
+      case 'duplicate':
+        toast.error('That Zoho mailbox is already connected by someone in your organization.');
+        break;
+      default:
+        toast.error('Could not connect Zoho Mail — please try again.');
+    }
+    setSearchParams((prev) => {
+      const next = new URLSearchParams(prev);
+      next.delete('zoho');
       return next;
     }, { replace: true });
   }, [searchParams]);
@@ -855,6 +910,36 @@ export function IntegrationsPage() {
       await integrationsService.disconnectGmailAccount(email);
       toast.success(`${email} disconnected`);
       loadGmailAccounts();
+    } catch (error) {
+      toast.error(extractErrorMessage(error));
+    }
+  };
+
+  // Zoho redirects the browser away and back (see backend/src/zoho-mail), so connect = a full-page redirect.
+  const handleConnectZohoMail = async () => {
+    try {
+      const url = await integrationsService.getZohoMailConnectUrl();
+      window.location.href = url;
+    } catch (error) {
+      toast.error(extractErrorMessage(error));
+    }
+  };
+
+  const handleSetActiveZohoMailAccount = async (email: string) => {
+    try {
+      await integrationsService.setActiveZohoMailAccount(email);
+      toast.success(`${email} is now the active Zoho Mail account`);
+      loadZohoMailAccounts();
+    } catch (error) {
+      toast.error(extractErrorMessage(error));
+    }
+  };
+
+  const handleDisconnectZohoMailAccount = async (email: string) => {
+    try {
+      await integrationsService.disconnectZohoMailAccount(email);
+      toast.success(`${email} disconnected`);
+      loadZohoMailAccounts();
     } catch (error) {
       toast.error(extractErrorMessage(error));
     }
@@ -1284,16 +1369,16 @@ export function IntegrationsPage() {
   };
 
   const mailCard = (
-    kind: 'outlook' | 'gmail',
+    kind: 'outlook' | 'gmail' | 'zoho',
     status: CardStatus,
-    accounts: { email: string; isActive: boolean }[],
+    accounts: { email: string; isActive: boolean; lastSyncAt?: string }[],
     onConnect: () => void,
     onManage: () => void,
   ) => (
     <IntegrationCard
       key={kind}
       logo={<img src={`/integrations/${kind}.svg`} alt="" />}
-      name={kind === 'outlook' ? 'Microsoft Outlook' : 'Gmail'}
+      name={kind === 'outlook' ? 'Microsoft Outlook' : kind === 'zoho' ? 'Zoho Mail' : 'Gmail'}
       tagline={kind === 'outlook' ? 'Email and calendar' : 'Email'}
       tone={status === 'connected' ? 'connected' : status === 'error' ? 'attention' : 'idle'}
       status={
@@ -1313,18 +1398,28 @@ export function IntegrationsPage() {
           ? undefined
           : kind === 'outlook'
             ? ['AI Email Inbox', 'Follow-up tracking', 'Calendar and meetings']
-            : ['AI Email Inbox', 'Follow-up tracking']
+            : kind === 'zoho'
+              ? ['AI assistant mail access', 'Customer email history', 'Any Zoho data centre']
+              : ['AI Email Inbox', 'Follow-up tracking']
       }
       facts={
         status === 'connected' && accounts.length > 0
           ? [
               { icon: FiMail, text: (accounts.find((a) => a.isActive) ?? accounts[0]).email },
               ...(accounts.length > 1 ? [{ icon: FiUsers, text: `${accounts.length} mailboxes connected` }] : []),
-              { icon: FiClock, text: 'Checked every 30 minutes' },
+              {
+                icon: FiClock,
+                text:
+                  kind === 'zoho'
+                    ? (accounts.find((a) => a.isActive) ?? accounts[0]).lastSyncAt
+                      ? `Last synced ${formatRelativeTime((accounts.find((a) => a.isActive) ?? accounts[0]).lastSyncAt!)}`
+                      : 'Synced every 15 minutes'
+                    : 'Checked every 30 minutes',
+              },
             ]
           : undefined
       }
-      problem={status === 'error' ? 'HaiVE couldn’t check this connection. Reconnect the account to restore it.' : undefined}
+      problem={status === 'error' ? 'HaiVE couldn’t check this connection. Reconnect the account to restore it.' : kind === 'zoho' && status !== 'connected' && !zohoMailAvailable ? 'Zoho Mail isn’t set up yet — ask your HaiVE administrator to enable it.' : undefined}
       actions={
         status === 'connected' ? (
           <Button size="sm" variant="secondary" leftIcon={<FiSettings />} onClick={onManage}>
@@ -1694,8 +1789,10 @@ export function IntegrationsPage() {
   // The raw connection errors stay out of the card (it says what to do instead); kept for the account dialogs.
   void outlookError;
   void gmailError;
+  void zohoMailError;
 
-  const mailConnectedCount = (outlookStatus === 'connected' ? 1 : 0) + (gmailStatus === 'connected' ? 1 : 0);
+  const mailConnectedCount = (outlookStatus === 'connected' ? 1 : 0) + (gmailStatus === 'connected' ? 1 : 0) + (zohoMailStatus === 'connected' ? 1 : 0);
+  const mailboxTotal = outlookAccounts.length + gmailAccounts.length + zohoMailAccounts.length;
   // Connected first, so what's in use is always at the top of its section.
   const crmOrdered = [...connectedCrms, ...availableCrms];
   const totalRecords = connectedCrms.reduce((sum, i) => sum + (i.source?.totalRecords ?? 0), 0);
@@ -1742,7 +1839,7 @@ export function IntegrationsPage() {
             <FiMail aria-hidden />
           </span>
           <div>
-            <strong>{mailConnectedCount === 0 ? 'No mailbox connected' : `${outlookAccounts.length + gmailAccounts.length} mailbox${outlookAccounts.length + gmailAccounts.length === 1 ? '' : 'es'} connected`}</strong>
+            <strong>{mailConnectedCount === 0 ? 'No mailbox connected' : `${mailboxTotal} mailbox${mailboxTotal === 1 ? '' : 'es'} connected`}</strong>
             <span>{mailConnectedCount === 0 ? 'Connect email for the AI Email Inbox' : 'Feeding the AI Email Inbox and follow-ups'}</span>
           </div>
         </div>
@@ -1807,11 +1904,12 @@ export function IntegrationsPage() {
               <span>The mailboxes HaiVE reads, sorts and drafts replies for. Each person connects their own.</span>
             </div>
           </div>
-          {mailConnectedCount > 0 && <Badge variant="neutral">{mailConnectedCount} of 2 connected</Badge>}
+          {mailConnectedCount > 0 && <Badge variant="neutral">{mailConnectedCount} of 3 connected</Badge>}
         </div>
         <div className={ui.grid}>
           {mailCard('outlook', outlookStatus, outlookAccounts, handleConnectOutlook, () => setOutlookModalOpen(true))}
           {mailCard('gmail', gmailStatus, gmailAccounts, handleConnectGmail, () => setGmailModalOpen(true))}
+          {mailCard('zoho', zohoMailStatus, zohoMailAccounts, handleConnectZohoMail, () => setZohoMailModalOpen(true))}
         </div>
       </section>
 
@@ -2316,6 +2414,59 @@ export function IntegrationsPage() {
               Close
             </Button>
             <Button leftIcon={<FiPlus />} onClick={handleConnectGmail}>
+              Connect New Account
+            </Button>
+          </div>
+        </Modal>
+      )}
+
+      {zohoMailModalOpen && (
+        <Modal
+          open
+          onClose={() => setZohoMailModalOpen(false)}
+          title="Zoho Mail Account Management"
+          description="Manage the Zoho Mail accounts connected to your business, and connect new ones."
+        >
+          <div className={styles.accountList}>
+            {zohoMailAccounts.map((account) => (
+              <div key={account.email} className={styles.accountRow}>
+                <div>
+                  <div className={styles.accountEmail}>{account.email}</div>
+                  {accountBadge(account)}
+                  {account.status !== 'needs_reauth' && (
+                    <div className={styles.accountEmail} style={{ fontSize: 'var(--text-xs)', opacity: 0.75 }}>
+                      {account.lastSyncStatus === 'error'
+                        ? `Last sync failed${account.lastSyncError ? `: ${account.lastSyncError}` : ''}`
+                        : account.lastSyncAt
+                          ? `Synced ${formatRelativeTime(account.lastSyncAt)}`
+                          : 'Not synced yet'}
+                      {account.region ? ` · ${account.region.toUpperCase()} data centre` : ''}
+                    </div>
+                  )}
+                </div>
+                <div className={styles.accountActions}>
+                  {account.status === 'needs_reauth' && (
+                    <Button size="sm" leftIcon={<FiRefreshCw />} onClick={handleConnectZohoMail}>
+                      Reconnect
+                    </Button>
+                  )}
+                  {account.status !== 'needs_reauth' && !account.isActive && (
+                    <Button size="sm" variant="secondary" onClick={() => handleSetActiveZohoMailAccount(account.email)}>
+                      Set Active
+                    </Button>
+                  )}
+                  <Button size="sm" variant="ghost" leftIcon={<FiTrash2 />} onClick={() => handleDisconnectZohoMailAccount(account.email)}>
+                    Disconnect
+                  </Button>
+                </div>
+              </div>
+            ))}
+          </div>
+          <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 'var(--space-2)', marginTop: 'var(--space-5)' }}>
+            <Button variant="ghost" onClick={() => setZohoMailModalOpen(false)}>
+              Close
+            </Button>
+            <Button leftIcon={<FiPlus />} onClick={handleConnectZohoMail}>
               Connect New Account
             </Button>
           </div>

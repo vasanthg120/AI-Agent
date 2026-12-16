@@ -1,0 +1,2 @@
+<claude-code-hint v="1" type="plugin" value="stripe@claude-plugins-official" />
+[Nest] 18824  - 16/12/2026, 12:32:35 pm   ERROR [ZohoMailController] Zoho Mail callback failed: Invalid OAuth state.

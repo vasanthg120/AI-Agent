@@ -223,7 +223,7 @@ BUILTIN_CAPABILITIES: tuple[Capability, ...] = (
     _capability(
         "email_reading", "Email reading", "communication",
         "Read the signed-in user's own recent email and contacts.",
-        ("lookup", "research"), tools=("outlook_lookup", "gmail_lookup"), required_permissions=("email:view",),
+        ("lookup", "research"), tools=("outlook_lookup", "gmail_lookup", "zoho_mail_lookup"), required_permissions=("email:view",),
     ),
     _capability(
         "calendar_reading", "Calendar reading", "communication",

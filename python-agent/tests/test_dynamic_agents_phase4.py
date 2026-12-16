@@ -160,7 +160,8 @@ class CapabilityDiscoveryTests(unittest.TestCase):
     def test_one_connected_tool_keeps_a_capability_with_only_that_tool(self):
         with connected("gmail_lookup"):
             catalog = discover()
-        self.assertEqual(catalog.get("email_reading").tools, ("outlook_lookup",))
+        # zoho_mail_lookup is probed separately and is not what this test connects, so it stays listed.
+        self.assertEqual(catalog.get("email_reading").tools, ("outlook_lookup", "zoho_mail_lookup"))
 
     def test_a_failing_check_is_unverified_never_connected_and_leaks_nothing(self):
         with connected(unverified=("crm_source_records",)):

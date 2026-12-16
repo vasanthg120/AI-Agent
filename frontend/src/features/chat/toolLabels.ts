@@ -20,6 +20,7 @@ export const TOOL_LABELS: Record<string, string> = {
   crm_product: 'Checking products…',
   outlook_lookup: 'Searching Outlook…',
   gmail_lookup: 'Searching Gmail…',
+  zoho_mail_lookup: 'Searching Zoho Mail…',
   calendar_tool: 'Checking the calendar…',
   employee_lookup: 'Looking up team members…',
   query_database: 'Querying the database…',

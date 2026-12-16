@@ -128,12 +128,18 @@ export const GOVERNANCE_CATALOG = {
       "integration": "zapier",
       "dataCategory": "external",
       "approvalCategory": "integration"
+    },
+    "zoho_mail_lookup": {
+      "integration": "zoho_mail",
+      "dataCategory": "email",
+      "approvalCategory": "integration"
     }
   },
   "integrations": [
     "crm",
     "outlook",
     "gmail",
+    "zoho_mail",
     "email_smtp",
     "whatsapp",
     "gorilladash",

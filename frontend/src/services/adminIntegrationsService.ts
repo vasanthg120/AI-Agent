@@ -25,6 +25,18 @@ export interface OutlookAppCredentialsStatus {
   defaults?: { redirectUri: string; adminConsentRedirectUri: string };
 }
 
+export interface ZohoMailAppCredentialsStatus {
+  configured: boolean;
+  clientId?: string;
+  /** Always a fixed mask — the saved secret is never returned. */
+  clientSecretMasked?: string;
+  /** Where the authorize redirect starts; each mailbox's real data centre is learned at sign-in. */
+  region: string;
+  redirectUri: string;
+  enabled: boolean;
+  regions: { key: string; label: string }[];
+}
+
 export const adminIntegrationsService = {
   async connect(provider: AiProvider, apiKey: string): Promise<CredentialStatus> {
     const { data } = await adminAxiosClient.post<CredentialStatus>(`/integrations/admin/${provider}/connect`, { apiKey });
@@ -85,6 +97,28 @@ export const adminIntegrationsService = {
 
   async saveMyobAppCredentials(payload: { clientId: string; clientSecret: string }): Promise<void> {
     await adminAxiosClient.post('/integrations/admin/myob/app-credentials', payload);
+  },
+
+  // Zoho Mail's own Zoho API Console app (platform-wide; super admin only). The secret may be omitted on later saves.
+  async getZohoMailAppCredentialsStatus(): Promise<ZohoMailAppCredentialsStatus> {
+    const { data } = await adminAxiosClient.get<ZohoMailAppCredentialsStatus>('/integrations/admin/zoho/app-credentials');
+    return data;
+  },
+
+  async saveZohoMailAppCredentials(payload: {
+    clientId: string;
+    clientSecret?: string;
+    region?: string;
+    redirectUri?: string;
+    enabled?: boolean;
+  }): Promise<ZohoMailAppCredentialsStatus> {
+    const { data } = await adminAxiosClient.post<ZohoMailAppCredentialsStatus>('/integrations/admin/zoho/app-credentials', payload);
+    return data;
+  },
+
+  async setZohoMailEnabled(enabled: boolean): Promise<ZohoMailAppCredentialsStatus> {
+    const { data } = await adminAxiosClient.post<ZohoMailAppCredentialsStatus>('/integrations/admin/zoho/enabled', { enabled });
+    return data;
   },
 
   // Outlook / OneDrive's Azure App Registration — the only place it is set

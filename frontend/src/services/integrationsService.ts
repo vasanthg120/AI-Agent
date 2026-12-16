@@ -20,6 +20,15 @@ export interface OutlookAccount {
 
 export type GmailAccount = OutlookAccount;
 
+// Zoho Mail mailbox (see backend/src/zoho-mail). `region` is the Zoho data centre the mailbox lives on, learned
+// during sign-in; the sync fields say whether the last read of this mailbox worked.
+export interface ZohoMailAccount extends OutlookAccount {
+  region?: string;
+  lastSyncAt?: string;
+  lastSyncStatus?: string;
+  lastSyncError?: string;
+}
+
 export interface OutlookOrgAccount extends OutlookAccount {
   ownerUserId: string;
   ownerName: string;
@@ -355,6 +364,31 @@ export const integrationsService = {
   async getGmailAppStatus(): Promise<{ configured: boolean }> {
     const { data } = await axiosClient.get<{ configured: boolean }>('/gmail/app-status');
     return data;
+  },
+
+  // Zoho Mail — individual user OAuth against the platform Zoho app a Haive admin configures (Admin → Settings →
+  // Zoho Mail OAuth). Tokens never reach the browser: these routes return only addresses, region and status.
+  async getZohoMailAppStatus(): Promise<{ configured: boolean }> {
+    const { data } = await axiosClient.get<{ configured: boolean }>('/integrations/zoho/app-status');
+    return data;
+  },
+
+  async getZohoMailConnectUrl(): Promise<string> {
+    const { data } = await axiosClient.get<{ url: string }>('/integrations/zoho/connect');
+    return data.url;
+  },
+
+  async getZohoMailAccounts(): Promise<ZohoMailAccount[]> {
+    const { data } = await axiosClient.get<ZohoMailAccount[]>('/integrations/zoho/accounts');
+    return data;
+  },
+
+  async setActiveZohoMailAccount(email: string): Promise<void> {
+    await axiosClient.post(`/integrations/zoho/accounts/${encodeURIComponent(email)}/activate`);
+  },
+
+  async disconnectZohoMailAccount(email: string): Promise<void> {
+    await axiosClient.post('/integrations/zoho/disconnect', { email });
   },
 
   async getGmailAccounts(): Promise<GmailAccount[]> {

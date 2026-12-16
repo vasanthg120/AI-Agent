@@ -4,6 +4,8 @@ import { AdminJwtAuthGuard } from '../common/guards/admin-jwt-auth.guard';
 import { ConnectIntegrationDto } from './dto/connect-integration.dto';
 import { SaveOAuthAppCredentialsDto } from './dto/save-oauth-app-credentials.dto';
 import { SaveMicrosoftAppCredentialsDto } from './dto/save-microsoft-app-credentials.dto';
+import { SaveZohoMailAppCredentialsDto, SetZohoMailEnabledDto } from './dto/save-zoho-mail-app-credentials.dto';
+import { ZOHO_MAIL_REGIONS } from '../zoho-mail/zoho-mail-regions';
 import { isAzureClientId, MICROSOFT_APP_PROVIDER } from './microsoft-app-credentials';
 import { IntegrationsService, PLATFORM_PROVIDERS, PlatformProvider } from './integrations.service';
 import { PermissionExempt } from '../common/permissions/permission.decorator';
@@ -225,6 +227,52 @@ export class AdminIntegrationsController {
       adminConsentRedirectUri: status.meta?.adminConsentRedirectUri || defaults.adminConsentRedirectUri,
       defaults,
     };
+  }
+
+  // Zoho Mail's own Zoho API Console app (Client ID/Secret) — platform-wide like Gmail/Outlook, stored encrypted in
+  // integration_credentials as provider "zoho_mail" (a distinct row from the per-organization Zoho CRM one, which
+  // is provider "zoho"). `region` only picks where the authorize redirect starts; each mailbox's real data centre is
+  // learned from the OAuth callback. Platform admin only (AdminJwtAuthGuard on this controller); the secret is never
+  // returned. Enable/disable is saved with the app so turning Zoho Mail off hides the Connect button without
+  // deleting the credentials.
+  @Post('zoho/app-credentials')
+  async saveZohoMailAppCredentials(@Body() dto: SaveZohoMailAppCredentialsDto) {
+    const existing = await this.integrationsService.resolveOAuthAppCredentials(PLATFORM_INTEGRATION_SCOPE, 'zoho_mail');
+    const clientSecret = dto.clientSecret?.trim() || existing?.clientSecret;
+    if (!clientSecret) throw new BadRequestException('Client Secret is required the first time Zoho Mail is configured.');
+    const meta: Record<string, string> = {
+      region: dto.region ?? existing?.meta?.region ?? 'us',
+      enabled: String(dto.enabled ?? existing?.meta?.enabled !== 'false'),
+    };
+    const redirectUri = dto.redirectUri === undefined ? existing?.meta?.redirectUri : dto.redirectUri.trim();
+    if (redirectUri) meta.redirectUri = redirectUri;
+    await this.integrationsService.saveOAuthAppCredentials(PLATFORM_INTEGRATION_SCOPE, 'zoho_mail', {
+      clientId: dto.clientId.trim(),
+      clientSecret,
+      meta,
+    });
+    return this.getZohoMailAppCredentialsStatus();
+  }
+
+  @Get('zoho/app-credentials')
+  async getZohoMailAppCredentialsStatus() {
+    const status = await this.integrationsService.getOAuthAppCredentialsStatus(PLATFORM_INTEGRATION_SCOPE, 'zoho_mail');
+    return {
+      configured: status.configured,
+      clientId: status.clientId,
+      clientSecretMasked: status.clientSecretMasked,
+      region: status.meta?.region || 'us',
+      redirectUri: status.meta?.redirectUri || '',
+      enabled: status.configured ? status.meta?.enabled !== 'false' : false,
+      regions: ZOHO_MAIL_REGIONS.filter((r, i, all) => all.findIndex((x) => x.key === r.key) === i).map((r) => ({ key: r.key, label: r.label })),
+    };
+  }
+
+  @Post('zoho/enabled')
+  async setZohoMailEnabled(@Body() dto: SetZohoMailEnabledDto) {
+    const changed = await this.integrationsService.updateOAuthAppMeta(PLATFORM_INTEGRATION_SCOPE, 'zoho_mail', { enabled: String(dto.enabled) });
+    if (!changed) throw new BadRequestException('Save the Zoho Mail Client ID and Secret first.');
+    return this.getZohoMailAppCredentialsStatus();
   }
 
   // "Configured" (the GET .../status routes above) vs "actually reachable

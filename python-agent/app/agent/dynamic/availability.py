@@ -144,6 +144,16 @@ def _gmail(organization_id, user_id):
     return UNAVAILABLE, "you haven't connected Gmail"
 
 
+def _zoho_mail(organization_id, user_id):
+    from app.memory import zoho_mail_store
+
+    if not zoho_mail_store.app_configured():
+        return UNAVAILABLE, "Zoho Mail isn't set up on this server"
+    if zoho_mail_store.get_connection(user_id, organization_id=organization_id):
+        return OK, ""
+    return UNAVAILABLE, "you haven't connected Zoho Mail"
+
+
 def _web_search(organization_id, user_id):
     # app.tools.search_tool answers "not configured" or "not yet implemented".
     return UNAVAILABLE, "web search isn't implemented yet"
@@ -171,6 +181,7 @@ PROBES = {
     "outlook_lookup": _outlook,
     "calendar_tool": _outlook,
     "gmail_lookup": _gmail,
+    "zoho_mail_lookup": _zoho_mail,
     "web_search": _web_search,
     "employee_lookup": _employee_directory,
     "integration_capabilities": _needs_organization,

@@ -6,7 +6,7 @@ import { Badge, Button, Card, Input, Modal, SectionCard, Skeleton, Switch, Tabs 
 import { billingSettingsAdminService, type BillingSettings } from '@/services/billingSettingsAdminService';
 import { billingCatalogAdminService, type AdminTaxRate } from '@/services/billingCatalogAdminService';
 import { billingMigrationAdminService, type MigrationRunResult } from '@/services/billingMigrationAdminService';
-import { adminIntegrationsService, type AiProvider, type OutlookAppCredentialsStatus } from '@/services/adminIntegrationsService';
+import { adminIntegrationsService, type AiProvider, type OutlookAppCredentialsStatus, type ZohoMailAppCredentialsStatus } from '@/services/adminIntegrationsService';
 import {
   billingProviderPricingAdminService,
   type CreateProviderPricingPayload,
@@ -35,6 +35,7 @@ type TabId =
   | 'providerBudgets'
   | 'gmailOAuth'
   | 'outlookOAuth'
+  | 'zohoMailOAuth'
   | 'xeroOAuth'
   | 'myobOAuth'
   | 'langfuse';
@@ -47,6 +48,7 @@ const TABS: { id: TabId; label: string }[] = [
   { id: 'providerBudgets', label: 'Provider Budgets' },
   { id: 'gmailOAuth', label: 'Gmail OAuth' },
   { id: 'outlookOAuth', label: 'Outlook OAuth' },
+  { id: 'zohoMailOAuth', label: 'Zoho Mail OAuth' },
   { id: 'xeroOAuth', label: 'Xero OAuth' },
   { id: 'myobOAuth', label: 'MYOB OAuth' },
   { id: 'langfuse', label: 'Langfuse' },
@@ -794,6 +796,178 @@ function GmailOAuthTab() {
         <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-4)' }}>
           <Input label="Client ID" value={clientId} onChange={(e) => setClientId(e.target.value)} autoFocus />
           <Input label="Client Secret" type="password" value={clientSecret} onChange={(e) => setClientSecret(e.target.value)} leftIcon={<FiKey />} />
+          <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 'var(--space-2)' }}>
+            <Button variant="ghost" onClick={() => setModalOpen(false)}>
+              Cancel
+            </Button>
+            <Button loading={saving} onClick={save}>
+              Save
+            </Button>
+          </div>
+        </div>
+      </Modal>
+    </div>
+  );
+}
+
+// Zoho Mail's own Zoho API Console app — same card/modal shape as GmailOAuthTab. One platform-wide Client ID/Secret
+// every organization's Zoho mailboxes authorize against (stored encrypted in integration_credentials, never .env).
+// The region only picks where the authorize redirect starts: each mailbox's real data centre is learned at sign-in.
+// The saved secret is never sent back; leaving the field blank on a later save keeps it.
+export function ZohoMailOAuthTab() {
+  const [status, setStatus] = useState<ZohoMailAppCredentialsStatus | 'loading' | 'error'>('loading');
+  const [modalOpen, setModalOpen] = useState(false);
+  const [clientId, setClientId] = useState('');
+  const [clientSecret, setClientSecret] = useState('');
+  const [region, setRegion] = useState('us');
+  const [redirectUri, setRedirectUri] = useState('');
+  const [saving, setSaving] = useState(false);
+  const [toggling, setToggling] = useState(false);
+
+  const load = () => {
+    adminIntegrationsService
+      .getZohoMailAppCredentialsStatus()
+      .then(setStatus)
+      .catch((error) => {
+        setStatus('error');
+        toast.error(extractErrorMessage(error));
+      });
+  };
+
+  useEffect(load, []);
+
+  const current = status !== 'loading' && status !== 'error' ? status : undefined;
+  const configured = !!current?.configured;
+
+  const openModal = () => {
+    setClientId(current?.clientId ?? '');
+    setClientSecret('');
+    setRegion(current?.region ?? 'us');
+    setRedirectUri(current?.redirectUri ?? '');
+    setModalOpen(true);
+  };
+
+  const save = async () => {
+    if (clientId.trim().length < 10) {
+      toast.error('Enter the Client ID.');
+      return;
+    }
+    if (!configured && clientSecret.trim().length < 10) {
+      toast.error('Enter the Client Secret.');
+      return;
+    }
+    setSaving(true);
+    try {
+      const saved = await adminIntegrationsService.saveZohoMailAppCredentials({
+        clientId: clientId.trim(),
+        ...(clientSecret.trim() ? { clientSecret: clientSecret.trim() } : {}),
+        region,
+        redirectUri: redirectUri.trim(),
+      });
+      setStatus(saved);
+      toast.success('Zoho Mail OAuth app saved.');
+      setModalOpen(false);
+      setClientSecret('');
+    } catch (error) {
+      toast.error(extractErrorMessage(error));
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const toggleEnabled = async (enabled: boolean) => {
+    setToggling(true);
+    try {
+      setStatus(await adminIntegrationsService.setZohoMailEnabled(enabled));
+      toast.success(enabled ? 'Zoho Mail turned on for every organization.' : 'Zoho Mail turned off. Connected mailboxes are kept.');
+    } catch (error) {
+      toast.error(extractErrorMessage(error));
+    } finally {
+      setToggling(false);
+    }
+  };
+
+  return (
+    <div style={{ maxWidth: 420 }}>
+      <Card className={integrationsStyles.card}>
+        <div className={integrationsStyles.cardHeader}>
+          <span className={integrationsStyles.logoTile}>
+            <img src="/integrations/zoho.svg" alt="" />
+          </span>
+          <div className={integrationsStyles.cardTitleRow}>
+            <div className={integrationsStyles.cardName}>Zoho Mail OAuth App</div>
+            <div className={integrationsStyles.cardCategory}>Zoho API Console</div>
+          </div>
+          {status === 'loading' && <Badge variant="neutral">Checking...</Badge>}
+          {status === 'error' && <Badge variant="danger" dot>Error</Badge>}
+          {current && (
+            <Badge variant={configured && current.enabled ? 'success' : 'neutral'} dot>
+              {!configured ? 'Not configured' : current.enabled ? 'Enabled' : 'Disabled'}
+            </Badge>
+          )}
+        </div>
+        <p className={integrationsStyles.cardDescription}>
+          The one Zoho API Console app every organization's Zoho Mail connections authorize against. Each person signs in
+          to their own Zoho account; HaiVE finds their data centre (India, US, Europe and others) automatically.
+        </p>
+        {current && configured && (
+          <>
+            <div className={integrationsStyles.keyPreview}>Client ID: {current.clientId}</div>
+            <div className={integrationsStyles.keyPreview}>Client Secret: {current.clientSecretMasked}</div>
+            <div className={integrationsStyles.keyPreview}>Redirect URI: {current.redirectUri || 'PUBLIC_API_BASE_URL + /integrations/zoho/callback'}</div>
+            <Switch
+              checked={current.enabled}
+              onChange={toggleEnabled}
+              disabled={toggling}
+              label="Enable Zoho Mail"
+              description="Off hides Connect for everyone; mailboxes already connected are kept."
+            />
+          </>
+        )}
+        <div className={integrationsStyles.cardFooter}>
+          <Button size="sm" leftIcon={<FiKey />} onClick={openModal}>
+            {configured ? 'Replace Credentials' : 'Connect'}
+          </Button>
+        </div>
+      </Card>
+
+      <Modal
+        open={modalOpen}
+        onClose={() => setModalOpen(false)}
+        title="Zoho Mail OAuth App"
+        description="From the Zoho API Console (api-console.zoho.com), a Server-based Application. Add the redirect URI below to the app. The Client Secret is encrypted at rest and never shown again."
+      >
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-4)' }}>
+          <Input label="Client ID" value={clientId} onChange={(e) => setClientId(e.target.value)} autoFocus />
+          <Input
+            label="Client Secret"
+            type="password"
+            value={clientSecret}
+            onChange={(e) => setClientSecret(e.target.value)}
+            leftIcon={<FiKey />}
+            hint={configured ? 'Leave blank to keep the saved secret.' : undefined}
+          />
+          <label style={{ fontSize: 'var(--text-sm)', display: 'flex', flexDirection: 'column', gap: 4 }}>
+            Data centre the app is registered in
+            <select
+              value={region}
+              onChange={(e) => setRegion(e.target.value)}
+              style={{ padding: 'var(--space-2)', borderRadius: 'var(--radius-md)', border: '1px solid var(--color-border)' }}
+            >
+              {(current?.regions ?? [{ key: 'us', label: 'United States (.com)' }]).map((r) => (
+                <option key={r.key} value={r.key}>
+                  {r.label}
+                </option>
+              ))}
+            </select>
+          </label>
+          <Input
+            label="Redirect URI (optional)"
+            value={redirectUri}
+            onChange={(e) => setRedirectUri(e.target.value)}
+            placeholder="https://api.your-domain.com/integrations/zoho/callback"
+            hint="Leave blank to use the backend's public address. It must match the URI registered in the Zoho API Console."
+          />
           <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 'var(--space-2)' }}>
             <Button variant="ghost" onClick={() => setModalOpen(false)}>
               Cancel
@@ -1655,6 +1829,7 @@ export function AdminSettingsPage() {
       {tab === 'providerBudgets' && <ProviderBudgetsTab />}
       {tab === 'gmailOAuth' && <GmailOAuthTab />}
       {tab === 'outlookOAuth' && <OutlookOAuthTab />}
+      {tab === 'zohoMailOAuth' && <ZohoMailOAuthTab />}
       {tab === 'xeroOAuth' && <XeroOAuthTab />}
       {tab === 'myobOAuth' && <MyobOAuthTab />}
       {tab === 'langfuse' && <LangfuseConfigTab />}

@@ -20,6 +20,7 @@ export const TOOL_PICKER_OPTIONS: { name: string; label: string }[] = [
   { name: 'gorilladash_action', label: 'Gorilla Dash (create / update leads, email)' },
   { name: 'outlook_lookup', label: 'Outlook' },
   { name: 'gmail_lookup', label: 'Gmail' },
+  { name: 'zoho_mail_lookup', label: 'Zoho Mail' },
   { name: 'send_whatsapp_message', label: 'Send WhatsApp' },
   { name: 'calendar_tool', label: 'Calendar' },
   { name: 'employee_lookup', label: 'Employee Directory' },

@@ -245,6 +245,14 @@ export class IntegrationsService {
     );
   }
 
+  /** Merges keys into an already-saved OAuth app's meta without touching its Client ID/Secret. False if none is saved. */
+  async updateOAuthAppMeta(organizationId: string, provider: string, meta: Record<string, string>): Promise<boolean> {
+    const set: Record<string, string> = {};
+    for (const [key, value] of Object.entries(meta)) set[`oauthMeta.${key}`] = value;
+    const res = await this.credentialModel.updateOne({ organizationId, provider, oauthClientId: { $exists: true } }, { $set: set });
+    return res.matchedCount > 0;
+  }
+
   /** Status for the credential-entry modal — never returns the real secret,
    * only whether one is on file and a fixed masked placeholder, same
    * "don't even decrypt just to mask" approach status()/listCustom() above

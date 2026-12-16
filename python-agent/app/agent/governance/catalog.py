@@ -15,7 +15,7 @@ from app.agent.dynamic import capabilities as capability_module
 from app.agent.dynamic import tool_policy
 
 INTEGRATIONS = (
-    "crm", "outlook", "gmail", "email_smtp", "whatsapp", "gorilladash", "zapier", "custom_integrations",
+    "crm", "outlook", "gmail", "zoho_mail", "email_smtp", "whatsapp", "gorilladash", "zapier", "custom_integrations",
     "web_search", "internal",
 )
 DATA_CATEGORIES = ("crm", "email", "calendar", "documents", "business_data", "employees", "external", "internal")
@@ -48,6 +48,7 @@ TOOLS: dict[str, tuple[str, str, str]] = {
     "send_whatsapp_message": ("whatsapp", "external", "communication"),
     "web_search": ("web_search", "external", "integration"),
     "zapier": ("zapier", "external", "integration"),
+    "zoho_mail_lookup": ("zoho_mail", "email", "integration"),
 }
 UNKNOWN_TOOL = ("unknown", "external", "integration")
 

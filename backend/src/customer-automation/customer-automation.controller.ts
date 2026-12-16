@@ -1,4 +1,4 @@
-import { BadRequestException, Body, Controller, Get, Param, Patch, Post, Put, Query, UseGuards } from '@nestjs/common';
+import { BadRequestException, Body, Controller, Get, Optional, Param, Patch, Post, Put, Query, UseGuards } from '@nestjs/common';
 import { Throttle } from '@nestjs/throttler';
 import { Type } from 'class-transformer';
 import { ArrayMaxSize, IsArray, IsBoolean, IsIn, IsInt, IsNumber, IsOptional, IsString, Matches, Max, MaxLength, Min } from 'class-validator';
@@ -13,6 +13,7 @@ import { ACCOUNTING_PROVIDERS, AccountingProvider } from '../customer-intelligen
 import { AccountingPaymentsService } from './accounting-payments.service';
 import { FollowUpAutomationService } from './follow-up-automation.service';
 import { GmailCustomerSyncService } from './gmail-customer-sync.service';
+import { ZohoCustomerSyncService } from './zoho-customer-sync.service';
 import { JobAutomationService } from './job-automation.service';
 import { RemittanceService } from './remittance.service';
 import { RemittanceAction } from './remittance';
@@ -81,6 +82,7 @@ export class CustomerAutomationController {
     private automation: FollowUpAutomationService,
     private syncStatus: SyncStatusService,
     private jobAutomation: JobAutomationService,
+    @Optional() private zohoMail?: ZohoCustomerSyncService,
   ) {}
 
   @Get('sync-status')
@@ -103,6 +105,14 @@ export class CustomerAutomationController {
   @Permission('customers', 'edit')
   async syncGmail(@CurrentUser() user: JwtPayload) {
     return this.gmail.syncUser(user.sub);
+  }
+
+  // The caller's own Zoho Mail mailboxes, now (otherwise every 15 minutes).
+  @Post('sync/zoho')
+  @Throttle({ default: { limit: 4, ttl: 60_000 } })
+  @Permission('customers', 'edit')
+  async syncZohoMail(@CurrentUser() user: JwtPayload) {
+    return this.zohoMail ? this.zohoMail.syncUser(user.sub) : [];
   }
 
   // ---- remittances ----------------------------------------------------------------------------------------------

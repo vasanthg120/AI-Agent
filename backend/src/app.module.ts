@@ -17,6 +17,7 @@ import { DocumentsModule } from './documents/documents.module';
 import { CrmModule } from './crm/crm.module';
 import { OutlookModule } from './outlook/outlook.module';
 import { GmailModule } from './gmail/gmail.module';
+import { ZohoMailModule } from './zoho-mail/zoho-mail.module';
 import { IntegrationsModule } from './integrations/integrations.module';
 import { StoreSettingsModule } from './store-settings/store-settings.module';
 import { AgentRolesModule } from './agent-roles/agent-roles.module';
@@ -110,6 +111,7 @@ import { ModulePermissionInterceptor } from './common/permissions/module-permiss
     CrmModule,
     OutlookModule,
     GmailModule,
+    ZohoMailModule,
     IntegrationsModule,
     StoreSettingsModule,
     AgentRolesModule,

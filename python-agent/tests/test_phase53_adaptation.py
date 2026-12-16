@@ -220,8 +220,9 @@ class AdaptationTest(WorkflowTest):
         )))
         step = self.step(done, "mail")
         self.assertEqual(done["status"], "completed")
-        self.assertEqual((step["specialist"], step["tools"]), ("communication", ["outlook_lookup"]))
-        self.assertEqual(self.leaf_states[0]["allowed_tools"], ["outlook_lookup"])
+        # The step moves to every other available provider of the capability: Outlook, and now Zoho Mail too.
+        self.assertEqual((step["specialist"], step["tools"]), ("communication", ["outlook_lookup", "zoho_mail_lookup"]))
+        self.assertEqual(self.leaf_states[0]["allowed_tools"], ["outlook_lookup", "zoho_mail_lookup"])
 
     def test_reassignment_never_gives_a_tool_the_user_may_not_use(self):
         self.access = availability.UserAccess("permissions", frozenset({"customers:view"}))

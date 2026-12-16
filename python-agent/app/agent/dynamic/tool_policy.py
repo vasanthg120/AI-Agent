@@ -50,6 +50,7 @@ TOOL_CLASSIFICATION: dict[str, str] = {
     "crm_tag": READ_ONLY,
     "employee_lookup": READ_ONLY,
     "gmail_lookup": READ_ONLY,
+    "zoho_mail_lookup": READ_ONLY,
     "gorilladash_lookup": READ_ONLY,
     "integration_capabilities": READ_ONLY,
     "outlook_lookup": READ_ONLY,

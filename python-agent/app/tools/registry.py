@@ -34,6 +34,7 @@ from app.tools import (
     search_tool,
     whatsapp_tool,
     zapier_tool,
+    zoho_mail_tool,
 )
 
 _MODULES = [
@@ -46,6 +47,7 @@ _MODULES = [
     crm_quote_tool,
     outlook_tool,
     gmail_tool,
+    zoho_mail_tool,
     whatsapp_tool,
     calendar_tool,
     employee_tool,

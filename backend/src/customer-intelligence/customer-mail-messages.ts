@@ -9,7 +9,7 @@ export const CUSTOMER_MAIL = 'customer_mail_messages';
 export interface CustomerMailRecord {
   organizationId: string;
   userId: string;
-  provider: 'gmail';
+  provider: 'gmail' | 'zoho';
   mailboxEmail: string;
   externalMessageId: string;
   threadId?: string;
@@ -84,4 +84,54 @@ export function answeredAt(received: { threadId?: string; at: Date }, sent: { th
   if (!received.threadId) return undefined;
   const replies = sent.filter((s) => s.threadId === received.threadId && s.at.getTime() > received.at.getTime()).map((s) => s.at.getTime());
   return replies.length ? new Date(Math.min(...replies)) : undefined;
+}
+
+/** One row of Zoho Mail's messages/view list (headers only — the list's `summary` snippet is deliberately ignored). */
+export interface ZohoListMessage {
+  messageId?: string | number;
+  threadId?: string | number;
+  fromAddress?: string;
+  sender?: string;
+  toAddress?: string;
+  ccAddress?: string;
+  subject?: string;
+  receivedTime?: string | number;
+  sentDateTime?: string | number;
+}
+
+/**
+ * One Zoho Mail list row → the same customer mail record Gmail produces (provider 'zoho'), or null when it does not
+ * involve a known customer. The folder the row was listed from decides the direction (Zoho's list has no label set).
+ */
+export function zohoMessageRecord(
+  input: { organizationId: string; userId: string; mailboxEmail: string; customerKeys: Set<string>; direction: 'received' | 'sent' },
+  message: ZohoListMessage,
+): CustomerMailRecord | null {
+  if (message.messageId === undefined || message.messageId === null || `${message.messageId}` === '') return null;
+  const mailbox = emailKey(input.mailboxEmail);
+  const from = addressesIn(message.fromAddress)[0] ?? '';
+  const to = addressesIn(message.toAddress);
+  const cc = addressesIn(message.ccAddress);
+  const sent = input.direction === 'sent';
+  const others = (sent ? [...to, ...cc] : [from]).filter((a) => a && a !== mailbox);
+  const customerAddresses = others.filter((a) => input.customerKeys.has(a));
+  if (customerAddresses.length === 0) return null;
+  const ms = Number(sent ? (message.sentDateTime ?? message.receivedTime) : (message.receivedTime ?? message.sentDateTime));
+  const at = new Date(ms);
+  if (!Number.isFinite(ms) || ms <= 0 || Number.isNaN(at.getTime())) return null;
+  return {
+    organizationId: input.organizationId,
+    userId: input.userId,
+    provider: 'zoho',
+    mailboxEmail: mailbox,
+    externalMessageId: `${message.messageId}`,
+    ...(message.threadId !== undefined && `${message.threadId}` ? { threadId: `${message.threadId}` } : {}),
+    direction: input.direction,
+    fromAddress: from,
+    toAddresses: to,
+    ccAddresses: cc,
+    customerAddresses,
+    subject: (message.subject ?? '').replace(/&amp;/g, '&').slice(0, 500),
+    at,
+  };
 }
