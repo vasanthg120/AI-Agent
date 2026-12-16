@@ -37,7 +37,7 @@
     "ioredis": "^5.11.1",
     "json2csv": "^5.0.7",
     "mongodb": "^6.21.0",
-    "mongoose": "^8.24.1",
+    "mongoose": "^9.13.4",
     "nodemailer": "^6.9.16",
     "otplib": "^12.0.1",
     "passport": "^0.7.0",
