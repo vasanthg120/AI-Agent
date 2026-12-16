@@ -22,7 +22,7 @@ Risk rating = likelihood × impact for HAIVE's use, on a scale of Low / Medium /
 | Microsoft (Graph / Outlook) | Mail, calendar, admin consent | Mailbox access via OAuth | Per-user/tenant OAuth tokens (encrypted) | Not verified | High | Admin-consent flow hardened (H-1) |
 | Xero, Zoho (CRM/Books/Payroll), Salesforce, Square, MYOB | CRM/accounting/payroll integrations | Customer financial, payroll and CRM data | Per-org OAuth tokens (encrypted) | Not verified | High | Payroll data is sensitive personal data |
 | Zapier (MCP) | Customer-defined automations | Data passed to Zaps | Per-org credentials | Not verified | Medium | Actions require approval in an earlier turn |
-| GorillaDash, Hoops, ProspectConnect, CRM API (`CRM_API_KEY`) | CRM sources/actions | CRM records | API keys | Not verified | Medium | Outbound actions gated (C-1) |
+| GorillaDash, Hoops, Pantheras CRM, CRM API (`CRM_API_KEY`) | CRM sources/actions | CRM records | API keys | Not verified | Medium | Outbound actions gated (C-1) |
 | Twilio, Plivo | Calling, call recordings | Phone numbers, call audio/transcripts | Account credentials. Webhook signatures verified | Not verified | High | Call recordings are sensitive |
 | WhatsApp Business (Meta) | Outbound messages (`WHATSAPP_ACCESS_TOKEN`) | Phone numbers, message content | Platform access token | Not verified | Medium | Gated (C-1) |
 | SMTP provider (`SMTP_HOST`) | Platform email | Recipients, email content | SMTP credentials | Not verified | Medium | Gated (C-1). Configure SPF/DKIM/DMARC |

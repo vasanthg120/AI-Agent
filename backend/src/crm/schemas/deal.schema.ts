@@ -52,7 +52,7 @@ export class Deal {
   // --- External CRM owner mapping (provider-agnostic) ---
   //
   // The raw owner/assigned-user identifier straight from whichever external
-  // CRM this deal was synced from (e.g. ProspectConnect's own internal
+  // CRM this deal was synced from (e.g. Pantheras CRM's own internal
   // "sales_person" id) — never assumed to correspond to anything in this
   // app on its own. A real user id space belonging to a DIFFERENT system;
   // resolving it into a trustworthy `ownerId` above requires an explicit
@@ -71,7 +71,7 @@ export class Deal {
   // when the provider's API happens to return one alongside the raw id) —
   // shown in the mapping UI so an admin isn't asked to map a bare id string
   // blind. Never guaranteed non-null; the UI must fall back to the raw ref.
-  // ProspectConnect's deal endpoint never returns a name directly (sales_person
+  // Pantheras CRM's deal endpoint never returns a name directly (sales_person
   // is a bare id) — crm_mongo_sync.py populates this by cross-referencing the
   // same CRM user id against Quote.quoteOwnerLabel (see quote.schema.ts),
   // since the quotes endpoint DOES return a nested name for that same id

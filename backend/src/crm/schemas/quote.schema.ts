@@ -99,7 +99,7 @@ export class Quote {
   @Prop()
   quoteOwner?: string;
 
-  // Best-effort human-readable label for quoteOwner — ProspectConnect's
+  // Best-effort human-readable label for quoteOwner — Pantheras CRM's
   // quotes endpoint returns quote_owner as a nested {id, name, ...} profile
   // object (unlike deals, which only ever expose a bare sales_person id; see
   // deal.schema.ts's externalOwnerLabel comment). crm_mongo_sync.py captures

@@ -232,7 +232,7 @@ footer{max-width:840px;padding-top:26px;border-top:1px solid var(--line);color:v
 
       <p><strong>Haive is a real, working, multi-tenant SaaS product — not a demo.</strong> It has bcrypt+JWT
       auth with session revocation and 2FA, a genuine multi-tier CRM integration against an external product
-      called <strong>ProspectConnect</strong>, a working Microsoft Graph OAuth2 flow with encrypted token storage,
+      called <strong>Pantheras CRM</strong>, a working Microsoft Graph OAuth2 flow with encrypted token storage,
       a metered credit-billing system wired to Stripe/Razorpay/Cashfree, an org-scoped RAG pipeline over Qdrant,
       and a Claude-based tool-calling agent loop that can read and write real CRM, calendar, email and WhatsApp
       data. This is materially more built than a typical "AI chat wrapper."</p>
@@ -254,7 +254,7 @@ footer{max-width:840px;padding-top:26px;border-top:1px solid var(--line);color:v
       backend modules while the two areas that most directly gate revenue — <strong>lead/deal intelligence</strong>
       and <strong>test coverage on anything except billing</strong> — are comparatively thin.</p>
 
-      <p><strong>There is no first-class "Lead" concept.</strong> The product speaks ProspectConnect's own
+      <p><strong>There is no first-class "Lead" concept.</strong> The product speaks Pantheras CRM's own
       vocabulary — contacts, deals, accounts, quotes — and approximates lead-funnel tracking through
       email-intent classification (<code>email-preclassification.util.ts</code>) feeding an
       "enquiry-conversion" analytics view. There is no lead score, no qualification stage, no assignment
@@ -301,7 +301,7 @@ footer{max-width:840px;padding-top:26px;border-top:1px solid var(--line);color:v
         <tbody>
           <tr><td>OpenAI + Gemini smart router</td><td>Anthropic Claude + Groq; no OpenAI/Gemini client exists</td><td class="file">app/agent/anthropic_client.py, groq_client.py, router.py</td></tr>
           <tr><td>9 tools registered</td><td>20 tools registered</td><td class="file">app/tools/registry.py</td></tr>
-          <tr><td>CRM module "stubbed"</td><td>Real 4-tier integration against ProspectConnect + native fallback</td><td class="file">app/integrations/prospectconnect.py</td></tr>
+          <tr><td>CRM module "stubbed"</td><td>Real 4-tier integration against Pantheras CRM + native fallback</td><td class="file">app/integrations/prospectconnect.py</td></tr>
           <tr><td>Outlook "stubbed", swap in OAuth2 later</td><td>Real MS Graph OAuth2, token refresh, AES-encrypted storage; one read path still returns placeholder data</td><td class="file">app/memory/outlook_store.py, backend/src/outlook/outlook.service.ts:87-99</td></tr>
           <tr><td>Redis "wired in for future work, nothing consumes it yet"</td><td>Consumed today by the per-tool rate limiter and a cache module</td><td class="file">app/memory/rate_limiter.py, app/cache/</td></tr>
           <tr><td>No billing mentioned</td><td>Full credit-metering + Stripe/Razorpay/Cashfree gateway system</td><td class="file">backend/src/billing/* (24 files)</td></tr>
@@ -385,7 +385,7 @@ footer{max-width:840px;padding-top:26px;border-top:1px solid var(--line);color:v
         <tbody>
           <tr><td>POST</td><td><code>/auth/register</code></td><td>Create org + owner user</td><td>Public, throttled</td><td>✅</td><td>—</td><td>—</td><td><span class="badge b-ok">✅</span></td></tr>
           <tr><td>POST</td><td><code>/auth/login</code></td><td>Password → JWT (or 2FA challenge)</td><td>Public, throttled</td><td>✅</td><td>—</td><td>—</td><td><span class="badge b-ok">✅</span></td></tr>
-          <tr><td>POST</td><td><code>/crm/deal/getDealsByBusinessId</code></td><td>List/search deals (native CRM bridge — mirrors ProspectConnect's own contract)</td><td>JWT</td><td>—</td><td>proxies to ProspectConnect or self</td><td>✅ read by <code>crm_deal_tool.py</code></td><td><span class="badge b-ok">✅</span></td></tr>
+          <tr><td>POST</td><td><code>/crm/deal/getDealsByBusinessId</code></td><td>List/search deals (native CRM bridge — mirrors Pantheras CRM's own contract)</td><td>JWT</td><td>—</td><td>proxies to Pantheras CRM or self</td><td>✅ read by <code>crm_deal_tool.py</code></td><td><span class="badge b-ok">✅</span></td></tr>
           <tr><td>POST</td><td><code>/crm/contact/upsert</code></td><td>Create/update a contact</td><td>JWT</td><td>—</td><td>✅</td><td>✅ via <code>integration_execute_tool</code></td><td><span class="badge b-ok">✅</span></td></tr>
           <tr><td>GET</td><td><code>/sales-targets/achievement</code></td><td>Target vs. actual, scoped</td><td>JWT + <code>admin</code> role</td><td>✅</td><td>—</td><td>—</td><td><span class="badge b-ok">✅ (was missing RolesGuard — since fixed)</span></td></tr>
           <tr><td>POST</td><td><code>/business-intelligence/ai-followup-summary/generate</code></td><td>LLM-generated org-wide follow-up narrative, daily cache</td><td>JWT + owner/admin/manager</td><td>✅</td><td>—</td><td>✅ real LLM call</td><td><span class="badge b-ok">✅</span></td></tr>
@@ -525,11 +525,11 @@ footer{max-width:840px;padding-top:26px;border-top:1px solid var(--line);color:v
       <div class="twrap"><table>
         <thead><tr><th>Capability</th><th>Status</th><th>Reality</th></tr></thead>
         <tbody>
-          <tr><td>Lead creation</td><td><span class="badge b-missing">🔴 Missing</span></td><td>No lead entity anywhere; only contacts/deals via ProspectConnect</td></tr>
+          <tr><td>Lead creation</td><td><span class="badge b-missing">🔴 Missing</span></td><td>No lead entity anywhere; only contacts/deals via Pantheras CRM</td></tr>
           <tr><td>Lead scoring / qualification</td><td><span class="badge b-missing">🔴 Missing</span></td><td>No scoring model, no BANT/MEDDIC-style qualification field found</td></tr>
           <tr><td>Lead assignment</td><td><span class="badge b-partial">🟡 Adjacent</span></td><td><code>DealAssignmentSettings</code> exists for deals, not leads specifically</td></tr>
           <tr><td>Customer profiles / history</td><td><span class="badge b-ok">✅</span></td><td>Real, via CRM contacts + <code>customer-activity.controller.ts</code> + email timeline</td></tr>
-          <tr><td>Pipeline / deal tracking</td><td><span class="badge b-ok">✅</span></td><td>Real, sourced live from ProspectConnect (<code>crm_deal_tool.py</code>)</td></tr>
+          <tr><td>Pipeline / deal tracking</td><td><span class="badge b-ok">✅</span></td><td>Real, sourced live from Pantheras CRM (<code>crm_deal_tool.py</code>)</td></tr>
           <tr><td>Forecasting / probability</td><td><span class="badge b-unk">❓</span></td><td>Not found in any BI module inspected — likely absent, not confirmed absent</td></tr>
           <tr><td>Conversion analysis</td><td><span class="badge b-ok">✅</span></td><td><code>enquiry-conversion.controller.ts</code> — the closest thing to lead-funnel analytics</td></tr>
           <tr><td>Sales performance / targets</td><td><span class="badge b-ok">✅</span></td><td><code>sales-target.controller.ts</code>, RBAC-scoped, real</td></tr>
@@ -552,7 +552,7 @@ footer{max-width:840px;padding-top:26px;border-top:1px solid var(--line);color:v
       <div class="twrap"><table>
         <thead><tr><th>Integration</th><th>Configured</th><th>Backend</th><th>Python Agent</th><th>Frontend</th><th>Auth</th><th>Functional</th></tr></thead>
         <tbody>
-          <tr><td>ProspectConnect CRM</td><td>✅</td><td>✅</td><td>✅</td><td>✅</td><td>API key / bearer, 4-tier resolution + native fallback</td><td><span class="badge b-ok">✅</span></td></tr>
+          <tr><td>Pantheras CRM</td><td>✅</td><td>✅</td><td>✅</td><td>✅</td><td>API key / bearer, 4-tier resolution + native fallback</td><td><span class="badge b-ok">✅</span></td></tr>
           <tr><td>Microsoft Outlook / Graph</td><td>✅</td><td>✅</td><td>✅</td><td>✅</td><td>Multi-tenant OAuth2, encrypted refresh token</td><td><span class="badge b-partial">🟡 OAuth real, one read stubbed</span></td></tr>
           <tr><td>Gmail</td><td>✅</td><td>✅</td><td>✅</td><td>❓ not traced</td><td>OAuth</td><td><span class="badge b-ok">✅ per code</span></td></tr>
           <tr><td>Email (SMTP send)</td><td>env-dependent</td><td>—</td><td>✅</td><td>—</td><td>SMTP creds</td><td><span class="badge b-ok">✅ when configured</span></td></tr>
@@ -575,7 +575,7 @@ footer{max-width:840px;padding-top:26px;border-top:1px solid var(--line);color:v
       (user-private uploads), <code>finance_document</code> and <code>business_knowledge_document</code>/
       <code>business_profile</code> (org-wide), and <code>memory</code> (per-user long-term facts) — a clean,
       consistent tenant-isolation pattern rather than one shared unscoped bucket (<code>app/rag/retriever.py</code>).
-      Redis backs the tool-call rate limiter and a cache layer for cacheable ProspectConnect reads
+      Redis backs the tool-call rate limiter and a cache layer for cacheable Pantheras CRM reads
       (<code>app/cache/</code>, <code>prospectconnect.py</code>'s <code>_CACHEABLE_PATHS</code>).</p>
       <p><strong>Missing for a production sales agent:</strong> no dedicated lead entity/collection (§8); no
       "agent execution history" collection distinct from tracing spans (§7); index coverage on the 73 schemas
@@ -619,7 +619,7 @@ footer{max-width:840px;padding-top:26px;border-top:1px solid var(--line);color:v
     <section id="s13">
       <h2><span class="sec-num">13</span> Code Quality Audit</h2>
       <p>Code quality is notably above average for a project this size — comments consistently explain
-      <em>why</em> (a documented ProspectConnect quirk in <code>crm_deal_tool.py</code>, the CrewAI/Starlette
+      <em>why</em> (a documented Pantheras CRM quirk in <code>crm_deal_tool.py</code>, the CrewAI/Starlette
       pin conflict in <code>requirements.txt</code>, the Windows console encoding workaround in
       <code>main.py</code>), and several comments record a bug that was found and fixed rather than just the
       current state. The main structural risks are scale-driven, not craft-driven: 31 backend modules and 20
@@ -670,7 +670,7 @@ footer{max-width:840px;padding-top:26px;border-top:1px solid var(--line);color:v
     <!-- ============ 16-21 FEATURE STATUS LISTS ============ -->
     <section id="s16">
       <h2><span class="sec-num">16</span> Implemented Features</h2>
-      <p>JWT auth + 2FA + session revocation · multi-tenant org model · ProspectConnect CRM (contacts, deals,
+      <p>JWT auth + 2FA + session revocation · multi-tenant org model · Pantheras CRM (contacts, deals,
       accounts, notes, tags, products, quotes) · MS Graph OAuth2 with encrypted refresh · Gmail integration ·
       real SMTP + WhatsApp send · credit-based billing with Stripe/Razorpay/Cashfree · Claude+Groq routed chat
       with streaming and cancellation · persona-scoped tool access · tenant-isolated RAG over Qdrant · long-term
@@ -823,7 +823,7 @@ footer{max-width:840px;padding-top:26px;border-top:1px solid var(--line);color:v
 
     <footer>
       Audit performed via static source review of the repository at commit <code>7048c840f</code> (branch
-      <code>main</code>) — no live requests were made against any external system (ProspectConnect, Microsoft
+      <code>main</code>) — no live requests were made against any external system (Pantheras CRM, Microsoft
       Graph, Stripe, etc.) during this review. Findings marked <span class="badge b-unk">❓</span> reflect code
       that was not traced deeply enough for a firm verdict, not confirmed absence.
     </footer>

@@ -593,3 +593,54 @@ export function dailyReportEmail(
 
   return { subject, html, text };
 }
+
+/** A website "Contact us" enquiry, sent to HaiVE's own team. Every field is visitor input, so all of it is escaped. */
+export interface ContactInquiryEmailFields {
+  fullName: string;
+  email: string;
+  companyName: string;
+  phone: string;
+  companyWebsite?: string;
+  industry: string;
+  employees?: string;
+  subject: string;
+  message: string;
+  reference: string;
+}
+
+export function contactInquiryEmail(f: ContactInquiryEmailFields): EmailContent {
+  const rows = (
+    [
+      ['Name', f.fullName],
+      ['Business email', f.email],
+      ['Company', f.companyName],
+      ['Phone', f.phone],
+      ['Website', f.companyWebsite],
+      ['Industry', f.industry],
+      ['Employees', f.employees],
+      ['Reference', f.reference],
+    ] as [string, string | undefined][]
+  ).filter((row): row is [string, string] => !!row[1] && !!row[1].trim());
+  const table = `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin:0 0 18px 0;">
+      ${rows
+        .map(
+          ([k, v]) => `<tr>
+        <td valign="top" width="130" style="padding:6px 0;font-family:${FONT};font-size:13px;line-height:20px;color:${C.muted};">${k}</td>
+        <td valign="top" style="padding:6px 0;font-family:${FONT};font-size:14px;line-height:20px;color:${C.ink};">${escapeHtml(v.trim())}</td>
+      </tr>`,
+        )
+        .join('')}
+    </table>`;
+  return {
+    // Header-safe: no line breaks from the visitor's subject.
+    subject: `Website enquiry: ${f.subject.replace(/[\r\n]+/g, ' ')}`.slice(0, 160),
+    html: shell({
+      preview: `${f.fullName} at ${f.companyName}: ${f.message.slice(0, 120)}`,
+      eyebrow: 'Website enquiry',
+      title: escapeHtml(f.subject),
+      body: `${table}${note(escapeMultiline(f.message.trim()))}`,
+      footer: 'Sent from the Contact Us form on the HaiVE website. Reply to this email to answer the sender directly.',
+    }),
+    text: plain([`Website enquiry: ${f.subject}`, '', ...rows.map(([k, v]) => `${k}: ${v.trim()}`), '', f.message.trim()]),
+  };
+}

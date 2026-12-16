@@ -7,8 +7,15 @@ import { RequireFeature, RequireModule, RequireRole } from './RequireRole';
 import { BlockRole } from './BlockRole';
 import { Spinner } from '@/components/ui';
 import { ROUTES } from '@/constants/routes';
-import { useAuthStore } from '@/stores/authStore';
-import { homePath } from '@/utils/access';
+import { MARKETING_ROUTES } from '@/features/marketing/content/site';
+import { MarketingGate } from '@/features/marketing/MarketingGate';
+
+// The public website (features/marketing): its own layout, no session needed.
+const MarketingHomePage = lazy(() => import('@/features/marketing/pages/HomePage').then((m) => ({ default: m.HomePage })));
+const ProductPage = lazy(() => import('@/features/marketing/pages/ProductPage').then((m) => ({ default: m.ProductPage })));
+const ContactPage = lazy(() => import('@/features/marketing/pages/ContactPage').then((m) => ({ default: m.ContactPage })));
+const PrivacyPage = lazy(() => import('@/features/marketing/pages/PrivacyPage').then((m) => ({ default: m.PrivacyPage })));
+const TermsPage = lazy(() => import('@/features/marketing/pages/TermsPage').then((m) => ({ default: m.TermsPage })));
 
 const AdminRoutes = lazy(() => import('@/features/admin-haive/AdminRoutes').then((m) => ({ default: m.AdminRoutes })));
 
@@ -158,16 +165,20 @@ function PageFallback() {
   );
 }
 
-/** "/" lands each person on their home: Haive's Home (an AI-role account: its chat). */
-function HomeRedirect() {
-  const user = useAuthStore((state) => state.user);
-  return <Navigate to={homePath(user)} replace />;
-}
-
 export function AppRoutes() {
   return (
     <Suspense fallback={<PageFallback />}>
       <Routes>
+        {/* The public website. "/" is gated (see MarketingGate); the other pages
+            are open to everyone, signed in or not. */}
+        <Route element={<MarketingGate />}>
+          <Route index element={<MarketingHomePage />} />
+          <Route path={MARKETING_ROUTES.product} element={<ProductPage />} />
+          <Route path={MARKETING_ROUTES.contact} element={<ContactPage />} />
+          <Route path={MARKETING_ROUTES.privacy} element={<PrivacyPage />} />
+          <Route path={MARKETING_ROUTES.terms} element={<TermsPage />} />
+        </Route>
+
         <Route element={<PublicOnlyRoute />}>
           <Route
             path={ROUTES.login}
@@ -197,7 +208,6 @@ export function AppRoutes() {
 
         <Route element={<ProtectedRoute />}>
           <Route element={<AppLayout />}>
-            <Route index element={<HomeRedirect />} />
             {/* Haive's three places, one page: Home, My Actions and Haive at Work (same URLs as before). */}
             <Route path={ROUTES.commandCenter} element={<CommandCenterPage />} />
             <Route path={ROUTES.actionCenter} element={<CommandCenterPage />} />

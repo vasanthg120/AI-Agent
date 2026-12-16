@@ -93,13 +93,15 @@ export class MailService {
   /** Sends one email and says what happened — never throws. Logged either way:
    * "accepted by SMTP server" means it left HaiVE (spam folders are then the
    * receiving side's business); anything else says why it didn't. */
-  private async deliver(to: string, { subject, html, text }: EmailContent, brand?: EmailBrand): Promise<MailDelivery> {
+  private async deliver(to: string, { subject, html, text }: EmailContent, brand?: EmailBrand, replyTo?: string): Promise<MailDelivery> {
     if (!this.transporter) {
       this.logger.warn(`Email suppressed (SMTP not configured): "${subject}" -> ${to}`);
       return { sent: false, problem: 'Email isn’t set up on this server (no SMTP_HOST), so nothing was sent.' };
     }
     try {
-      const info = await this.transporter.sendMail({ ...this.senderHeaders(brand), to, subject, html, text });
+      const headers = this.senderHeaders(brand);
+      if (replyTo) headers.replyTo = replyTo;
+      const info = await this.transporter.sendMail({ ...headers, to, subject, html, text });
       this.logger.log(`Email "${subject}" -> ${to} accepted by SMTP server (${info.response})`);
       return { sent: true };
     } catch (err) {
@@ -111,6 +113,11 @@ export class MailService {
   /** Sends already-built content over the configured SMTP and says what happened (never throws). The fallback channel for work-automation EOD reports. */
   sendContent(to: string, content: EmailContent): Promise<MailDelivery> {
     return this.deliver(to, content);
+  }
+
+  /** An email to HaiVE's own team (a website enquiry) that a reply answers straight to the person who wrote in. Never throws. */
+  sendInternalNotice(to: string, content: EmailContent, replyTo?: string): Promise<MailDelivery> {
+    return this.deliver(to, content, undefined, replyTo);
   }
 
   sendWelcomeEmail(to: string, name: string): Promise<void> {

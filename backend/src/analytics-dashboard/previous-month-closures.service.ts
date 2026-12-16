@@ -33,7 +33,7 @@ const tally = (rows: { value: number }[]) => ({ count: rows.length, value: Math.
 //    until 2026-11-25 revenue went by the expected closing date, and a deal
 //    could be listed here while its revenue sat in another month).
 //  - Started — the earliest date the deal or one of its quotes was recorded.
-//    A deal synced from a CRM that sends no creation date (ProspectConnect's
+//    A deal synced from a CRM that sends no creation date (Pantheras CRM's
 //    deals) has as createdAt only when HaiVE first saw it; the first import
 //    stamps every older deal with the import time, so such a date is not a
 //    start. It still proves the deal existed by then: when nothing real comes

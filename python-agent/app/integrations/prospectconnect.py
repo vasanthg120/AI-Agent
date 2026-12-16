@@ -130,7 +130,7 @@ def resolve_external_credentials(organization_id: str | None) -> tuple[str, str]
             if auth_type in ("apiKey", "apiKeyBaseUrl"):
                 auth_header = credentials.get("apiKey")
             elif auth_type == "bearer":
-                # Confirmed live against the real API: ProspectConnect
+                # Confirmed live against the real API: Pantheras CRM
                 # rejects (401) a "Bearer "-prefixed token and only accepts
                 # the raw token value — same fact this module's own tier-4
                 # comment above already documents for post_json/post's
@@ -149,7 +149,7 @@ def resolve_external_credentials(organization_id: str | None) -> tuple[str, str]
                 )
             else:
                 # 'basic' has no single raw token to extract (it's a
-                # username+password pair) — ProspectConnect doesn't support
+                # username+password pair) — Pantheras CRM doesn't support
                 # basic auth, so there's nothing usable here; fall through.
                 auth_header = None
             if not auth_header:
@@ -194,7 +194,7 @@ def post_json(api_root: str, api_key: str, path: str, payload: dict):
             return hit
 
     url = f"{api_root.rstrip('/')}{path}"
-    # ProspectConnect's auth docs specify the raw key in Authorization,
+    # Pantheras CRM's auth docs specify the raw key in Authorization,
     # with no "Bearer " scheme prefix.
     response = requests.post(url, headers={"Authorization": api_key}, json=payload, timeout=15)
     response.raise_for_status()
@@ -207,7 +207,7 @@ def post_json(api_root: str, api_key: str, path: str, payload: dict):
 
 def get_json(api_root: str, api_key: str, path: str, params: dict | None = None):
     """GET counterpart to post_json — same caching/auth, needed for the
-    handful of ProspectConnect endpoints that are real GETs (confirmed via
+    handful of Pantheras CRM endpoints that are real GETs (confirmed via
     this org's own imported connector manifest, e.g. /deal/getPipelineList),
     unlike the rest of this API which is POST-with-body throughout."""
     cacheable = path in _CACHEABLE_PATHS

@@ -14,7 +14,7 @@ The design is idempotent by construction, because figures are re-derived and nev
 
 | Path | Mechanism | Status |
 |---|---|---|
-| CRM (Hoops, ProspectConnect, …) → `crm_*` | python-agent APScheduler `crm_mongo_sync` every `crm_mongo_sync_interval_minutes` | Working (polling) |
+| CRM (Hoops, Pantheras CRM, …) → `crm_*` | python-agent APScheduler `crm_mongo_sync` every `crm_mongo_sync_interval_minutes` | Working (polling) |
 | Square → `square_payment_transactions` | Signed webhook `/square/webhooks/:org` (HMAC check, `square_webhook_events` unique `eventId` = dedup) + 30-min reconciliation cron | Working (webhook + safety net) |
 | Payment change → quotes | `PaymentEvents` in-process bus → `PaymentReconciliationService` (debounced 3 s, single run per org, signature-compare writes) + 30-min cron → socket `gateway-payment-updated` | Working |
 | Outlook mail → `email_intelligence_items`, `email_sent_items` | Mailbox sync + 2-min reply-refresh cron | Working (polling) |

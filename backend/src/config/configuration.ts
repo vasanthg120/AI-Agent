@@ -115,6 +115,15 @@ export default () => ({
     // the email then says where to go in words instead (see mail/templates.ts's publicAppUrl).
     appUrl: process.env.APP_URL || (process.env.CORS_ORIGIN ?? '').split(',')[0].trim(),
   },
+  // The public website's Contact Us form (src/contact). Every enquiry is
+  // stored in MongoDB (contact_inquiries); when CONTACT_NOTIFY_TO is set
+  // (comma separated) and SMTP is configured, each one is also emailed there.
+  contact: {
+    notifyTo: (process.env.CONTACT_NOTIFY_TO ?? '')
+      .split(',')
+      .map((s) => s.trim())
+      .filter(Boolean),
+  },
   // Web Push (Settings > Notifications' Desktop/Mobile toggles) — one-time
   // generated via web-push's generateVAPIDKeys(), see backend/.env's own
   // comment. Unset publicKey/privateKey makes WebPushService fail open

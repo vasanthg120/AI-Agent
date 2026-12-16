@@ -32,7 +32,7 @@ _LIST_DEFAULT_FIELDS = [
     "name",
     "stage_id",
     "deal_status",
-    # ProspectConnect quirk, confirmed empirically: requesting the field by
+    # Pantheras CRM quirk, confirmed empirically: requesting the field by
     # its own response key ("monetary_value") returns nothing whenever any
     # other field is requested alongside it; requesting "value" instead
     # reliably returns the same data under the "monetary_value" key in the

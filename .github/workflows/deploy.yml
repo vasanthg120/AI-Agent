@@ -8,7 +8,8 @@
 # Repository settings this needs (docs/deployment/AWS-EC2.md, "GitHub Actions"):
 #   Secrets:   EC2_HOST, EC2_USER, EC2_SSH_KEY  (EC2_PORT optional, default 22)
 #   Variables: VITE_API_URL, VITE_SOCKET_URL    (e.g. https://app.example.com/api and https://app.example.com —
-#              the same values as in the server's /var/www/AI-Agent/.env)
+#              the same values as in the server's /var/www/AI-Agent/.env); optional VITE_SITE_URL,
+#              the public website's address (canonical links, sitemap.xml)
 #   Optional:  AWS_DEPLOY_ROLE_ARN, AWS_REGION, EC2_SECURITY_GROUP_ID — then port 22 can stay closed to
 #              the world: the workflow opens it for this runner's IP only, for the length of the deploy.
 name: Deploy to AWS
@@ -96,6 +97,7 @@ jobs:
         env:
           VITE_API_URL: ${{ vars.VITE_API_URL }}
           VITE_SOCKET_URL: ${{ vars.VITE_SOCKET_URL }}
+          VITE_SITE_URL: ${{ vars.VITE_SITE_URL }}
 
   python-agent:
     name: AI service · syntax check
@@ -130,6 +132,7 @@ jobs:
           build-args: |
             VITE_API_URL=${{ vars.VITE_API_URL }}
             VITE_SOCKET_URL=${{ vars.VITE_SOCKET_URL }}
+            VITE_SITE_URL=${{ vars.VITE_SITE_URL }}
           cache-from: type=gha,scope=${{ matrix.service }}
           cache-to: type=gha,mode=max,scope=${{ matrix.service }}
 

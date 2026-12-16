@@ -18,7 +18,7 @@ describe('previous month', () => {
   });
 });
 
-// Against a real Mongo, shaped like the live ProspectConnect data: deals carry
+// Against a real Mongo, shaped like the live Pantheras CRM data: deals carry
 // no creation date of their own (createdAt is when HaiVE first saw them, and
 // the first import stamped every older deal at once), quotes carry the CRM's.
 describe('Dashboard: deals from last month closed this month (real Mongo)', () => {

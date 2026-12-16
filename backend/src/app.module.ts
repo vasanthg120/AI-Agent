@@ -79,6 +79,7 @@ import { LiveDataModule } from './live-data/live-data.module';
 import { BrandingModule } from './branding/branding.module';
 import { PartnersModule } from './partners/partners.module';
 import { PartnerAdminModule } from './partner-admin/partner-admin.module';
+import { ContactModule } from './contact/contact.module';
 import { HealthController } from './health/health.controller';
 import { ModulePermissionInterceptor } from './common/permissions/module-permission.interceptor';
 
@@ -175,6 +176,8 @@ import { ModulePermissionInterceptor } from './common/permissions/module-permiss
     BrandingModule,
     PartnersModule,
     PartnerAdminModule,
+    // The public website's Contact Us form (no sign-in).
+    ContactModule,
   ],
   controllers: [HealthController],
   providers: [

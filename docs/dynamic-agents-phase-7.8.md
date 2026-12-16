@@ -117,7 +117,7 @@ organization's credential, its records would still look consistent.
 | Pair | Relationship | CRM | Deals | Quotes | Contacts | Accounts | Total ids | First inserted |
 |---|---|---|---|---|---|---|---|---|
 | ORG03 + ORG05 | Sub-accounts of one parent (ORG02) | Hoops | 374 | 374 | 755 | 698 | 2,201 | 2026-11-19 |
-| ORG01 + ORG05 | **None recorded** | ProspectConnect | 108 | 111 | 525 | | 744 | 2026-10-20 |
+| ORG01 + ORG05 | **None recorded** | Pantheras CRM | 108 | 111 | 525 | | 744 | 2026-10-20 |
 | ORG01 + ORG02 | **None recorded** | Gorilla Dash | 289 | | 284 | | 573 | 2026-10-26 |
 
 That is 3,518 ids in 7,036 documents. `crm_activities` derived from them aren't counted.
