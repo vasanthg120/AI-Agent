@@ -63,6 +63,7 @@ suite('work-automation (integration, real MongoDB)', () => {
     const { WorkSchedulerService } = require('./work-scheduler.service') as typeof import('./work-scheduler.service');
     const { IdentityService } = require('./identity.service') as typeof import('./identity.service');
     const { WorkAccessService } = require('./work-access.service') as typeof import('./work-access.service');
+    const { AutomationConfigService } = require('./automation-config.service') as typeof import('./automation-config.service');
     /* eslint-enable @typescript-eslint/no-require-imports */
 
     const moduleRef = await Test.createTestingModule({ imports: [AppModule] })
@@ -92,6 +93,14 @@ suite('work-automation (integration, real MongoDB)', () => {
     const users = conn.collection('users');
     boss = (await users.insertOne({ organizationId: org, email: 'boss@pantheras.io', name: 'Boss', roles: ['manager'], active: true, isLogin: true })).insertedId.toString();
     sanjay = (await users.insertOne({ organizationId: org, email: 'sanjay@pantheras.io', name: 'Sanjay', roles: ['consultant'], active: true, isLogin: true, reportingManagerId: boss })).insertedId.toString();
+
+    // Pin the organization's clock to midday, whatever time the suite runs: a sign-in after the EOD time
+    // generates that person's report on the spot (by design), which would pre-empt the scheduled EOD run below.
+    // Etc/GMT names are sign-inverted: Etc/GMT-5 is UTC+5. The offset stays within -11..+12, so the zone exists
+    // and its calendar day is always the UTC day.
+    const offset = 12 - NOW.getUTCHours();
+    const middayZone = offset === 0 ? 'Etc/GMT' : `Etc/GMT${offset > 0 ? '-' : '+'}${Math.abs(offset)}`;
+    await app.get(AutomationConfigService).update(org, { timezone: middayZone, workdayStart: '09:00', eodTime: '18:00' }, boss);
 
     // The organization's connected CRM, from the existing data-source registry (discovered, not hard-coded).
     await conn.collection('crm_data_sources').insertOne({ organizationId: org, key: 'hoops', provider: 'hoops', label: 'Hoops', status: 'active', sync: { lastStatus: 'ok' } });
