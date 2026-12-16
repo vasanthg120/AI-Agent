@@ -14,7 +14,7 @@ export function FloatingAssistant() {
   const open = useUiStore((state) => state.assistantPanelOpen);
   const setOpen = useUiStore((state) => state.setAssistantPanelOpen);
   const [expanded, setExpanded] = useState(false);
-
+// check these flotating assitant
   // Esc closes it — on every screen size, only while it's open.
   useEffect(() => {
     if (!open) return;
