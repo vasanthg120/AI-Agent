@@ -37,7 +37,7 @@ pydantic==2.13.5
 # effect is pip resolving protobuf down to <7.0.0 (mem0ai's own constraint)
 # if something else in this tree ever pulls in a newer one; `pip check`
 # confirmed no broken requirements at the time this was pinned.
-mem0ai==2.0.20
+mem0ai==2.2.1
 
 # MCP server (app/mcp_server.py), exposing the tool registry to external MCP
 # clients. Same starlette-conflict class as crewai above: the mcp package's
