@@ -63,7 +63,7 @@ interface ProviderSetup {
 // vice versa). Adding a CRM is: a catalog entry + a sync adapter (pull) or
 // nothing (push) + an entry here.
 const SETUP: Partial<Record<CrmProviderId, ProviderSetup>> = {
-  prospectconnect: {
+  pantheras: {
     fields: [
       { key: 'apiToken', label: 'API token', type: 'password', required: true, hint: 'From Pantheras CRM → Settings → API access.' },
       { key: 'baseUrl', label: 'Server address', type: 'url', required: true, defaultValue: 'https://api.prospectconnect.ai', advanced: true },
@@ -147,7 +147,7 @@ function httpsAddress(value: string, what: string): URL {
 }
 
 // The CRMs offered on the Integrations page, in this order.
-const OFFERED: CrmProviderId[] = ['prospectconnect', 'hoops', 'gorilladash', 'zoho', 'salesforce'];
+const OFFERED: CrmProviderId[] = ['pantheras', 'hoops', 'gorilladash', 'zoho', 'salesforce'];
 
 export interface CrmIntegrationView {
   id: string;
@@ -393,12 +393,12 @@ export class CrmIntegrationsService {
     if (provider === 'gorilladash') {
       // Checks the pair against Gorilla Dash before saving it (and explains a rejected key itself).
       await this.gorillaDash.connect(organizationId, values.apiKey, values.apiSecret, { skipSync: true });
-    } else if (provider === 'prospectconnect') {
+    } else if (provider === 'pantheras') {
       const baseUrl = httpsAddress(values.baseUrl, 'The server address').origin;
       for (const name of previousNames) await this.integrations.disconnect(organizationId, name);
       await this.integrations.connectWithAuth(
         organizationId,
-        'prospectconnect',
+        'pantheras',
         { authType: 'bearer', credentials: { bearerToken: values.apiToken.replace(/^Bearer\s+/i, '') }, baseUrl } as ConnectIntegrationDto,
         { skipSync: true },
       );
@@ -486,7 +486,7 @@ export class CrmIntegrationsService {
     if (connectionOf(definition) === 'push') {
       if (source) await this.webhookSources.disconnect(organizationId, source._id.toString());
     } else {
-      // Every name this CRM was saved under (e.g. "crm" and "prospectconnect").
+      // Every name this CRM was saved under (e.g. "crm" and "pantheras").
       for (const name of await this.credentialNames(organizationId, provider)) await this.integrations.disconnect(organizationId, name);
       await this.dataSources.reconcile(organizationId);
     }
@@ -530,6 +530,11 @@ export class CrmIntegrationsService {
       counts: (r.counts ?? {}) as Record<string, number>,
       processed: Object.values((r.counts ?? {}) as Record<string, number>).reduce((a, b) => a + b, 0),
       failed: (r.failed as number | undefined) ?? 0,
+      // Why records were skipped (first 20; python crm_mongo_sync._Tally), records deleted in
+      // the CRM and archived, and anything the run left for a person to check.
+      failures: ((r.failures ?? []) as { module: string; reason: string; record?: string }[]).slice(0, 20),
+      removed: (r.removed ?? {}) as Record<string, number>,
+      notes: ((r.notes ?? []) as string[]).slice(0, 10),
       error: r.error as string | undefined,
       errorKind: r.errorKind as string | undefined,
       errorDetail: r.errorDetail as string | undefined,

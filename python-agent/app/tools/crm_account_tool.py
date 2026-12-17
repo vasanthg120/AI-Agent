@@ -1,4 +1,4 @@
-from app.integrations import prospectconnect
+from app.integrations import pantheras_crm
 
 SPEC = {
     "name": "crm_account",
@@ -28,7 +28,7 @@ _LIST_DEFAULT_FIELDS = ["name", "domain", "city", "industry", "revenue"]
 def _fetch_raw_accounts(*, offset=0, limit=25, name="", fields=None, organization_id=None, credentials=None):
     """Parsed response from /account/fetch-account-list — used by run() and
     by the RAG business sync job."""
-    base_url, api_key = credentials or prospectconnect.resolve_credentials(organization_id)
+    base_url, api_key = credentials or pantheras_crm.resolve_credentials(organization_id)
     if not base_url or not api_key:
         return {"data": []}
     payload = {
@@ -37,14 +37,14 @@ def _fetch_raw_accounts(*, offset=0, limit=25, name="", fields=None, organizatio
         "name": name,
         "fields": fields or _LIST_DEFAULT_FIELDS,
     }
-    return prospectconnect.post_json(base_url, api_key, "/account/fetch-account-list", payload)
+    return pantheras_crm.post_json(base_url, api_key, "/account/fetch-account-list", payload)
 
 
 def run(tool_input: dict, context: dict) -> str:
     organization_id = context.get("organization_id")
     if not organization_id:
         return "No organization context available."
-    base_url, api_key = prospectconnect.resolve_credentials(organization_id, context.get("user_id", ""))
+    base_url, api_key = pantheras_crm.resolve_credentials(organization_id, context.get("user_id", ""))
     if not base_url or not api_key:
         return "No CRM is connected yet. Ask the user to connect one via the Integrations page."
 

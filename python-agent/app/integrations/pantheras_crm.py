@@ -36,7 +36,7 @@ def resolve_credentials(organization_id: str | None = None, user_id: str = "") -
        basic/apiKey/customHeaders — see auth-methods.ts/integration_store.
        get_credentials) saved via the generic "Add Integration" or "Import
        Connector Config" flow, under either provider name "crm" or
-       "prospectconnect" (its own connector id). Real bug, fixed here: an
+       "pantheras" (its own connector id). Real bug, fixed here: an
        org that connects their real CRM this way (confirmed live — this is
        how production orgs actually do it today) was previously invisible
        to every crm_*_tool.py call, which only ever checked tier 1's exact
@@ -105,7 +105,7 @@ def resolve_external_credentials(organization_id: str | None) -> tuple[str, str]
         return f"{parsed.scheme}://{parsed.netloc}", api_key
 
     if organization_id:
-        for provider in ("crm", "prospectconnect"):
+        for provider in ("crm", "pantheras"):
             creds = integration_store.get_credentials(provider, organization_id)
             if not creds or not creds.get("baseUrl"):
                 continue

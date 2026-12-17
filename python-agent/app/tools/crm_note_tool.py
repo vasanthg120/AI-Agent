@@ -1,6 +1,6 @@
 import requests
 
-from app.integrations import prospectconnect
+from app.integrations import pantheras_crm
 
 SPEC = {
     "name": "crm_note",
@@ -31,7 +31,7 @@ def _fetch_raw_notes(
 ) -> list[dict]:
     """Parsed, trimmed note list for one contact — used by run() and by the
     RAG business sync job (called once per contact, in parallel)."""
-    base_url, api_key = credentials or prospectconnect.resolve_credentials(organization_id)
+    base_url, api_key = credentials or pantheras_crm.resolve_credentials(organization_id)
     if not base_url or not api_key:
         return []
 
@@ -41,7 +41,7 @@ def _fetch_raw_notes(
     if account_id:
         payload["account_ids"] = [account_id]
 
-    notes = prospectconnect.post_json(base_url, api_key, "/note/getNotes", payload)
+    notes = pantheras_crm.post_json(base_url, api_key, "/note/getNotes", payload)
     if not isinstance(notes, list):
         return []
     return [
@@ -54,7 +54,7 @@ def run(tool_input: dict, context: dict) -> str:
     organization_id = context.get("organization_id")
     if not organization_id:
         return "No organization context available."
-    base_url, api_key = prospectconnect.resolve_credentials(organization_id, context.get("user_id", ""))
+    base_url, api_key = pantheras_crm.resolve_credentials(organization_id, context.get("user_id", ""))
     if not base_url or not api_key:
         return "No CRM is connected yet. Ask the user to connect one via the Integrations page."
 

@@ -169,7 +169,7 @@ export interface Terminology {
   account: string;
 }
 
-export type CrmProviderId = 'haive_native' | 'prospectconnect' | 'hubspot' | 'salesforce' | 'zoho' | 'gorilladash' | 'hoops' | 'zapier' | 'custom';
+export type CrmProviderId = 'haive_native' | 'pantheras' | 'hubspot' | 'salesforce' | 'zoho' | 'gorilladash' | 'hoops' | 'zapier' | 'custom';
 
 // How a provider's records reach HaiVE: pulled by the sync through its API
 // adapter, pushed to a HaiVE webhook by the provider (or an automation in
@@ -218,13 +218,13 @@ export const CRM_PROVIDERS: Record<CrmProviderId, CrmProviderDefinition> = {
     statusMapping: { won: ['won'], lost: ['lost'] },
     syncSupported: false,
   },
-  prospectconnect: {
-    id: 'prospectconnect',
-    // Pantheras CRM (its connector id stays "prospectconnect" — stored on
-    // existing credentials and data sources).
+  pantheras: {
+    id: 'pantheras',
+    // Pantheras CRM. Records saved under its older connector id are moved
+    // to this one at startup (pantheras-connector-id.migration.ts).
     label: 'Pantheras CRM',
     description: 'Pantheras CRM — deals, quotations, payments and customers, synced every few minutes.',
-    integrationProviders: ['crm', 'prospectconnect'],
+    integrationProviders: ['crm', 'pantheras'],
     modules: ['deals', 'quotes', 'contacts', 'accounts', 'pipelines', 'owners', 'notes', 'tags', 'products'],
     terminology: DEFAULT_TERMS,
     // The field names crm_mongo_sync.py has always read (confirmed live).

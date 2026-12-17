@@ -174,6 +174,7 @@ PROBES = {
     "crm_quote": _needs_organization,
     "crm_product": _needs_organization,
     "crm_source_records": _crm_data_sources,
+    "crm_pipeline_summary": _crm_data_sources,
     "crm_create_task": _crm_task_sources,
     "gorilladash_lookup": _gorilladash,
     "gorilladash_action": _gorilladash,

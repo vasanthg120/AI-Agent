@@ -24,6 +24,7 @@ import {
 } from './provider-catalog';
 import { currencyOf } from './scope-currency';
 import { DataSource, DataSourceDocument } from './schemas/data-source.schema';
+import { migratePantherasConnectorId } from './pantheras-connector-id.migration';
 
 export { currencyOf };
 import { isPushProvider, webhookInfo } from './webhook-info';
@@ -121,6 +122,7 @@ export class DataSourcesService implements OnApplicationBootstrap {
 
   async migrateAll(): Promise<void> {
     await this.dropLegacyIndexes();
+    await migratePantherasConnectorId(this.connection, this.logger);
     await this.renameProviders();
     await this.fillEmptyMappings();
     await this.upgradeLegacyHoops();
@@ -146,7 +148,7 @@ export class DataSourcesService implements OnApplicationBootstrap {
    * Zapier source named "Hoops…" used to become the Hoops provider; since
    * Hoops is read through its API it stays a Zapier source.) */
   private async renameProviders(): Promise<void> {
-    await this.sourceModel.updateMany({ provider: 'prospectconnect', label: { $in: ['Customized Haive CRM', 'CRM'] } }, { $set: { label: CRM_PROVIDERS.prospectconnect.label } }).exec();
+    await this.sourceModel.updateMany({ provider: 'pantheras', label: { $in: ['Customized Haive CRM', 'CRM'] } }, { $set: { label: CRM_PROVIDERS.pantheras.label } }).exec();
   }
 
   /** Idempotent: a Hoops source set up before Hoops was read through its API (a
@@ -349,13 +351,13 @@ export class DataSourcesService implements OnApplicationBootstrap {
         externalId: { $exists: true },
       });
       if (untaggedExternal > 0) {
-        let legacy = await this.sourceModel.findOne({ organizationId, key: 'prospectconnect' }).exec();
+        let legacy = await this.sourceModel.findOne({ organizationId, key: 'pantheras' }).exec();
         if (!legacy) {
           // Synced from a CRM that has since been disconnected — keep its
           // history as its own (disconnected) source rather than relabelling it.
-          await this.ensureSource(organizationId, CRM_PROVIDERS.prospectconnect, 'prospectconnect');
-          await this.sourceModel.updateOne({ organizationId, key: 'prospectconnect' }, { $set: { status: 'disconnected' } }).exec();
-          legacy = await this.sourceModel.findOne({ organizationId, key: 'prospectconnect' }).exec();
+          await this.ensureSource(organizationId, CRM_PROVIDERS.pantheras, 'pantheras');
+          await this.sourceModel.updateOne({ organizationId, key: 'pantheras' }, { $set: { status: 'disconnected' } }).exec();
+          legacy = await this.sourceModel.findOne({ organizationId, key: 'pantheras' }).exec();
         }
         await col.updateMany(
           {

@@ -25,7 +25,7 @@ export class DataSource {
   @Prop({ required: true, index: true })
   organizationId: string;
 
-  // Stable per-organization key ("haive", "prospectconnect", "hubspot"…).
+  // Stable per-organization key ("haive", "pantheras", "hubspot"…).
   @Prop({ required: true })
   key: string;
 

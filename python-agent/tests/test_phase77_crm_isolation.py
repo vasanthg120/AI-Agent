@@ -22,7 +22,7 @@ import jwt  # noqa: E402
 
 from app.agent import todo_eod  # noqa: E402
 from app.config import settings  # noqa: E402
-from app.integrations import crm_adapters, gorilladash, prospectconnect, zapier_mcp  # noqa: E402
+from app.integrations import crm_adapters, gorilladash, pantheras_crm, zapier_mcp  # noqa: E402
 from app.memory import integration_store  # noqa: E402
 from app.rag import business_sync  # noqa: E402
 from app.tools import registry  # noqa: E402
@@ -73,10 +73,10 @@ class _Base(unittest.TestCase):
         db = SimpleNamespace(integration_credentials=self.store)
         patches = [
             patch.object(integration_store, "get_db", return_value=db),
-            patch.object(prospectconnect.requests, "post", side_effect=send),
-            patch.object(prospectconnect.requests, "get", side_effect=send),
-            patch.object(prospectconnect.cache, "get_json", return_value=None),
-            patch.object(prospectconnect.cache, "set_json"),
+            patch.object(pantheras_crm.requests, "post", side_effect=send),
+            patch.object(pantheras_crm.requests, "get", side_effect=send),
+            patch.object(pantheras_crm.cache, "get_json", return_value=None),
+            patch.object(pantheras_crm.cache, "set_json"),
             patch.object(settings, "crm_base_url", DEPLOYMENT_HOST),
             patch.object(settings, "crm_api_key", DEPLOYMENT_KEY),
             patch.object(settings, "crm_rag_organization_id", ""),
@@ -108,16 +108,16 @@ class CredentialResolutionTests(_Base):
 
     def test_no_organization_resolves_to_no_crm(self):
         for organization_id in (None, ""):
-            self.assertEqual(prospectconnect.resolve_credentials(organization_id), ("", ""))
-            self.assertIsNone(prospectconnect.resolve_external_credentials(organization_id))
+            self.assertEqual(pantheras_crm.resolve_credentials(organization_id), ("", ""))
+            self.assertIsNone(pantheras_crm.resolve_external_credentials(organization_id))
 
     def test_each_organization_resolves_to_its_own_connection(self):
         for org in (ORG_A, ORG_B):
-            self.assertEqual(prospectconnect.resolve_credentials(org), (HOSTS[org], KEYS[org]))
+            self.assertEqual(pantheras_crm.resolve_credentials(org), (HOSTS[org], KEYS[org]))
         self.assertTrue(all(q.get("organizationId") for q in self.store.queries))
 
     def test_an_organization_without_a_crm_gets_the_built_in_one_as_itself(self):
-        root, key = prospectconnect.resolve_credentials(ORG_NONE, "user-1")
+        root, key = pantheras_crm.resolve_credentials(ORG_NONE, "user-1")
         self.assertEqual(root, f"{settings.backend_url}/crm")
         claims = jwt.decode(key.removeprefix("Bearer "), settings.jwt_secret, algorithms=["HS256"])
         self.assertEqual(claims["organizationId"], ORG_NONE)
@@ -128,10 +128,10 @@ class CredentialResolutionTests(_Base):
         self.assertEqual(self.store.queries, [])
 
     def test_a_crm_data_source_with_no_organization_syncs_nothing(self):
-        adapter = crm_adapters.ProspectConnectAdapter({"_id": "s", "organizationId": "", "provider": "prospectconnect"})
+        adapter = crm_adapters.PantherasCrmAdapter({"_id": "s", "organizationId": "", "provider": "pantheras"})
         with self.assertRaises(crm_adapters.AdapterError):
             adapter._credentials()
-        own = crm_adapters.ProspectConnectAdapter({"_id": "s", "organizationId": ORG_A, "provider": "prospectconnect"})
+        own = crm_adapters.PantherasCrmAdapter({"_id": "s", "organizationId": ORG_A, "provider": "pantheras"})
         self.assertEqual(own._credentials(), (HOSTS[ORG_A], KEYS[ORG_A]))
 
 
@@ -269,8 +269,8 @@ class ScheduledIndexSyncTests(_Base):
             self.assertTrue(url.startswith(DEPLOYMENT_HOST + "/"), url)
             self.assertEqual(key, DEPLOYMENT_KEY)
         with patch.object(settings, "crm_rag_organization_id", ORG_NONE):
-            self.assertIsNone(prospectconnect.deployment_crm_credentials(ORG_A))
-            self.assertIsNone(prospectconnect.deployment_crm_credentials(None))
+            self.assertIsNone(pantheras_crm.deployment_crm_credentials(ORG_A))
+            self.assertIsNone(pantheras_crm.deployment_crm_credentials(None))
 
 
 class ManualSyncRouteTests(unittest.TestCase):

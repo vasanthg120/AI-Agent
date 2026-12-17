@@ -437,7 +437,7 @@ export class BusinessDashboardService {
 
   // Bridge-token pattern used throughout this codebase for backend->
   // python-agent calls (see dashboard.service.ts's recordDailyReport,
-  // prospectconnect.py's native CRM fallback). Fails closed to "not
+  // pantheras_crm.py's native CRM fallback). Fails closed to "not
   // connected" on any error (network issue, python-agent down, token
   // expired with no refresh token) — a dashboard widget must never throw
   // just because a personal Outlook connection is having trouble.

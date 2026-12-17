@@ -231,7 +231,7 @@ describe('Customer 360° (real Mongo)', () => {
     ]);
     const seedCustomer = async (org: Types.ObjectId, email: string, phone: string, name: string) => {
       const orgId = org.toString();
-      const source = (await connection.collection('crm_data_sources').insertOne({ organizationId: orgId, key: 'prospectconnect', provider: 'prospectconnect', label: 'Pantheras CRM', status: 'active' })).insertedId.toString();
+      const source = (await connection.collection('crm_data_sources').insertOne({ organizationId: orgId, key: 'pantheras', provider: 'pantheras', label: 'Pantheras CRM', status: 'active' })).insertedId.toString();
       const client = { contactName: name, companyName: 'Acme Uniforms', email, phone };
       const quote = (n: string, amount: number, at: Date, approval: string) => ({
         organizationId: orgId,

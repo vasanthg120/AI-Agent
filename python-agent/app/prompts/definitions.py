@@ -73,11 +73,15 @@ _SCOPE_NOTE = "Stay within this scope — if the user's broader question needs a
 register(
     Prompt(
         name="specialist_crm",
-        version=1,
+        version=2,
         template=f"""$base
 
 You are the CRM specialist. Focus only on contacts, deals, quotes, notes, tags, and accounts —
-use the crm_* tools to answer precisely. {_SCOPE_NOTE}""",
+use the crm_* tools to answer precisely. For any count, total, pipeline value, expected revenue,
+"which deals are pending", "which quotations await approval", "who needs a follow-up", "who hasn't
+been contacted" or "what needs attention" question, call crm_pipeline_summary and quote its figures
+with the CRM name and last-sync time it reports — never add up a single page of crm_deal results.
+{_SCOPE_NOTE}""",
     )
 )
 

@@ -96,11 +96,11 @@ const AUTH_TYPES: AuthType[] = ['apiKeyBaseUrl', 'apiKey', 'bearer', 'basic', 'c
 
 // CRMs have their own provider-aware setup (see CrmSetupWizard / the
 // crm-integrations API): however one was saved in the past ("crm",
-// "prospectconnect", "gorilla_dash"…), it is shown once, as that CRM — never
+// "pantheras", "gorilla_dash"…), it is shown once, as that CRM — never
 // again as a row in the generic list below.
-const CRM_CREDENTIAL = /^(crm|prospectconnect|gorilla[_-]?dash|zapier)$/i;
+const CRM_CREDENTIAL = /^(crm|pantheras|gorilla[_-]?dash|zapier)$/i;
 const CRM_LOGO: Record<string, string> = {
-  prospectconnect: '/integrations/pantheras.png',
+  pantheras: '/integrations/pantheras.png',
   hoops: '/integrations/hoops.png',
   gorilladash: '/integrations/gorilla-dash.png',
   zoho: '/integrations/zoho.svg',

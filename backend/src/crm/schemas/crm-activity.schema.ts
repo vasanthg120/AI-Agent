@@ -35,7 +35,7 @@ export class CrmActivity {
   @Prop()
   dataSourceId?: string;
 
-  // The CRM's provider key ('prospectconnect', 'hoops', 'gorilladash'…) or 'haive'.
+  // The CRM's provider key ('pantheras', 'hoops', 'gorilladash'…) or 'haive'.
   @Prop()
   provider?: string;
 

@@ -196,7 +196,7 @@ BUILTIN_CAPABILITIES: tuple[Capability, ...] = (
     _capability(
         "connected_data_sources", "Connected CRM data sources", "crm",
         "Synced records of one connected data source at a time (deals, contacts, accounts, quotes).",
-        ("lookup", "analysis"), tools=("crm_source_records",), required_permissions=_CUSTOMERS,
+        ("lookup", "analysis"), tools=("crm_source_records", "crm_pipeline_summary"), required_permissions=_CUSTOMERS,
     ),
     _capability(
         "gorilladash_data", "Gorilla Dash data", "crm",
@@ -212,7 +212,7 @@ BUILTIN_CAPABILITIES: tuple[Capability, ...] = (
     _capability(
         "quoted_value_analysis", "Quoted and deal value analysis", "finance",
         "Totals and comparisons of quoted amounts and deal values. These are not invoices or payments received.",
-        ("analysis",), tools=("crm_quote", "crm_deal", "crm_source_records"), required_permissions=_CUSTOMERS,
+        ("analysis",), tools=("crm_quote", "crm_deal", "crm_source_records", "crm_pipeline_summary"), required_permissions=_CUSTOMERS,
     ),
     _capability(
         "invoice_payment_status", "Invoices and payments", "finance",

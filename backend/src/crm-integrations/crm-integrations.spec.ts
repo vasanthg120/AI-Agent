@@ -14,12 +14,12 @@ const PREFIX = `jest-crmint-${Date.now()}`;
 
 describe('provider catalog', () => {
   it('names Pantheras CRM and reads Hoops through its own API, once a night', () => {
-    expect(CRM_PROVIDERS.prospectconnect.label).toBe('Pantheras CRM');
+    expect(CRM_PROVIDERS.pantheras.label).toBe('Pantheras CRM');
     expect(CRM_PROVIDERS.hoops).toMatchObject({ label: 'Hoops CRM', syncSupported: true, integrationProviders: ['hoops'] });
     expect(connectionOf(CRM_PROVIDERS.hoops)).toBe('pull');
     // Real IANA zone (DST-aware), not just the fixed AEST offset — see sync-window.ts's own comment.
     expect(CRM_PROVIDERS.hoops.syncDefaults?.window).toEqual({ timezone: 'Australia/Sydney', utcOffsetMinutes: 600, start: '19:00', end: '05:00', label: 'AEST' });
-    expect(connectionOf(CRM_PROVIDERS.prospectconnect)).toBe('pull');
+    expect(connectionOf(CRM_PROVIDERS.pantheras)).toBe('pull');
     expect(PUSH_PROVIDERS).toEqual(['zapier']);
     // Hoops carries none of Pantheras' field names; a sale is won when its job is created (as Hoops' jobs report counts it).
     expect(JSON.stringify(CRM_PROVIDERS.hoops)).not.toContain('monetary_value');
@@ -86,7 +86,7 @@ describe('CRM integrations (real Mongo)', () => {
   it('a pushed source (Zapier): an address and a key, then records arrive under that source only, mapped by suggestion + review', async () => {
     const before = await crm.list(org);
     expect(before.map((i) => [i.id, i.status])).toEqual([
-      ['prospectconnect', 'not_connected'],
+      ['pantheras', 'not_connected'],
       ['hoops', 'not_connected'],
       ['gorilladash', 'not_connected'],
       ['zoho', 'not_connected'],
@@ -202,32 +202,32 @@ describe('CRM integrations (real Mongo)', () => {
     integrations.resolveAuth.mockResolvedValue(null);
     // Saving the credential is what creates the data source.
     integrations.connectWithAuth.mockImplementation(async (organizationId: string) => {
-      await connection.collection('integration_credentials').insertOne({ organizationId, provider: 'prospectconnect' });
+      await connection.collection('integration_credentials').insertOne({ organizationId, provider: 'pantheras' });
       await dataSources.reconcile(organizationId);
     });
     integrations.disconnect.mockImplementation(async (organizationId: string, provider: string) => {
       await connection.collection('integration_credentials').deleteMany({ organizationId, provider });
     });
 
-    await expect(crm.connect(org, 'prospectconnect', { apiToken: '' })).rejects.toThrow('Enter the api token.');
-    await expect(crm.connect(org, 'prospectconnect', { apiToken: 't', baseUrl: 'ftp://x' })).rejects.toThrow('https://');
+    await expect(crm.connect(org, 'pantheras', { apiToken: '' })).rejects.toThrow('Enter the api token.');
+    await expect(crm.connect(org, 'pantheras', { apiToken: 't', baseUrl: 'ftp://x' })).rejects.toThrow('https://');
 
     // The CRM refuses the token: nothing stays connected.
     http.post.mockReturnValue(of({ data: { status: 'error', kind: 'auth', message: 'x', detail: 'HTTPError: 401 for url https://api/x' } }));
-    await expect(crm.connect(org, 'prospectconnect', { apiToken: 'bad-token' })).rejects.toThrow('Pantheras CRM didn’t accept these details');
+    await expect(crm.connect(org, 'pantheras', { apiToken: 'bad-token' })).rejects.toThrow('Pantheras CRM didn’t accept these details');
     expect(await connection.collection('integration_credentials').countDocuments({ organizationId: org })).toBe(0);
     expect((await crm.list(org))[0].status).toBe('not_connected');
 
     http.post.mockReturnValue(of({ data: { status: 'ok', modules: { deals: { records: 50, fields: 12 }, quotes: { records: 20, fields: 30 } } } }));
-    const { integration, discovery } = await crm.connect(org, 'prospectconnect', { apiToken: 'Bearer good-token' });
+    const { integration, discovery } = await crm.connect(org, 'pantheras', { apiToken: 'Bearer good-token' });
     expect(integrations.connectWithAuth).toHaveBeenLastCalledWith(
       org,
-      'prospectconnect',
+      'pantheras',
       { authType: 'bearer', credentials: { bearerToken: 'good-token' }, baseUrl: 'https://api.prospectconnect.ai' },
       { skipSync: true },
     );
     expect(discovery).toEqual({ deals: { records: 50, fields: 12 }, quotes: { records: 20, fields: 30 } });
-    expect(integration).toMatchObject({ id: 'prospectconnect', label: 'Pantheras CRM', connection: 'pull', status: 'connected' });
+    expect(integration).toMatchObject({ id: 'pantheras', label: 'Pantheras CRM', connection: 'pull', status: 'connected' });
     expect(integration.source).toMatchObject({ health: 'not_synced', label: 'Pantheras CRM', isDefault: true });
 
     // A failed sync: what the customer reads, and the technical detail kept apart.
@@ -247,7 +247,7 @@ describe('CRM integrations (real Mongo)', () => {
     expect(failing.source?.error).toEqual({ message: 'HaiVE couldn’t sign in to this CRM.', kind: 'auth', detail: 'HTTPError: 401 Unauthorized' });
     expect(failing.source?.error?.message).not.toMatch(/401|HTTP/);
 
-    await crm.disconnect(org, 'prospectconnect');
+    await crm.disconnect(org, 'pantheras');
     expect((await crm.list(org))[0].status).toBe('not_connected');
   });
 
@@ -421,5 +421,55 @@ describe('CRM integrations (real Mongo)', () => {
     await expect(crm.connect(org, 'hoops', { apiKey: 'key-5' })).rejects.toThrow('already syncing right now');
     expect(await connection.collection('integration_credentials').countDocuments({ organizationId: org })).toBe(0);
     expect((await crm.list(org))[1].status).toBe('not_connected');
+  });
+
+  it('sync history says which records were skipped and why, and which were deleted in the CRM — for this business only', async () => {
+    const other = `${org}-other`;
+    for (const organizationId of [org, other]) {
+      await connection.collection('integration_credentials').insertOne({ organizationId, provider: 'pantheras' });
+      await dataSources.reconcile(organizationId);
+    }
+    const source = await connection.collection('crm_data_sources').findOne({ organizationId: org, provider: 'pantheras' });
+    const otherSource = await connection.collection('crm_data_sources').findOne({ organizationId: other, provider: 'pantheras' });
+    // As python crm_mongo_sync._record_run writes it.
+    await connection.collection('crm_sync_runs').insertMany([
+      {
+        organizationId: org,
+        dataSourceId: source!._id.toString(),
+        trigger: 'manual',
+        status: 'ok',
+        startedAt: new Date(),
+        finishedAt: new Date(),
+        counts: { deals: 19 },
+        failed: 1,
+        failures: [{ module: 'deals', reason: "No record ID in the mapped field 'id'", record: 'Deal 3' }],
+        removed: { deals: 1 },
+        notes: [],
+      },
+      {
+        organizationId: other,
+        dataSourceId: otherSource!._id.toString(),
+        trigger: 'manual',
+        status: 'ok',
+        startedAt: new Date(),
+        finishedAt: new Date(),
+        counts: { deals: 99 },
+        failed: 7,
+      },
+    ]);
+
+    const [run] = await crm.history(org, 'pantheras');
+    expect(run).toMatchObject({
+      processed: 19,
+      failed: 1,
+      failures: [{ module: 'deals', reason: "No record ID in the mapped field 'id'", record: 'Deal 3' }],
+      removed: { deals: 1 },
+      notes: [],
+    });
+    expect(await crm.history(org, 'pantheras')).toHaveLength(1);
+    // A run written before these fields existed still reads cleanly.
+    const [older] = await crm.history(other, 'pantheras');
+    expect(older).toMatchObject({ processed: 99, failed: 7, failures: [], removed: {}, notes: [] });
+    await connection.collection('crm_data_sources').deleteMany({ organizationId: { $in: [org, other] } });
   });
 });

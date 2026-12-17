@@ -53,9 +53,9 @@ diff -ruN -x __pycache__ -x .env -x '*.pyc' base/python-agent/app/integrations/c
  def sync_all_due() -> dict:
      """The scheduler's job: every source whose own sync interval has passed."""
      summary = {}
-diff -ruN -x __pycache__ -x .env -x '*.pyc' base/python-agent/app/integrations/prospectconnect.py patched/python-agent/app/integrations/prospectconnect.py
---- a/python-agent/app/integrations/prospectconnect.py	2026-11-26 18:47:14.000000000 +0530
-+++ b/python-agent/app/integrations/prospectconnect.py	2026-12-02 10:35:03.094282200 +0530
+diff -ruN -x __pycache__ -x .env -x '*.pyc' base/python-agent/app/integrations/pantheras_crm.py patched/python-agent/app/integrations/pantheras_crm.py
+--- a/python-agent/app/integrations/pantheras_crm.py	2026-11-26 18:47:14.000000000 +0530
++++ b/python-agent/app/integrations/pantheras_crm.py	2026-12-02 10:35:03.094282200 +0530
 @@ -25,9 +25,10 @@
  
  
@@ -135,7 +135,7 @@ diff -ruN -x __pycache__ -x .env -x '*.pyc' base/python-agent/app/memory/integra
      tokens.
  
 -    organization_id is opt-in, not required: passing it scopes the lookup to
--    that org's own credential doc (used by prospectconnect.py's CRM
+-    that org's own credential doc (used by pantheras_crm.py's CRM
 -    resolution, and by anthropic_client.py/sarvam_client.py's platform-only
 -    lookups). Callers that omit it get the first matching doc for that
 -    provider, regardless of org — kept for groq_client.py, the one remaining
@@ -211,7 +211,7 @@ diff -ruN -x __pycache__ -x .env -x '*.pyc' base/python-agent/app/rag/business_s
  
  from app.config import settings
 -from app.integrations import ms_graph
-+from app.integrations import ms_graph, prospectconnect
++from app.integrations import ms_graph, pantheras_crm
  from app.memory import outlook_store
  from app.memory.mongo_client import get_db
  from app.rag import embeddings, vector_store
@@ -236,7 +236,7 @@ diff -ruN -x __pycache__ -x .env -x '*.pyc' base/python-agent/app/rag/business_s
          return {"skipped": "no organization for the configured CRM"}
  
 +    # That business's CRM, and only on its behalf.
-+    credentials = prospectconnect.deployment_crm_credentials(settings.crm_rag_organization_id)
++    credentials = pantheras_crm.deployment_crm_credentials(settings.crm_rag_organization_id)
 +    if not credentials:
 +        return {"skipped": "no CRM is connected for the configured organization"}
 +
@@ -533,8 +533,8 @@ diff -ruN -x __pycache__ -x .env -x '*.pyc' base/python-agent/app/tools/crm_acco
 +def _fetch_raw_accounts(*, offset=0, limit=25, name="", fields=None, organization_id=None, credentials=None):
      """Parsed response from /account/fetch-account-list — used by run() and
      by the RAG business sync job."""
--    base_url, api_key = prospectconnect.resolve_credentials(organization_id)
-+    base_url, api_key = credentials or prospectconnect.resolve_credentials(organization_id)
+-    base_url, api_key = pantheras_crm.resolve_credentials(organization_id)
++    base_url, api_key = credentials or pantheras_crm.resolve_credentials(organization_id)
      if not base_url or not api_key:
          return {"data": []}
      payload = {
@@ -549,8 +549,8 @@ diff -ruN -x __pycache__ -x .env -x '*.pyc' base/python-agent/app/tools/crm_deal
 +def _fetch_raw_deals(*, page=1, offset=0, page_limit=25, search="", pipeline_id=None, fields=None, organization_id=None, credentials=None) -> dict:
      """Parsed {"total", "deal"} from /deal/getDealsByBusinessId — used by
      run() and by the RAG business sync job."""
--    base_url, api_key = prospectconnect.resolve_credentials(organization_id)
-+    base_url, api_key = credentials or prospectconnect.resolve_credentials(organization_id)
+-    base_url, api_key = pantheras_crm.resolve_credentials(organization_id)
++    base_url, api_key = credentials or pantheras_crm.resolve_credentials(organization_id)
      if not base_url or not api_key:
          return {"total": 0, "deal": []}
      payload = {
@@ -567,8 +567,8 @@ diff -ruN -x __pycache__ -x .env -x '*.pyc' base/python-agent/app/tools/crm_note
  ) -> list[dict]:
      """Parsed, trimmed note list for one contact — used by run() and by the
      RAG business sync job (called once per contact, in parallel)."""
--    base_url, api_key = prospectconnect.resolve_credentials(organization_id)
-+    base_url, api_key = credentials or prospectconnect.resolve_credentials(organization_id)
+-    base_url, api_key = pantheras_crm.resolve_credentials(organization_id)
++    base_url, api_key = credentials or pantheras_crm.resolve_credentials(organization_id)
      if not base_url or not api_key:
          return []
  
@@ -583,8 +583,8 @@ diff -ruN -x __pycache__ -x .env -x '*.pyc' base/python-agent/app/tools/crm_quot
 +def _fetch_raw_quotes(*, limit=25, search="", start_after=0, deal_id=None, organization_id=None, credentials=None) -> dict:
      """Parsed, trimmed {"count", "quotes"} — used by run() and by the RAG
      business sync job."""
--    base_url, api_key = prospectconnect.resolve_credentials(organization_id)
-+    base_url, api_key = credentials or prospectconnect.resolve_credentials(organization_id)
+-    base_url, api_key = pantheras_crm.resolve_credentials(organization_id)
++    base_url, api_key = credentials or pantheras_crm.resolve_credentials(organization_id)
      if not base_url or not api_key:
          return {"count": 0, "quotes": []}
  
@@ -602,8 +602,8 @@ diff -ruN -x __pycache__ -x .env -x '*.pyc' base/python-agent/app/tools/crm_tool
      contact records rather than a pre-stringified blob. organization_id is
      None for the sync job (not yet org-scoped), matching the .env-fallback
      behavior it always had."""
--    base_url, api_key = prospectconnect.resolve_credentials(organization_id)
-+    base_url, api_key = credentials or prospectconnect.resolve_credentials(organization_id)
+-    base_url, api_key = pantheras_crm.resolve_credentials(organization_id)
++    base_url, api_key = credentials or pantheras_crm.resolve_credentials(organization_id)
      if not base_url or not api_key:
          return {"count": 0, "data": []}
      payload = {
@@ -686,7 +686,7 @@ diff -ruN -x __pycache__ -x .env -x '*.pyc' base/python-agent/scripts/crm_creden
 +    if not organization_a or not organization_b or organization_a == organization_b:
 +        return UNAVAILABLE
 +    if lookup is None:
-+        from app.integrations.prospectconnect import resolve_external_credentials as lookup
++        from app.integrations.pantheras_crm import resolve_external_credentials as lookup
 +
 +    try:
 +        first, second = lookup(organization_a), lookup(organization_b)
@@ -765,7 +765,7 @@ diff -ruN -x __pycache__ -x .env -x '*.pyc' base/python-agent/scripts/crm_isolat
 +LIVE_ENV_FALLBACK_FIXED = "2026-09-30"  # 380a36a
 +SHARED_SEARCH_FIXED = "2026-11-02"  # 39d9e3f
 +
-+CRM_PROVIDERS = ("crm", "prospectconnect", "gorilladash", "hoops", "zoho", "salesforce")
++CRM_PROVIDERS = ("crm", "pantheras", "gorilladash", "hoops", "zoho", "salesforce")
 +RECORD_COLLECTIONS = (
 +    "crm_deals", "crm_quotes", "crm_contacts", "crm_accounts", "crm_activities", "crm_products",
 +    "crm_decorations", "crm_notes", "crm_tags", "crm_deal_owner_mappings", "crm_source_samples",
@@ -1192,7 +1192,7 @@ diff -ruN -x __pycache__ -x .env -x '*.pyc' base/python-agent/tests/test_phase77
 +
 +from app.agent import todo_eod  # noqa: E402
 +from app.config import settings  # noqa: E402
-+from app.integrations import crm_adapters, gorilladash, prospectconnect, zapier_mcp  # noqa: E402
++from app.integrations import crm_adapters, gorilladash, pantheras_crm, zapier_mcp  # noqa: E402
 +from app.memory import integration_store  # noqa: E402
 +from app.rag import business_sync  # noqa: E402
 +from app.tools import registry  # noqa: E402
@@ -1243,10 +1243,10 @@ diff -ruN -x __pycache__ -x .env -x '*.pyc' base/python-agent/tests/test_phase77
 +        db = SimpleNamespace(integration_credentials=self.store)
 +        patches = [
 +            patch.object(integration_store, "get_db", return_value=db),
-+            patch.object(prospectconnect.requests, "post", side_effect=send),
-+            patch.object(prospectconnect.requests, "get", side_effect=send),
-+            patch.object(prospectconnect.cache, "get_json", return_value=None),
-+            patch.object(prospectconnect.cache, "set_json"),
++            patch.object(pantheras_crm.requests, "post", side_effect=send),
++            patch.object(pantheras_crm.requests, "get", side_effect=send),
++            patch.object(pantheras_crm.cache, "get_json", return_value=None),
++            patch.object(pantheras_crm.cache, "set_json"),
 +            patch.object(settings, "crm_base_url", DEPLOYMENT_HOST),
 +            patch.object(settings, "crm_api_key", DEPLOYMENT_KEY),
 +            patch.object(settings, "crm_rag_organization_id", ""),
@@ -1278,16 +1278,16 @@ diff -ruN -x __pycache__ -x .env -x '*.pyc' base/python-agent/tests/test_phase77
 +
 +    def test_no_organization_resolves_to_no_crm(self):
 +        for organization_id in (None, ""):
-+            self.assertEqual(prospectconnect.resolve_credentials(organization_id), ("", ""))
-+            self.assertIsNone(prospectconnect.resolve_external_credentials(organization_id))
++            self.assertEqual(pantheras_crm.resolve_credentials(organization_id), ("", ""))
++            self.assertIsNone(pantheras_crm.resolve_external_credentials(organization_id))
 +
 +    def test_each_organization_resolves_to_its_own_connection(self):
 +        for org in (ORG_A, ORG_B):
-+            self.assertEqual(prospectconnect.resolve_credentials(org), (HOSTS[org], KEYS[org]))
++            self.assertEqual(pantheras_crm.resolve_credentials(org), (HOSTS[org], KEYS[org]))
 +        self.assertTrue(all(q.get("organizationId") for q in self.store.queries))
 +
 +    def test_an_organization_without_a_crm_gets_the_built_in_one_as_itself(self):
-+        root, key = prospectconnect.resolve_credentials(ORG_NONE, "user-1")
++        root, key = pantheras_crm.resolve_credentials(ORG_NONE, "user-1")
 +        self.assertEqual(root, f"{settings.backend_url}/crm")
 +        claims = jwt.decode(key.removeprefix("Bearer "), settings.jwt_secret, algorithms=["HS256"])
 +        self.assertEqual(claims["organizationId"], ORG_NONE)
@@ -1298,10 +1298,10 @@ diff -ruN -x __pycache__ -x .env -x '*.pyc' base/python-agent/tests/test_phase77
 +        self.assertEqual(self.store.queries, [])
 +
 +    def test_a_crm_data_source_with_no_organization_syncs_nothing(self):
-+        adapter = crm_adapters.ProspectConnectAdapter({"_id": "s", "organizationId": "", "provider": "prospectconnect"})
++        adapter = crm_adapters.PantherasCrmAdapter({"_id": "s", "organizationId": "", "provider": "pantheras"})
 +        with self.assertRaises(crm_adapters.AdapterError):
 +            adapter._credentials()
-+        own = crm_adapters.ProspectConnectAdapter({"_id": "s", "organizationId": ORG_A, "provider": "prospectconnect"})
++        own = crm_adapters.PantherasCrmAdapter({"_id": "s", "organizationId": ORG_A, "provider": "pantheras"})
 +        self.assertEqual(own._credentials(), (HOSTS[ORG_A], KEYS[ORG_A]))
 +
 +
@@ -1439,8 +1439,8 @@ diff -ruN -x __pycache__ -x .env -x '*.pyc' base/python-agent/tests/test_phase77
 +            self.assertTrue(url.startswith(DEPLOYMENT_HOST + "/"), url)
 +            self.assertEqual(key, DEPLOYMENT_KEY)
 +        with patch.object(settings, "crm_rag_organization_id", ORG_NONE):
-+            self.assertIsNone(prospectconnect.deployment_crm_credentials(ORG_A))
-+            self.assertIsNone(prospectconnect.deployment_crm_credentials(None))
++            self.assertIsNone(pantheras_crm.deployment_crm_credentials(ORG_A))
++            self.assertIsNone(pantheras_crm.deployment_crm_credentials(None))
 +
 +
 +class ManualSyncRouteTests(unittest.TestCase):
@@ -1741,7 +1741,7 @@ diff -ruN -x __pycache__ -x .env -x '*.pyc' base/python-agent/tests/test_phase78
 +            # A distinct id per row; the date inside it is what the audit reads.
 +            raw = str(_id(day))[:8] + str(ObjectId())[8:]
 +            return {"_id": ObjectId(raw), "organizationId": org, "externalId": external,
-+                    "dataSourceId": str(source), "sourceProvider": "prospectconnect", "name": "PRIVATE-NAME"}
++                    "dataSourceId": str(source), "sourceProvider": "pantheras", "name": "PRIVATE-NAME"}
 +
 +        self.db = _ReadOnlyDatabase(
 +            organizations=[{"_id": ObjectId(ORG_A)}, {"_id": ObjectId(ORG_B)}],
@@ -1861,7 +1861,7 @@ diff -ruN -x __pycache__ -x .env -x '*.pyc' base/python-agent/tests/test_phase79
 +from qdrant_client.http import models as qmodels  # noqa: E402
 +
 +from app.config import settings  # noqa: E402
-+from app.integrations import prospectconnect  # noqa: E402
++from app.integrations import pantheras_crm  # noqa: E402
 +from app.rag import business_sync, vector_store  # noqa: E402
 +from app.routes import business_knowledge, sync  # noqa: E402
 +from app.security import assert_organization_matches  # noqa: E402
@@ -1988,28 +1988,28 @@ diff -ruN -x __pycache__ -x .env -x '*.pyc' base/python-agent/tests/test_phase79
 +class CrmCredentialRulesTests(unittest.TestCase):
 +    def test_no_organization_resolves_no_credentials(self):
 +        for missing in (None, ""):
-+            self.assertEqual(prospectconnect.resolve_credentials(missing), ("", ""))
++            self.assertEqual(pantheras_crm.resolve_credentials(missing), ("", ""))
 +
 +    def test_deployment_credentials_only_for_the_configured_organization(self):
 +        with patch.object(settings, "crm_rag_organization_id", ORG_A), patch.object(
 +            settings, "crm_base_url", "https://crm.example"
 +        ), patch.object(settings, "crm_api_key", "k"), patch.object(
-+            prospectconnect, "resolve_external_credentials", return_value=None
++            pantheras_crm, "resolve_external_credentials", return_value=None
 +        ):
-+            self.assertIsNotNone(prospectconnect.deployment_crm_credentials(ORG_A))
-+            self.assertIsNone(prospectconnect.deployment_crm_credentials(ORG_B))
-+            self.assertIsNone(prospectconnect.deployment_crm_credentials(None))
++            self.assertIsNotNone(pantheras_crm.deployment_crm_credentials(ORG_A))
++            self.assertIsNone(pantheras_crm.deployment_crm_credentials(ORG_B))
++            self.assertIsNone(pantheras_crm.deployment_crm_credentials(None))
 +
 +    def test_deployment_credentials_unavailable_when_no_organization_is_configured(self):
 +        with patch.object(settings, "crm_rag_organization_id", ""), patch.object(
 +            settings, "crm_base_url", "https://crm.example"
 +        ), patch.object(settings, "crm_api_key", "k"):
-+            self.assertIsNone(prospectconnect.deployment_crm_credentials(""))
-+            self.assertIsNone(prospectconnect.deployment_crm_credentials(ORG_A))
++            self.assertIsNone(pantheras_crm.deployment_crm_credentials(""))
++            self.assertIsNone(pantheras_crm.deployment_crm_credentials(ORG_A))
 +
 +    def test_cache_namespace_differs_by_key_and_never_holds_the_key(self):
-+        a = prospectconnect._cache_namespace("https://crm.example", "key-of-a")
-+        b = prospectconnect._cache_namespace("https://crm.example", "key-of-b")
++        a = pantheras_crm._cache_namespace("https://crm.example", "key-of-a")
++        b = pantheras_crm._cache_namespace("https://crm.example", "key-of-b")
 +        self.assertNotEqual(a, b)
 +        self.assertNotIn("key-of-a", a)
 +

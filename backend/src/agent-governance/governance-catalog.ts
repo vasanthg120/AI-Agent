@@ -34,6 +34,11 @@ export const GOVERNANCE_CATALOG = {
       "dataCategory": "crm",
       "approvalCategory": "crm_write"
     },
+    "crm_pipeline_summary": {
+      "integration": "crm",
+      "dataCategory": "crm",
+      "approvalCategory": "crm_write"
+    },
     "crm_product": {
       "integration": "crm",
       "dataCategory": "crm",

@@ -47,6 +47,7 @@ TOOL_CLASSIFICATION: dict[str, str] = {
     "crm_product": READ_ONLY,
     "crm_quote": READ_ONLY,
     "crm_source_records": READ_ONLY,
+    "crm_pipeline_summary": READ_ONLY,
     "crm_tag": READ_ONLY,
     "employee_lookup": READ_ONLY,
     "gmail_lookup": READ_ONLY,

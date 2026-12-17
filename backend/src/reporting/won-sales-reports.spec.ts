@@ -275,7 +275,7 @@ describe('Sales, Gross Margin and Royalty reports on won deals (real Mongo)', ()
     const pantheras = new Types.ObjectId();
     const hoops = new Types.ObjectId();
     await connection.collection('crm_data_sources').insertMany([
-      { _id: pantheras, organizationId: org, key: 'prospectconnect', provider: 'prospectconnect', metadata: {} },
+      { _id: pantheras, organizationId: org, key: 'pantheras', provider: 'pantheras', metadata: {} },
       { _id: hoops, organizationId: org, key: 'hoops', provider: 'hoops', metadata: { currency: 'AUD' } },
     ]);
     await connection.collection('crm_deals').updateMany({ organizationId: org }, { $set: { dataSourceId: pantheras.toString() } });

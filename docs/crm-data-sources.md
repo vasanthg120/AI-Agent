@@ -2,7 +2,7 @@
 
 HaiVE takes business data from CRMs and mailboxes. Until September 2026 it
 assumed exactly one CRM — the customised CRM (internal connector id
-`prospectconnect`, shown to customers only as "CRM") — with that CRM's field
+`pantheras`, shown to customers only as "CRM") — with that CRM's field
 names, API paths and status words hard-coded. This document records the audit
 of those assumptions and the provider-agnostic data-source architecture that
 replaced them.
@@ -13,15 +13,15 @@ replaced them.
 |---|----------|------------|--------|
 | 1 | `python-agent/app/integrations/crm_mongo_sync.py` | Field names `name`, `monetary_value`, `deal_status`, `stage_id`, `pipeline_id`, `expected_closing_date`, `sales_person`, `quote_owner`, `client_details.*`, … read directly | **Fixed** — read through each source's field mappings (`crm_adapters.to_canonical`) |
 | 2 | same | Won/lost detected by the substring "won"/"lost" | **Fixed** — per-source won/lost values (`map_status`) |
-| 3 | same | Orgs to sync chosen by `provider in ("crm", "prospectconnect")`; any other CRM never synced | **Fixed** — driven by `crm_data_sources` (HubSpot, Salesforce, Zoho adapters added) |
+| 3 | same | Orgs to sync chosen by `provider in ("crm", "pantheras")`; any other CRM never synced | **Fixed** — driven by `crm_data_sources` (HubSpot, Salesforce, Zoho adapters added) |
 | 4 | same | Records keyed `{organizationId, externalId}` — two CRMs with the same record id would overwrite each other | **Fixed** — keyed `{organizationId, dataSourceId, externalId}`; unique index migrated |
-| 5 | same | Owner-mapping provider fixed to `"prospectconnect"` | **Fixed** — the source's provider |
+| 5 | same | Owner-mapping provider fixed to `"pantheras"` | **Fixed** — the source's provider |
 | 6 | `crm_deals`, `crm_quotes`, `crm_contacts`, `crm_accounts` | No record said which CRM it came from; synced and in-app records mixed | **Fixed** — every record carries `dataSourceId` (+ `sourceProvider`); existing records backfilled |
 | 7 | 15 backend services reading deals, 13 reading quotes (dashboards, analytics, reporting, royalty, customer activity, vendor profitability, EOD, tasks, BI) | Read every record of the organization | **Fixed centrally** — `dataSourceScopePlugin` limits every read to the selected source(s); no per-service change needed, and future readers are covered automatically |
-| 8 | `python-agent/app/integrations/prospectconnect.py` `resolve_credentials` tier 3 | The `.env` CRM (`CRM_BASE_URL`) was used for *any* organization without its own CRM — could show one organization another's CRM data (not configured in this deployment, so latent) | **Fixed** — only for callers with no organization |
+| 8 | `python-agent/app/integrations/pantheras_crm.py` `resolve_credentials` tier 3 | The `.env` CRM (`CRM_BASE_URL`) was used for *any* organization without its own CRM — could show one organization another's CRM data (not configured in this deployment, so latent) | **Fixed** — only for callers with no organization |
 | 9 | same, used by the sync | A missing CRM credential fell back to HaiVE's own backend — the sync would copy HaiVE's records into the CRM's data source | **Fixed** — the sync uses `resolve_external_credentials` (never falls back) |
 | 10 | `python-agent/app/tools/crm_quote_tool._fetch_raw_quotes` | Trims quotes to a fixed field list — a custom field an admin maps would vanish | **Fixed for the sync** — adapters fetch full records |
-| 11 | `backend/src/integrations/integrations.service.ts` `CRM_PROVIDERS` | Only `crm`/`prospectconnect` triggered a sync | **Fixed** — every CRM in the provider catalog; connecting/disconnecting reconciles data sources |
+| 11 | `backend/src/integrations/integrations.service.ts` `CRM_PROVIDERS` | Only `crm`/`pantheras` triggered a sync | **Fixed** — every CRM in the provider catalog; connecting/disconnecting reconciles data sources |
 | 12 | `backend/src/crm/customer-grouping.util.ts` | Customers grouped by a CRM's own account id — the same company in two CRMs counted twice | **Fixed** — grouped by normalised account name |
 | 13 | `backend/src/crm/crm.service.ts` `upsertContact` | Could match and overwrite a contact synced from another CRM sharing an email | **Fixed** — limited to HaiVE workspace records |
 | 14 | Dashboard (frontend) | Every metric shown as a number, zero when the CRM can't provide it; no indication of source | **Fixed** — per-metric availability, "Not supported by <CRM>", source line per tab |
@@ -280,8 +280,9 @@ The Integrations page is the one place CRMs are connected and managed
 (`backend/src/crm-integrations/`, frontend `features/integrations/`).
 
 - **Naming.** The CRM formerly shown as "Customized Haive CRM" / "CRM" is
-  **Pantheras CRM**. Its connector id stays `prospectconnect` (credentials may
-  also be saved as `crm`).
+  **Pantheras CRM**. Its connector id is `pantheras` (credentials may
+  also be saved as `crm`); records saved under its older id are moved at
+  startup by `backend/src/data-sources/pantheras-connector-id.migration.ts`.
 - **Two ways records arrive** (`provider-catalog.ts` → `connection`):
   - `pull`: HaiVE reads the CRM through its python adapter (Pantheras, Gorilla
     Dash, Hoops, HubSpot, Salesforce, Zoho).
@@ -433,3 +434,86 @@ number (each is its own deal today).
 - A Hoops sales target is not set automatically: Settings → Sales Targets, in
   A$, while Hoops is shown on dashboards.
 
+
+## 10. Pantheras CRM: verified API, the AI agent's pipeline answers, skipped and deleted records (Dec 2026)
+
+### Verified Pantheras CRM endpoints
+
+Only endpoints already called by working code are listed; each is marked "confirmed
+live" where the code comments say so. Nothing here is inferred from a spec.
+
+| Endpoint | Used by | Request | Response |
+|---|---|---|---|
+| `POST /deal/getDealsByBusinessId` | sync (`PantherasCrmAdapter`), `crm_deal` | `{page: 1, offset, page_limit, search, fields[], pipelineId?}` — paged by `offset` | `{deal: [...]}` (also accepts `deals`/`data`). Ask for `value`; it comes back as `monetary_value` |
+| `POST /quotes/getQuotes` | sync, `crm_quote` | `{limit, search, startAfter}` — `startAfter` is an offset | `{quotes: [...]}`; no line items (they live on the deal's `products`) |
+| `POST /contact/search/contact` | sync, `crm_contact` | `{search_after (offset), limit, order_by, sort_direction, search_text, fields[]}` | `{data: [...]}`; names only as `first_name`/`last_name` |
+| `POST /contact/search/contact-by-ids` | `crm_contact` | ids | contacts |
+| `POST /contact/upsert` | `crm_contact` (the only write) | contact | — |
+| `POST /note/getNotes`, `POST /account/fetch-account-list`, `POST /tag/fetchTagList`, `GET /deal/getPipelineList` | live AI tools | — | — |
+
+Authentication: the raw API token in `Authorization`, **without** `Bearer ` (Pantheras answers 401
+to a prefixed one). Stored encrypted as the organization's `pantheras` integration; default server
+`https://api.prospectconnect.ai` (Advanced). Connecting reads a first page through
+`POST /sync/crm/discover` and rolls back if it fails (§8).
+
+**Not available from Pantheras' API as used today** — leads, tasks, follow-ups, sales activities and
+revenue endpoints. HaiVE does not invent them:
+
+- *Leads*: Pantheras has no separate leads module. Its open deals are the pipeline; its contacts are the people.
+- *Sales activities*: `crm_activities` (created / won / lost / reopened / sent / accepted / rejected), derived by the sync from changes between reads.
+- *Tasks and follow-ups*: HaiVE's own `customer_tasks`.
+- *Revenue*: computed from deals (won value by closing month; open value by expected close).
+
+### Field mapping (Pantheras defaults, `provider-catalog.ts`)
+
+| HaiVE | deals | quotes | contacts |
+|---|---|---|---|
+| externalId | `id` | `_id` | `id` |
+| name | `name` | `quote_name` | `name` (= `first_name` + `last_name`, built by the adapter) |
+| amount | `monetary_value` | `quote_amount` | — |
+| status | `deal_status` (won/lost words: `won`, `lost`) | `quote_status` | — |
+| approvalStatus | — | `client_approval_status` | — |
+| stage / pipeline | `stage_id` / `pipeline_id` | — | — |
+| closeDate | `expected_closing_date` | — | — |
+| owner | `sales_person` (→ Settings → Deal Assignment) | `quote_owner` (+ `quote_owner.name`) | — |
+| dealRef | — | `deal` | — |
+| customer | — | `client_details.{company_name,name,email,phone}` | `company_name`, `email`, `phone` |
+| number / currency / expiry | — | `ticket_number` / `currency` / `expiration_date` | — |
+| createdAt | — | `date_created` | `date_created` |
+
+Editable per business in Integrations → Pantheras CRM → Mapping (suggestions, preview, validation, versions — §8).
+
+### AI agent: `crm_pipeline_summary`
+
+`python-agent/app/tools/crm_pipeline_tool.py`. `crm_deal`/`crm_quote` return one raw API page; this
+tool counts and sums **every** synced record of one source, so the agent can answer:
+
+| Question | `question` |
+|---|---|
+| How many leads / contacts / deals do I have? What is my pipeline? | `overview` (incl. pipeline by stage) |
+| Which deals are pending? | `pending_deals` |
+| What is my expected revenue? | `expected_revenue` (unweighted, by expected-close month; overdue and undated shown apart) |
+| Which quotations are awaiting approval? | `quotes_awaiting_approval` (sent — not draft/voided — and not approved/rejected) |
+| Which customers need follow-up? | `follow_ups` (due/overdue HaiVE tasks, quotations waiting N days, deals past expected close) |
+| Which leads haven't been contacted? | `uncontacted` (contacts with no quotation to their email and no HaiVE task — stated as such) |
+| What needs attention? | `attention` |
+| Won revenue by month | `revenue_history` (dashboards' rule: closedAt, else expected close) |
+
+- Organization from the request context only; one source (the dashboard default unless named), never two added together.
+- Visibility as `team_visibility.viewer` (owners/admins all; store managers their store; others their own deals, quotations and tasks).
+- Each answer starts with the CRM's name, last successful sync (or that the last sync failed), the business's date and the currency; a stale live source is refreshed in the background (`refresh_org_live`).
+- Registered in the registry, the CRM specialist (prompt v2 routes count/total questions to it), dynamic-agent policy (read-only), governance catalogs (Python, TS and contract JSON), availability probes, capabilities, and the frontend tool labels/pickers.
+
+### Skipped records and records deleted in the CRM
+
+`crm_mongo_sync._Tally`:
+
+- A record whose mapped ID field is empty is **skipped and recorded**. The sync run (`crm_sync_runs`) gets `failed` and `failures` (up to 20 samples, each with module, reason and record name). Integrations → History shows "N skipped" with the reasons.
+- **Deletions** (adapters with `tracks_deletions`, today Pantheras): after a read that reached the end of a module's list, stored records the CRM no longer returned move to `crm_archived_records` (whole, with `reason: deleted_in_crm`). They then leave `crm_deals` / `crm_quotes` / `crm_contacts`, so every reader agrees. The run records `removed`.
+- Guards on deletion:
+  - never after a read cut short at `MAX_PAGES`;
+  - never after an incremental or sample read;
+  - never when the CRM returned nothing;
+  - never more than max(10, 20%) of a module's records in one run. A bigger drop is left untouched and explained in the run's `notes`, shown in History.
+
+Tests: `python-agent/tests/test_pantheras_crm_sync.py` (16) and `tests/test_crm_pipeline_tool.py` (16), both against a real throwaway MongoDB (`tests/mongo_test_db.py`, `TEST_MONGODB_URI`, skipped without one), plus a history case in `backend/src/crm-integrations/crm-integrations.spec.ts`.

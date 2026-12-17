@@ -77,7 +77,7 @@ class RefreshOrgLiveTest(unittest.TestCase):
     def test_reads_only_what_is_stale_and_never_hoops(self):
         sources = [
             source("gd", "gorilladash", last_minutes_ago=5),  # stale (incremental: 60 s)
-            source("pc", "prospectconnect", last_minutes_ago=1),  # fresh enough (full read: 3 min)
+            source("pc", "pantheras", last_minutes_ago=1),  # fresh enough (full read: 3 min)
             source("hp", "hoops", last_minutes_ago=600, window=True),  # nightly only
         ]
         result, ran, db = self.run_refresh(sources, claimable={"gd", "pc", "hp"})
@@ -90,9 +90,9 @@ class RefreshOrgLiveTest(unittest.TestCase):
         self.assertIsNotNone(by_id["hp"]["nextNightlyAt"])
 
     def test_a_full_read_crm_is_asked_less_often(self):
-        result, ran, _ = self.run_refresh([source("pc", "prospectconnect", last_minutes_ago=4)], claimable={"pc"})
+        result, ran, _ = self.run_refresh([source("pc", "pantheras", last_minutes_ago=4)], claimable={"pc"})
         self.assertEqual(ran, ["pc:live"])
-        result, ran, _ = self.run_refresh([source("pc", "prospectconnect", last_minutes_ago=2)], claimable={"pc"})
+        result, ran, _ = self.run_refresh([source("pc", "pantheras", last_minutes_ago=2)], claimable={"pc"})
         self.assertEqual(ran, [])
 
     def test_one_read_at_a_time(self):

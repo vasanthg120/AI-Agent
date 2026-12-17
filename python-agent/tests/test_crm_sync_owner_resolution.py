@@ -37,7 +37,7 @@ from app.integrations.crm_mongo_sync import _deal_update, _quote_update  # noqa:
 _SOURCE = {
     "_id": "src-1",
     "organizationId": "org-1",
-    "provider": "prospectconnect",
+    "provider": "pantheras",
     "fieldMappings": {
         "deals": {"externalId": "id", "name": "name", "owner": "owner", "amount": "amount", "status": "status"},
         "quotes": {"externalId": "id", "name": "name", "owner": "owner", "amount": "amount"},

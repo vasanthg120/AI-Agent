@@ -6,7 +6,7 @@ from datetime import datetime, timezone
 from qdrant_client.http import models as qmodels
 
 from app.config import settings
-from app.integrations import ms_graph, prospectconnect
+from app.integrations import ms_graph, pantheras_crm
 from app.memory import outlook_store
 from app.memory.mongo_client import get_db
 from app.rag import embeddings, vector_store
@@ -164,7 +164,7 @@ def sync_crm() -> dict:
         return {"skipped": "no organization for the configured CRM"}
 
     # That business's CRM, and only on its behalf.
-    credentials = prospectconnect.deployment_crm_credentials(settings.crm_rag_organization_id)
+    credentials = pantheras_crm.deployment_crm_credentials(settings.crm_rag_organization_id)
     if not credentials:
         return {"skipped": "no CRM is connected for the configured organization"}
 

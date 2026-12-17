@@ -19,7 +19,7 @@ import { CrmIntegrationsService } from './crm-integrations.service';
   // ZohoModule/SalesforceModule inject this to run the same post-connect
   // "read a first page, confirm it works, roll back if not" discovery step
   // every other CRM's connect() already does — their OAuth callback plays
-  // the same role connect() plays for gorilladash/prospectconnect, just
+  // the same role connect() plays for gorilladash/pantheras, just
   // reached via a provider redirect instead of a form submit.
   exports: [CrmIntegrationsService],
 })

@@ -106,8 +106,8 @@ describe('Deal-owner mapping and dashboard owner-scoped visibility (real Mongo)'
       dealStatus: 'won',
       monetaryValue: 7000,
       expectedClosingDate: '2026-10-31',
-      sourceProvider: 'prospectconnect',
-      externalOwnerProvider: 'prospectconnect',
+      sourceProvider: 'pantheras',
+      externalOwnerProvider: 'pantheras',
       externalOwnerRef: `ext-owner-${seq}`,
       externalOwnerLabel: 'Some Salesperson',
       // Deliberately no ownerId — exactly what the live sync produces
@@ -129,8 +129,8 @@ describe('Deal-owner mapping and dashboard owner-scoped visibility (real Mongo)'
       dealStatus: 'won',
       monetaryValue: 9000,
       expectedClosingDate: '2026-10-31',
-      sourceProvider: 'prospectconnect',
-      externalOwnerProvider: 'prospectconnect',
+      sourceProvider: 'pantheras',
+      externalOwnerProvider: 'pantheras',
       externalOwnerRef,
       externalOwnerLabel: 'Some Salesperson',
     });
@@ -140,7 +140,7 @@ describe('Deal-owner mapping and dashboard owner-scoped visibility (real Mongo)'
 
     // The exact action Settings -> Deal Assignment performs.
     registerUsers(org, [consultantId]);
-    const result = await service.upsertMapping(org, 'prospectconnect', externalOwnerRef, 'Some Salesperson', [consultantId], adminId);
+    const result = await service.upsertMapping(org, 'pantheras', externalOwnerRef, 'Some Salesperson', [consultantId], adminId);
     expect(result.dealCount).toBe(1);
 
     // After mapping — the same owner-scoped query a consultant's dashboard
@@ -150,7 +150,7 @@ describe('Deal-owner mapping and dashboard owner-scoped visibility (real Mongo)'
     expect(updated?.ownerId).toBe(consultantId);
     expect(updated?.monetaryValue).toBe(9000);
 
-    const mapping = await mappingModel.findOne({ organizationId: org, provider: 'prospectconnect', externalOwnerRef }).exec();
+    const mapping = await mappingModel.findOne({ organizationId: org, provider: 'pantheras', externalOwnerRef }).exec();
     expect(mapping?.ownerId).toBe(consultantId);
     expect(mapping?.mappedBy).toBe(adminId);
   });
@@ -171,8 +171,8 @@ describe('Deal-owner mapping and dashboard owner-scoped visibility (real Mongo)'
       dealStatus: 'won',
       monetaryValue: 5000,
       expectedClosingDate: '2026-10-31',
-      sourceProvider: 'prospectconnect',
-      externalOwnerProvider: 'prospectconnect',
+      sourceProvider: 'pantheras',
+      externalOwnerProvider: 'pantheras',
       externalOwnerRef: sharedLookingExternalRef,
     });
     await dealModel.create({
@@ -181,13 +181,13 @@ describe('Deal-owner mapping and dashboard owner-scoped visibility (real Mongo)'
       dealStatus: 'won',
       monetaryValue: 6000,
       expectedClosingDate: '2026-10-31',
-      sourceProvider: 'prospectconnect',
-      externalOwnerProvider: 'prospectconnect',
+      sourceProvider: 'pantheras',
+      externalOwnerProvider: 'pantheras',
       externalOwnerRef: sharedLookingExternalRef,
     });
 
     registerUsers(orgA, [consultantA]);
-    await service.upsertMapping(orgA, 'prospectconnect', sharedLookingExternalRef, undefined, [consultantA], `admin-a-${seq}`);
+    await service.upsertMapping(orgA, 'pantheras', sharedLookingExternalRef, undefined, [consultantA], `admin-a-${seq}`);
 
     expect(await ownerScopedDealCount(orgA, consultantA)).toBe(1);
     // Org B's deal must still be unmapped — org A's admin mapping their own

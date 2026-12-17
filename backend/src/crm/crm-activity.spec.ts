@@ -76,13 +76,13 @@ describe('CRM activity log and quotation salespeople (real Mongo)', () => {
     const pantheras = new Types.ObjectId();
     await connection.collection('crm_data_sources').insertMany([
       { _id: hoops, organizationId: org, key: 'hoops', provider: 'hoops', fieldMappings: { deals: { createdAt: 'createdAt' }, quotes: { createdAt: 'createdAt' } } },
-      { _id: pantheras, organizationId: org, key: 'prospectconnect', provider: 'prospectconnect', fieldMappings: { quotes: { createdAt: 'date_created' } } },
+      { _id: pantheras, organizationId: org, key: 'pantheras', provider: 'pantheras', fieldMappings: { quotes: { createdAt: 'date_created' } } },
     ]);
     const deal = (name: string, source: Types.ObjectId, more: Record<string, unknown>) => ({
       organizationId: org,
       name,
       dataSourceId: source.toString(),
-      sourceProvider: source === hoops ? 'hoops' : 'prospectconnect',
+      sourceProvider: source === hoops ? 'hoops' : 'pantheras',
       externalId: `ext-${name}`,
       monetaryValue: 1000,
       ...more,

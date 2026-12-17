@@ -110,13 +110,13 @@ class McpCallToolEnforcesAllowedToolsTests(unittest.TestCase):
         # guard is already covered by test_organization_isolation.py), not
         # rejected on authorization.
         with patch("app.mcp_server.resolve_persona", return_value=_FakePersona(["crm"])), patch(
-            "app.integrations.prospectconnect.resolve_credentials", return_value=("", "")
+            "app.integrations.pantheras_crm.resolve_credentials", return_value=("", "")
         ):
             text = self._run_as(["agent_user"], "restricted-bot", "org-1", "crm", {"action": "list"})
         self.assertNotEqual(text, "Tool 'crm' is not permitted in this context.")
 
     def test_unrestricted_role_can_call_any_registered_tool_by_name(self):
-        with patch("app.integrations.prospectconnect.resolve_credentials", return_value=("", "")):
+        with patch("app.integrations.pantheras_crm.resolve_credentials", return_value=("", "")):
             text = self._run_as(["manager"], None, "org-1", "crm_deal", {"action": "list"})
         self.assertNotEqual(text, "Tool 'crm_deal' is not permitted in this context.")
 

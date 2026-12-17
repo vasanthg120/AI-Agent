@@ -54,7 +54,7 @@ Two points that narrow or widen Phase 7.7's description:
 * **Wider:** before 11-02, even a correct `.env` CRM was searchable by every organization. No wrong credential was
   needed.
 * **Narrower:** with no organization, only a **legacy `crm` apiKey connection** could be returned. The loop that
-  reads newer connections (`prospectconnect`, bearer, custom headers) required an organization. Hoops, Gorilla Dash
+  reads newer connections (`pantheras`, bearer, custom headers) required an organization. Hoops, Gorilla Dash
   and the data-source adapters always passed their own organization.
 
 ### 2.3 Other paths in the same period

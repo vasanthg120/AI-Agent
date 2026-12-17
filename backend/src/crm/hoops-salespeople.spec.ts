@@ -52,9 +52,9 @@ describe('team views: Hoops salespeople by their Hoops name (real Mongo)', () =>
     const hoops = { sourceProvider: 'hoops', dataSourceId: 'hoops-src' };
     await connection.collection('crm_deals').insertMany([
       // A HaiVE user's Pantheras sale.
-      deal('Polos', 'won', 1000, { sourceProvider: 'prospectconnect', ownerId: 'u1' }),
+      deal('Polos', 'won', 1000, { sourceProvider: 'pantheras', ownerId: 'u1' }),
       // A Pantheras owner nobody linked: not listed, as before.
-      deal('Caps', 'won', 500, { sourceProvider: 'prospectconnect', externalOwnerRef: 'pc-9', externalOwnerLabel: 'Pantheras rep' }),
+      deal('Caps', 'won', 500, { sourceProvider: 'pantheras', externalOwnerRef: 'pc-9', externalOwnerLabel: 'Pantheras rep' }),
       // Hoops salespeople without a HaiVE login.
       deal('Bags', 'won', 300, { ...hoops, externalOwnerRef: 'h-1', externalOwnerLabel: 'Surryhills Fully Promoted' }),
       deal('Pens', 'won', 200, { ...hoops, externalOwnerRef: 'h-1', externalOwnerLabel: 'Surryhills Fully Promoted' }),

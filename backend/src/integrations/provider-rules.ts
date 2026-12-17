@@ -162,12 +162,12 @@ export const PROVIDER_RULES: Record<string, ProviderRule> = {
   // Twilio authenticates with HTTP Basic (Account SID : Auth Token). Connected
   // from Settings -> Calling (international calls), which verifies the pair first.
   twilio: { label: 'Twilio', allowedAuthTypes: ['basic', 'apiKey'] },
-  // Pantheras CRM. "prospectconnect" is its connector id (see python-agent/
-  // app/integrations/prospectconnect.py) and "crm" the older name some
+  // Pantheras CRM. "pantheras" is its connector id (see python-agent/
+  // app/integrations/pantheras_crm.py) and "crm" the older name some
   // organizations saved it under — both are shown as Pantheras CRM, never as
   // the raw id.
   crm: { label: 'Pantheras CRM', allowedAuthTypes: ['apiKeyBaseUrl', 'apiKey', 'bearer', 'basic', 'customHeaders'] },
-  prospectconnect: {
+  pantheras: {
     label: 'Pantheras CRM',
     allowedAuthTypes: ['apiKeyBaseUrl', 'apiKey', 'bearer', 'basic', 'customHeaders'],
   },

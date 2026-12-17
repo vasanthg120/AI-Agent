@@ -90,7 +90,6 @@ export const MAX_SOURCE_ROWS = 1000;
 /** Maps a CRM data-source provider id to the platform name shown to people. */
 export function platformLabel(provider: string | undefined): string {
   if (!provider || provider === 'haive_native') return 'haive';
-  if (provider === 'prospectconnect') return 'pantheras';
   return provider;
 }
 

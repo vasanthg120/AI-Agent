@@ -35,7 +35,7 @@ DEFAULT_DATABASE = "agent"
 LIVE_ENV_FALLBACK_FIXED = "2026-09-30"  # 380a36a
 SHARED_SEARCH_FIXED = "2026-11-02"  # 39d9e3f
 
-CRM_PROVIDERS = ("crm", "prospectconnect", "gorilladash", "hoops", "zoho", "salesforce")
+CRM_PROVIDERS = ("crm", "pantheras", "gorilladash", "hoops", "zoho", "salesforce")
 RECORD_COLLECTIONS = (
     "crm_deals", "crm_quotes", "crm_contacts", "crm_accounts", "crm_activities", "crm_products",
     "crm_decorations", "crm_notes", "crm_tags", "crm_deal_owner_mappings", "crm_source_samples",

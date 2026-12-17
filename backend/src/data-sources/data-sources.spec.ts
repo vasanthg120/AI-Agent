@@ -145,7 +145,7 @@ describe('Data sources (real Mongo)', () => {
 
   describe('sources', () => {
     it('creates one source per connected CRM, defaults to it, and backfills legacy records', async () => {
-      await connection.collection('integration_credentials').insertOne({ organizationId: org, provider: 'prospectconnect' });
+      await connection.collection('integration_credentials').insertOne({ organizationId: org, provider: 'pantheras' });
       await deals.collection.insertMany([
         { organizationId: org, name: 'synced', externalId: 'x1' },
         { organizationId: org, name: 'native' },
@@ -154,8 +154,8 @@ describe('Data sources (real Mongo)', () => {
       await service.backfill(org);
 
       const all = await sources.find({ organizationId: org }).exec();
-      expect(all.map((s) => s.key).sort()).toEqual(['haive', 'prospectconnect']);
-      const pc = all.find((s) => s.key === 'prospectconnect')!;
+      expect(all.map((s) => s.key).sort()).toEqual(['haive', 'pantheras']);
+      const pc = all.find((s) => s.key === 'pantheras')!;
       const native = all.find((s) => s.key === 'haive')!;
       expect(pc.isDefault).toBe(true);
       expect(pc.label).toBe('Pantheras CRM');
@@ -165,7 +165,7 @@ describe('Data sources (real Mongo)', () => {
 
     it('never merges by default; unified only when asked; a foreign id falls back to the default', async () => {
       await connection.collection('integration_credentials').insertMany([
-        { organizationId: org, provider: 'prospectconnect' },
+        { organizationId: org, provider: 'pantheras' },
         { organizationId: org, provider: 'hubspot' },
       ]);
       await service.reconcile(org);
@@ -205,9 +205,9 @@ describe('Data sources (real Mongo)', () => {
       await service.reconcile(org);
       expect((await sources.findOne({ organizationId: org, key: 'haive' }).exec())!.isDefault).toBe(true);
 
-      await connection.collection('integration_credentials').insertOne({ organizationId: org, provider: 'prospectconnect' });
+      await connection.collection('integration_credentials').insertOne({ organizationId: org, provider: 'pantheras' });
       await service.reconcile(org);
-      const pc = (await sources.findOne({ organizationId: org, key: 'prospectconnect' }).exec())!;
+      const pc = (await sources.findOne({ organizationId: org, key: 'pantheras' }).exec())!;
       expect(pc.isDefault).toBe(true);
       expect((await service.resolveScope(org, undefined)).sourceIds).toEqual([pc._id.toString()]);
     });
@@ -305,7 +305,7 @@ describe('metric support', () => {
   });
 
   it('recognises CRMs by their integration name', () => {
-    expect(crmProviderForIntegration('crm')?.id).toBe('prospectconnect');
+    expect(crmProviderForIntegration('crm')?.id).toBe('pantheras');
     expect(crmProviderForIntegration('HubSpot')?.id).toBe('hubspot');
     expect(crmProviderForIntegration('gorilla_dash')?.id).toBe('gorilladash');
     expect(crmProviderForIntegration('Gorilla-Dash')?.id).toBe('gorilladash');

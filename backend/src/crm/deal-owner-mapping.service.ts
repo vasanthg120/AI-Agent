@@ -97,7 +97,7 @@ function findSuggestedOwner(label: string | undefined, users: UserDocument[]): {
 
 // The configurable half of "map the CRM's real deal-owner field to a real
 // user" — see deal.schema.ts's own comment on externalOwnerRef for the full
-// design. Provider-agnostic: this service never references "prospectconnect"
+// design. Provider-agnostic: this service never references "pantheras"
 // by name, only whatever provider string each synced Deal itself carries.
 @Injectable()
 export class DealOwnerMappingService {

@@ -6,7 +6,7 @@ from unittest.mock import patch
 import jwt
 from qdrant_client.http import models as qmodels
 
-from app.integrations.prospectconnect import _cache_namespace
+from app.integrations.pantheras_crm import _cache_namespace
 from app.memory import working_memory
 from app.rag import vector_store
 from app.tools.business_search_tool import _search_filter

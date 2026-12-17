@@ -20,7 +20,7 @@ from qdrant_client import QdrantClient  # noqa: E402
 from qdrant_client.http import models as qmodels  # noqa: E402
 
 from app.config import settings  # noqa: E402
-from app.integrations import prospectconnect  # noqa: E402
+from app.integrations import pantheras_crm  # noqa: E402
 from app.rag import business_sync, vector_store  # noqa: E402
 from app.routes import business_knowledge, sync  # noqa: E402
 from app.security import assert_organization_matches  # noqa: E402
@@ -147,28 +147,28 @@ class OrganizationScopedDeleteTests(unittest.TestCase):
 class CrmCredentialRulesTests(unittest.TestCase):
     def test_no_organization_resolves_no_credentials(self):
         for missing in (None, ""):
-            self.assertEqual(prospectconnect.resolve_credentials(missing), ("", ""))
+            self.assertEqual(pantheras_crm.resolve_credentials(missing), ("", ""))
 
     def test_deployment_credentials_only_for_the_configured_organization(self):
         with patch.object(settings, "crm_rag_organization_id", ORG_A), patch.object(
             settings, "crm_base_url", "https://crm.example"
         ), patch.object(settings, "crm_api_key", "k"), patch.object(
-            prospectconnect, "resolve_external_credentials", return_value=None
+            pantheras_crm, "resolve_external_credentials", return_value=None
         ):
-            self.assertIsNotNone(prospectconnect.deployment_crm_credentials(ORG_A))
-            self.assertIsNone(prospectconnect.deployment_crm_credentials(ORG_B))
-            self.assertIsNone(prospectconnect.deployment_crm_credentials(None))
+            self.assertIsNotNone(pantheras_crm.deployment_crm_credentials(ORG_A))
+            self.assertIsNone(pantheras_crm.deployment_crm_credentials(ORG_B))
+            self.assertIsNone(pantheras_crm.deployment_crm_credentials(None))
 
     def test_deployment_credentials_unavailable_when_no_organization_is_configured(self):
         with patch.object(settings, "crm_rag_organization_id", ""), patch.object(
             settings, "crm_base_url", "https://crm.example"
         ), patch.object(settings, "crm_api_key", "k"):
-            self.assertIsNone(prospectconnect.deployment_crm_credentials(""))
-            self.assertIsNone(prospectconnect.deployment_crm_credentials(ORG_A))
+            self.assertIsNone(pantheras_crm.deployment_crm_credentials(""))
+            self.assertIsNone(pantheras_crm.deployment_crm_credentials(ORG_A))
 
     def test_cache_namespace_differs_by_key_and_never_holds_the_key(self):
-        a = prospectconnect._cache_namespace("https://crm.example", "key-of-a")
-        b = prospectconnect._cache_namespace("https://crm.example", "key-of-b")
+        a = pantheras_crm._cache_namespace("https://crm.example", "key-of-a")
+        b = pantheras_crm._cache_namespace("https://crm.example", "key-of-b")
         self.assertNotEqual(a, b)
         self.assertNotIn("key-of-a", a)
 

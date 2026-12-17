@@ -20,7 +20,7 @@ Organisation isolation is correct throughout. Every query is filtered by the cal
 | Source | Status | Last sync |
 |---|---|---|
 | HaiVE workspace (native) | active | never (nothing entered in HaiVE) |
-| Pantheras CRM (prospectconnect) | **disconnected** | **never** |
+| Pantheras CRM (pantheras) | **disconnected** | **never** |
 
 It has no Hoops connection and no Square credentials (`integration_credentials`: none). The existing Customers page shows 0 customers for this business too.
 

@@ -112,8 +112,8 @@ describe('Main Account: every business at a glance (real Mongo)', () => {
       {
         _id: sources.branchCrm,
         organizationId: org('branch'),
-        key: 'prospectconnect',
-        provider: 'prospectconnect',
+        key: 'pantheras',
+        provider: 'pantheras',
         label: 'Pantheras CRM',
         status: 'active',
         isDefault: true,

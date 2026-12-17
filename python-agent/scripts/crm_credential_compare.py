@@ -38,7 +38,7 @@ def compare(organization_a: str, organization_b: str, lookup=None) -> str:
     if not organization_a or not organization_b or organization_a == organization_b:
         return UNAVAILABLE
     if lookup is None:
-        from app.integrations.prospectconnect import resolve_external_credentials as lookup
+        from app.integrations.pantheras_crm import resolve_external_credentials as lookup
 
     try:
         first, second = lookup(organization_a), lookup(organization_b)

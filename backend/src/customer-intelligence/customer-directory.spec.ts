@@ -54,7 +54,7 @@ describe('Customers (real Mongo)', () => {
       { reconcileOrganization: jest.fn() } as never,
     );
     gorilla = await source(org, 'gorilladash', 'Gorilla Dash');
-    pantheras = await source(org, 'prospectconnect', 'Pantheras CRM');
+    pantheras = await source(org, 'pantheras', 'Pantheras CRM');
     await source(org, 'hoops', 'Hoops CRM');
     await source(org, 'haive_native', 'HaiVE workspace');
   });
@@ -206,7 +206,7 @@ describe('Customers (real Mongo)', () => {
     ]);
     expect(result.stats).toMatchObject({ total: 2, existing: 1, quotePending: 1, quotePendingValue: 120000, paymentPending: 1, outstanding: 35000 });
     // Nothing raw from either CRM.
-    expect(JSON.stringify(result)).not.toMatch(/utm_source|submit_url|tribe_slug|organisation_id|sourceData|prospectconnect|externalId/);
+    expect(JSON.stringify(result)).not.toMatch(/utm_source|submit_url|tribe_slug|organisation_id|sourceData|pantheras|externalId/);
   });
 
   it('a contact created in a CRM is a customer before anything is quoted, and joins the customer its email or phone is already on', async () => {
@@ -655,7 +655,7 @@ describe('Customers (real Mongo)', () => {
       flags: expect.arrayContaining(['follow_up_required']),
     });
     expect(row.stages[5]).toMatchObject({ label: 'Overdue', tone: 'attention', detail: 'Send the size chart' });
-    expect(JSON.stringify(detail)).not.toMatch(/utm_source|sourceData|externalId|prospectconnect/);
+    expect(JSON.stringify(detail)).not.toMatch(/utm_source|sourceData|externalId|pantheras/);
   });
 
   it('a quotation’s items are its deal’s products where the CRM keeps them there, with the quotation’s own tax and fees', async () => {

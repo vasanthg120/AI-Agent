@@ -392,7 +392,7 @@ before this work and was not built into. Line endings were kept.
 `deploy/env/backend.env.production.example`.
 
 **Modified, python-agent:** `agent/{anthropic_client,call_copilot_analysis,graph,state,todo_eod}.py`,
-`integrations/{crm_mongo_sync,prospectconnect}.py`, `memory/integration_store.py`, `rag/business_sync.py`,
+`integrations/{crm_mongo_sync,pantheras_crm}.py`, `memory/integration_store.py`, `rag/business_sync.py`,
 `observability/{execution_store,tracing}.py`, `routes/{call_copilot,reports,sync,voice,work_automation}.py`,
 `tools/{crm_account_tool,crm_deal_tool,crm_note_tool,crm_quote_tool,crm_tool,registry}.py`,
 `workflows/definitions.py`.

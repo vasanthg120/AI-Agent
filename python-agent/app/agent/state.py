@@ -13,7 +13,7 @@ class AgentState(TypedDict):
     # The caller's tenant (multi-tenant Phase 1/2) — None for callers built
     # before this field existed (e.g. crew_reports.py's scheduled-report
     # context), which fall back to env-configured global CRM credentials
-    # rather than per-org resolution. See app.integrations.prospectconnect.
+    # rather than per-org resolution. See app.integrations.pantheras_crm.
     organization_id: str | None
     conversation_id: str
     # Minted once per chat turn by app.routes.chat before run_agent() is

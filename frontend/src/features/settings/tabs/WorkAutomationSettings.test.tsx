@@ -34,7 +34,7 @@ const config: AutomationConfig = {
   eodTime: '18:00',
   timezone: '',
   enabledSources: ['crm', 'email'],
-  crmProviders: ['prospectconnect', 'hoops'],
+  crmProviders: ['pantheras', 'hoops'],
   staleDealDays: 7,
   dealCloseWindowDays: 7,
   quoteDueWindowDays: 3,

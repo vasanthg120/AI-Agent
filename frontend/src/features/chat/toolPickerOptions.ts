@@ -12,6 +12,7 @@ export const TOOL_PICKER_OPTIONS: { name: string; label: string }[] = [
   { name: 'crm_product', label: 'CRM Products' },
   { name: 'crm_quote', label: 'CRM Quotes' },
   { name: 'crm_source_records', label: 'CRM records by data source' },
+  { name: 'crm_pipeline_summary', label: 'CRM pipeline, revenue and follow-ups' },
   { name: 'crm_create_task', label: 'Create CRM tasks (Zoho / Salesforce)' },
   { name: 'zapier', label: 'Zapier apps (Hoops, …)' },
   { name: 'integration_capabilities', label: 'Connected integrations (what’s available)' },

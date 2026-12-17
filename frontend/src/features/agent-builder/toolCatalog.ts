@@ -65,6 +65,8 @@ export const TOOL_SYSTEMS: ToolSystem[] = [
       { name: 'crm_tag', label: 'Tags', provider: 'crm' },
       // Reads HaiVE's own copy of one data source's records (any CRM, incl. apps sent from Zapier).
       { name: 'crm_source_records', label: 'Records by data source' },
+      // Counts, totals and follow-up lists over HaiVE's synced copy of the dashboard's CRM.
+      { name: 'crm_pipeline_summary', label: 'Pipeline, revenue and follow-ups' },
     ],
   },
   {

@@ -32,6 +32,7 @@ TOOLS: dict[str, tuple[str, str, str]] = {
     "crm_product": ("crm", "crm", "crm_write"),
     "crm_quote": ("crm", "crm", "crm_write"),
     "crm_source_records": ("crm", "crm", "crm_write"),
+    "crm_pipeline_summary": ("crm", "crm", "crm_write"),
     "crm_tag": ("crm", "crm", "crm_write"),
     "employee_lookup": ("internal", "employees", "integration"),
     "gmail_lookup": ("gmail", "email", "integration"),

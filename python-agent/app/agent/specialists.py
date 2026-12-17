@@ -32,7 +32,9 @@ def _tools(*domain_tools: str) -> list[str]:
 SPECIALISTS = {
     "crm": {
         "label": "CRM",
-        "tools": _tools("crm_contact", "crm_deal", "crm_note", "crm_tag", "crm_account", "crm_product", "crm_quote"),
+        "tools": _tools(
+            "crm_contact", "crm_deal", "crm_note", "crm_tag", "crm_account", "crm_product", "crm_quote", "crm_pipeline_summary"
+        ),
         "system_prompt": render("specialist_crm", base=render("base_system")),
     },
     "outlook": {

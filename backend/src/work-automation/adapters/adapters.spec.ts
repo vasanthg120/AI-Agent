@@ -54,7 +54,7 @@ describe('CrmTaskAdapter', () => {
     // The organization's connected CRMs, as the data-source registry lists them.
     reader.data.crm_data_sources = [
       { organizationId: 'org1', provider: 'hoops', label: 'Hoops', status: 'active', sync: { lastStatus: 'ok' } },
-      { organizationId: 'org1', provider: 'prospectconnect', label: 'Pantheras', status: 'active', sync: { lastStatus: 'ok' } },
+      { organizationId: 'org1', provider: 'pantheras', label: 'Pantheras', status: 'active', sync: { lastStatus: 'ok' } },
       { organizationId: 'org1', provider: 'haive_native', label: 'Haive', status: 'disconnected' },
       { organizationId: 'org2', provider: 'zoho', label: 'Zoho', status: 'active' },
     ];
@@ -62,7 +62,7 @@ describe('CrmTaskAdapter', () => {
 
   it('discovers the CRMs from the registry: connected ones only, unless an admin narrows the list', async () => {
     const adapter = new CrmTaskAdapter(reader, identities);
-    expect((await adapter.connectedCrms('org1', cfg)).map((c) => c.provider).sort()).toEqual(['hoops', 'prospectconnect']);
+    expect((await adapter.connectedCrms('org1', cfg)).map((c) => c.provider).sort()).toEqual(['hoops', 'pantheras']);
     expect((await adapter.connectedCrms('org1', { crmProviders: ['hoops'] })).map((c) => c.provider)).toEqual(['hoops']);
     expect((await adapter.connection('org1')).state).toBe('connected');
     expect((await adapter.connection('org3')).state).toBe('not_connected');
@@ -80,7 +80,7 @@ describe('CrmTaskAdapter', () => {
 
   it('a disconnected CRM (or one whose credentials expired) makes its open tasks unverifiable instead of dropping them', async () => {
     reader.data.crm_data_sources[1].status = 'disconnected';
-    reader.data.crm_deals = [{ _id: 'd1', organizationId: 'org1', sourceProvider: 'prospectconnect', dealStatus: 'open', ownerId: 'u1', name: 'Polos', expectedClosingDate: '2026-11-22', updatedAt: ago(1) }];
+    reader.data.crm_deals = [{ _id: 'd1', organizationId: 'org1', sourceProvider: 'pantheras', dealStatus: 'open', ownerId: 'u1', name: 'Polos', expectedClosingDate: '2026-11-22', updatedAt: ago(1) }];
     const adapter = new CrmTaskAdapter(reader, identities);
     const res = await adapter.collect(ctx('u1'));
     expect(res.tasks).toEqual([]);
@@ -114,8 +114,8 @@ describe('CrmTaskAdapter', () => {
       { _id: 'd5', organizationId: 'org1', sourceProvider: 'haive_native', dealStatus: 'open', ownerId: 'u1', name: 'Not enabled', expectedClosingDate: '2026-11-22' },
     ];
     reader.data.crm_quotes = [
-      { _id: 'q1', organizationId: 'org1', sourceProvider: 'prospectconnect', ownerUserId: 'u1', quoteStatus: 'sent', quoteNumber: '88', quoteAmount: 1000, paidAmount: 400, currency: 'INR', dueDate: '2026-11-25' },
-      { _id: 'q2', organizationId: 'org1', sourceProvider: 'prospectconnect', ownerUserId: 'u1', quoteStatus: 'draft', quoteAmount: 1000, paidAmount: 0, dueDate: '2026-11-25' },
+      { _id: 'q1', organizationId: 'org1', sourceProvider: 'pantheras', ownerUserId: 'u1', quoteStatus: 'sent', quoteNumber: '88', quoteAmount: 1000, paidAmount: 400, currency: 'INR', dueDate: '2026-11-25' },
+      { _id: 'q2', organizationId: 'org1', sourceProvider: 'pantheras', ownerUserId: 'u1', quoteStatus: 'draft', quoteAmount: 1000, paidAmount: 0, dueDate: '2026-11-25' },
     ];
     const res = await new CrmTaskAdapter(reader, identities).collect(ctx('u1'));
     expect(res.complete).toBe(true);

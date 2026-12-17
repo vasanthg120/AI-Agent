@@ -301,7 +301,7 @@ footer{max-width:840px;padding-top:26px;border-top:1px solid var(--line);color:v
         <tbody>
           <tr><td>OpenAI + Gemini smart router</td><td>Anthropic Claude + Groq; no OpenAI/Gemini client exists</td><td class="file">app/agent/anthropic_client.py, groq_client.py, router.py</td></tr>
           <tr><td>9 tools registered</td><td>20 tools registered</td><td class="file">app/tools/registry.py</td></tr>
-          <tr><td>CRM module "stubbed"</td><td>Real 4-tier integration against Pantheras CRM + native fallback</td><td class="file">app/integrations/prospectconnect.py</td></tr>
+          <tr><td>CRM module "stubbed"</td><td>Real 4-tier integration against Pantheras CRM + native fallback</td><td class="file">app/integrations/pantheras_crm.py</td></tr>
           <tr><td>Outlook "stubbed", swap in OAuth2 later</td><td>Real MS Graph OAuth2, token refresh, AES-encrypted storage; one read path still returns placeholder data</td><td class="file">app/memory/outlook_store.py, backend/src/outlook/outlook.service.ts:87-99</td></tr>
           <tr><td>Redis "wired in for future work, nothing consumes it yet"</td><td>Consumed today by the per-tool rate limiter and a cache module</td><td class="file">app/memory/rate_limiter.py, app/cache/</td></tr>
           <tr><td>No billing mentioned</td><td>Full credit-metering + Stripe/Razorpay/Cashfree gateway system</td><td class="file">backend/src/billing/* (24 files)</td></tr>
@@ -576,7 +576,7 @@ footer{max-width:840px;padding-top:26px;border-top:1px solid var(--line);color:v
       <code>business_profile</code> (org-wide), and <code>memory</code> (per-user long-term facts) — a clean,
       consistent tenant-isolation pattern rather than one shared unscoped bucket (<code>app/rag/retriever.py</code>).
       Redis backs the tool-call rate limiter and a cache layer for cacheable Pantheras CRM reads
-      (<code>app/cache/</code>, <code>prospectconnect.py</code>'s <code>_CACHEABLE_PATHS</code>).</p>
+      (<code>app/cache/</code>, <code>pantheras_crm.py</code>'s <code>_CACHEABLE_PATHS</code>).</p>
       <p><strong>Missing for a production sales agent:</strong> no dedicated lead entity/collection (§8); no
       "agent execution history" collection distinct from tracing spans (§7); index coverage on the 73 schemas
       was not individually audited — flagged <span class="badge b-unk">❓</span> rather than assumed adequate.</p>

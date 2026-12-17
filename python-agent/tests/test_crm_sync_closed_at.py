@@ -23,7 +23,7 @@ from app.integrations.crm_mongo_sync import _closed_at, _deal_update  # noqa: E4
 _SOURCE = {
     "_id": "src-1",
     "organizationId": "org-1",
-    "provider": "prospectconnect",
+    "provider": "pantheras",
     "fieldMappings": {"deals": {"externalId": "id", "name": "name", "amount": "amount", "status": "status", "closeDate": "close"}},
     "statusMapping": {"won": ["won"], "lost": ["lost"]},
 }

@@ -14,6 +14,7 @@ from app.tools import (
     crm_account_tool,
     crm_deal_tool,
     crm_note_tool,
+    crm_pipeline_tool,
     crm_product_tool,
     crm_quote_tool,
     crm_source_records_tool,
@@ -63,6 +64,8 @@ _MODULES = [
     gorilladash_lookup_tool,
     gorilladash_action_tool,
     crm_source_records_tool,
+    # Counts, totals and "which … need …" answers over the synced CRM copy.
+    crm_pipeline_tool,
     crm_write_tool,
     zapier_tool,
     # Haive's own findings and reviewed calls (backend/src/intelligence, Call Intelligence).
