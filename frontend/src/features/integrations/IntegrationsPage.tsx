@@ -55,6 +55,7 @@ import { CloudStorageSection } from './CloudStorageSection';
 import { CrmManageModal } from './CrmManageModal';
 import { CrmSetupWizard, nextRunText } from './CrmSetupWizard';
 import { IntegrationCard, LetterLogo, type CardTone } from './IntegrationCard';
+import { PantherasPosCard, usePantherasPosStatus } from './PantherasPosCard';
 import { ResourceEndpointBuilder } from './ResourceEndpointBuilder';
 import styles from './IntegrationsPage.module.css';
 import ui from './integrations.module.css';
@@ -212,6 +213,8 @@ export function IntegrationsPage() {
   // shown as its own 'waiting' tone: the connection is real and honest
   // about its data, but isn't usable for a real payment.
   const [squareStatus, setSquareStatus] = useState<CardStatus>('loading');
+  const { data: posStatus } = usePantherasPosStatus(canManageIntegrations);
+  const paymentsConnected = (squareStatus === 'connected' ? 1 : 0) + (posStatus?.connected ? 1 : 0);
   const [squareConnecting, setSquareConnecting] = useState(false);
   const [squareDetail, setSquareDetail] = useState<SquareStatus | null>(null);
   const [squareConnectModalOpen, setSquareConnectModalOpen] = useState(false);
@@ -1270,7 +1273,7 @@ export function IntegrationsPage() {
     );
   };
 
-  const otherCustomIntegrations = customIntegrations.filter((i) => !CRM_CREDENTIAL.test(i.provider));
+  const otherCustomIntegrations = customIntegrations.filter((i) => !CRM_CREDENTIAL.test(i.provider) && i.provider !== 'pantheras_pos');
   const crmList = crmIntegrations ?? [];
   const connectedCrms = crmList.filter((i) => i.status !== 'not_connected');
   const availableCrms = crmList.filter((i) => i.status === 'not_connected');
@@ -1279,6 +1282,7 @@ export function IntegrationsPage() {
     connectedCrms.length +
     (outlookStatus === 'connected' ? 1 : 0) +
     (gmailStatus === 'connected' ? 1 : 0) +
+    (posStatus?.connected ? 1 : 0) +
     otherCustomIntegrations.length;
   const needsAttention = connectedCrms.filter((i) => i.status === 'needs_attention').length + (outlookStatus === 'error' ? 1 : 0) + (gmailStatus === 'error' ? 1 : 0);
 
@@ -1950,12 +1954,15 @@ export function IntegrationsPage() {
             </span>
             <div>
               <h2 id="integrations-payments">Payments</h2>
-              <span>Accept payments through your own connected merchant account.</span>
+              <span>Your merchant account and point of sale.</span>
             </div>
           </div>
-          {squareStatus === 'connected' && <Badge variant="neutral">1 of 1 connected</Badge>}
+          {paymentsConnected > 0 && <Badge variant="neutral">{paymentsConnected} of 2 connected</Badge>}
         </div>
-        <div className={ui.grid}>{squareCard()}</div>
+        <div className={ui.grid}>
+          {squareCard()}
+          <PantherasPosCard />
+        </div>
       </section>
 
       <section className={ui.section} aria-labelledby="integrations-payroll">

@@ -36,6 +36,7 @@ import { IntegrationResource, IntegrationResourceSchema } from './schemas/integr
   // customer-intelligence.module.ts's XeroModule import) reads a
   // configured Xero resource/endpoint the same generic way any other
   // caller of this service does.
-  exports: [IntegrationsService, DynamicExecutorService],
+  // IntegrationResourcesService: PantherasPosModule registers what the AI agent may read from the POS.
+  exports: [IntegrationsService, IntegrationResourcesService, DynamicExecutorService],
 })
 export class IntegrationsModule {}

@@ -101,7 +101,7 @@ export interface QuotePaymentSummary {
 
 /** Square statuses whose money was really taken. Pending, authorized, failed and cancelled never count. */
 const SETTLED = new Set(['completed', 'partially_refunded', 'refunded']);
-const PROVIDER_LABEL: Record<string, string> = { square: 'Square', stripe: 'Stripe', xero: 'Xero', zohobooks: 'Zoho Books', myob: 'MYOB' };
+const PROVIDER_LABEL: Record<string, string> = { square: 'Square', stripe: 'Stripe', pantheras_pos: 'Pantheras POS', xero: 'Xero', zohobooks: 'Zoho Books', myob: 'MYOB' };
 const round2 = (n: number) => Math.round(n * 100) / 100;
 const norm = (v?: string) => (v ?? '').trim().toLowerCase();
 const DAY = 86_400_000;

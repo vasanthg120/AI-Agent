@@ -247,7 +247,7 @@ const COLUMNS: { id: ColumnId; label: string; hint: string; sort?: CustomerSort;
   {
     id: 'gatewayPayment',
     label: 'Gateway Payment',
-    hint: 'Real payments received through a connected payment provider (e.g. Square) — separate from the Payment column above',
+    hint: 'Real payments received through a connected payment provider (e.g. Square, Pantheras POS) — separate from the Payment column above',
     fold: 'D',
   },
   { id: 'email', label: 'Email', hint: 'Whether they answered you, or you owe them an answer' },

@@ -121,6 +121,13 @@ export const PROVIDER_RULES: Record<string, ProviderRule> = {
     allowedAuthTypes: ['oauth2'],
     note: 'Use the Square card in the Payments section above — it handles OAuth with automatic token refresh.',
   },
+  // Pantheras POS: its API address and key, verified and saved by ../pantheras-pos/. A different system from
+  // Pantheras CRM ('pantheras' below).
+  pantheras_pos: {
+    label: 'Pantheras POS',
+    allowedAuthTypes: ['bearer'],
+    note: 'Use the Pantheras POS card in the Payments section above — it checks the key and syncs the payments.',
+  },
   hubspot: {
     label: 'HubSpot',
     allowedAuthTypes: ['bearer'],

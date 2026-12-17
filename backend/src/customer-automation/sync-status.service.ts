@@ -9,6 +9,7 @@ import { GMAIL_SYNC_STATE } from './gmail-customer-sync.service';
 import { ZOHO_MAIL_SYNC_STATE } from './zoho-customer-sync.service';
 import { JOB_AUTOMATION_STATE } from './job-automation.service';
 import { REMITTANCES } from './remittance.service';
+import { PANTHERAS_POS, PANTHERAS_POS_LABEL, PANTHERAS_POS_SYNC_STATE } from '../pantheras-pos/pantheras-pos-payments';
 
 type Doc = Record<string, any>;
 
@@ -46,12 +47,13 @@ export class SyncStatusService {
 
   async status(organizationId: string): Promise<{ sources: SourceStatus[]; remittances: Record<string, number>; automation: Doc }> {
     const c = (name: string) => this.connection.collection(name);
-    const [crmSources, credentials, squareLastEvent, squareFailed, squareLastPayment, outlook, gmailStates, accountingStates, accountingCounts, remittanceCounts, automation] = await Promise.all([
+    const [crmSources, credentials, squareLastEvent, squareFailed, squareLastPayment, posState, outlook, gmailStates, accountingStates, accountingCounts, remittanceCounts, automation] = await Promise.all([
       c('crm_data_sources').find({ organizationId }, { projection: { label: 1, provider: 1, status: 1, sync: 1 } }).toArray(),
-      c('integration_credentials').find({ organizationId, provider: { $in: ['square', ...ACCOUNTING_PROVIDERS] } }, { projection: { provider: 1, status: 1 } }).toArray(),
+      c('integration_credentials').find({ organizationId, provider: { $in: ['square', PANTHERAS_POS, ...ACCOUNTING_PROVIDERS] } }, { projection: { provider: 1, status: 1 } }).toArray(),
       c('square_webhook_events').find({ organizationId }, { projection: { receivedAt: 1 } }).sort({ receivedAt: -1 }).limit(1).toArray(),
       c('square_webhook_events').countDocuments({ organizationId, processed: false, processingError: { $exists: true } }),
       c('square_payment_transactions').find({ organizationId }, { projection: { lastSyncedAt: 1 } }).sort({ lastSyncedAt: -1 }).limit(1).toArray(),
+      c(PANTHERAS_POS_SYNC_STATE).findOne({ organizationId }),
       c('outlook_connections').find({ organizationId }, { projection: { email: 1, status: 1, updatedAt: 1 } }).toArray(),
       c(GMAIL_SYNC_STATE).find({ organizationId }).toArray(),
       c(ACCOUNTING_SYNC_STATE).find({ organizationId }).toArray(),
@@ -90,6 +92,19 @@ export class SyncStatusService {
       lastSyncAt: squareLastPayment[0]?.lastSyncedAt ?? squareLastEvent[0]?.receivedAt,
       status: !square ? 'not_connected' : square.status === 'needs_reauth' ? 'needs_reauth' : squareFailed > 0 ? 'error' : 'ok',
       ...(squareFailed > 0 ? { message: `${squareFailed} webhook event(s) failed to process; the 30-minute reconciliation re-reads them from Square.` } : {}),
+    });
+
+    const pos = credentials.find((x) => x.provider === PANTHERAS_POS);
+    sources.push({
+      key: PANTHERAS_POS,
+      label: PANTHERAS_POS_LABEL,
+      kind: 'payments',
+      connected: !!pos,
+      mechanism: 'polling',
+      mechanismNote: `${MECHANISM_NOTE.polling} Every 30 minutes, changes since the last successful run.`,
+      lastSyncAt: posState?.lastSuccessAt,
+      status: !pos ? 'not_connected' : posState?.lastStatus === 'error' ? 'error' : posState?.lastSuccessAt ? 'ok' : 'never_run',
+      ...(pos && posState?.lastStatus === 'error' ? { message: String(posState.lastError || 'The last sync failed.') } : {}),
     });
 
     for (const provider of ACCOUNTING_PROVIDERS) {

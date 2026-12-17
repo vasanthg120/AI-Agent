@@ -39,6 +39,7 @@ import { ZohoModule } from './zoho/zoho.module';
 import { ZohoBooksModule } from './zohobooks/zohobooks.module';
 import { XeroModule } from './xero/xero.module';
 import { SquareModule } from './square/square.module';
+import { PantherasPosModule } from './pantheras-pos/pantheras-pos.module';
 import { LangfuseModule } from './langfuse/langfuse.module';
 import { ZohoPayrollModule } from './zohopayroll/zohopayroll.module';
 import { MyobModule } from './myob/myob.module';
@@ -135,6 +136,7 @@ import { ModulePermissionInterceptor } from './common/permissions/module-permiss
     ZohoPayrollModule,
     XeroModule,
     SquareModule,
+    PantherasPosModule,
     MyobModule,
     SalesforceModule,
     LangfuseModule,
