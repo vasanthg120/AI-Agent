@@ -274,7 +274,7 @@ export const CRM_PROVIDERS: Record<CrmProviderId, CrmProviderDefinition> = {
   hubspot: {
     id: 'hubspot',
     label: 'HubSpot',
-    description: 'HubSpot CRM — deals, companies and contacts through a private-app token.',
+    description: 'HubSpot CRM — deals, companies, contacts, tickets and activities, connected with your own HubSpot app.',
     integrationProviders: ['hubspot'],
     modules: ['deals', 'contacts', 'accounts', 'pipelines', 'owners'],
     terminology: {

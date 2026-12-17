@@ -439,6 +439,27 @@ export class IntegrationsService {
           expiresInSeconds: 7200,
           oauthMeta: { ...oauthMeta, instanceUrl: data.instance_url ?? oauthMeta.instanceUrl ?? '' },
         };
+      } else if (doc.provider === 'hubspot') {
+        // Per-organization HubSpot developer app (see hubspot.service.ts).
+        // HubSpot refresh tokens do not rotate, so refreshTokenEncrypted is
+        // left as-is. A refresh MUST use the same client id/secret the
+        // authorization was issued under — never a platform fallback.
+        const saved = await this.resolveOAuthAppCredentials(doc.organizationId, 'hubspot');
+        if (!saved) return null;
+        const { data } = await firstValueFrom(
+          this.http.post<{ access_token?: string; expires_in?: number; message?: string }>(
+            'https://api.hubapi.com/oauth/v1/token',
+            new URLSearchParams({
+              grant_type: 'refresh_token',
+              refresh_token: refreshToken,
+              client_id: saved.clientId,
+              client_secret: saved.clientSecret,
+            }).toString(),
+            { headers: { 'Content-Type': 'application/x-www-form-urlencoded' } },
+          ),
+        );
+        if (!data.access_token) throw new Error(data.message ?? 'HubSpot did not return an access token');
+        refreshed = { accessToken: data.access_token, expiresInSeconds: data.expires_in ?? 1800, oauthMeta };
       } else if (doc.provider === 'square') {
         // Per-organization app only (see square.service.ts's class comment
         // — "bring your own app," like Zoho above, NOT Xero/MYOB's

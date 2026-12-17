@@ -144,6 +144,19 @@ describe('Data sources (real Mongo)', () => {
   });
 
   describe('sources', () => {
+    it('HubSpot saved app credentials alone (no authorization yet) are not a connection; its tokens are', async () => {
+      const creds = connection.collection('integration_credentials');
+      await creds.insertOne({ organizationId: org, provider: 'hubspot', oauthClientId: 'cid', oauthClientSecretEncrypted: 'enc' });
+      await service.reconcile(org);
+      expect(await sources.findOne({ organizationId: org, key: 'hubspot' }).exec()).toBeNull();
+
+      await creds.updateOne({ organizationId: org, provider: 'hubspot' }, { $set: { authType: 'oauth2' } });
+      await service.reconcile(org);
+      expect((await sources.findOne({ organizationId: org, key: 'hubspot' }).exec())?.status).toBe('active');
+      await creds.deleteMany({ organizationId: org });
+      await service.reconcile(org);
+    });
+
     it('creates one source per connected CRM, defaults to it, and backfills legacy records', async () => {
       await connection.collection('integration_credentials').insertOne({ organizationId: org, provider: 'prospectconnect' });
       await deals.collection.insertMany([

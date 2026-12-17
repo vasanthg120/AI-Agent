@@ -17,6 +17,7 @@ import { DocumentsModule } from './documents/documents.module';
 import { CrmModule } from './crm/crm.module';
 import { OutlookModule } from './outlook/outlook.module';
 import { GmailModule } from './gmail/gmail.module';
+import { MetaModule } from './meta/meta.module';
 import { ZohoMailModule } from './zoho-mail/zoho-mail.module';
 import { IntegrationsModule } from './integrations/integrations.module';
 import { StoreSettingsModule } from './store-settings/store-settings.module';
@@ -39,6 +40,7 @@ import { ZohoModule } from './zoho/zoho.module';
 import { ZohoBooksModule } from './zohobooks/zohobooks.module';
 import { XeroModule } from './xero/xero.module';
 import { SquareModule } from './square/square.module';
+import { HubspotModule } from './hubspot/hubspot.module';
 import { LangfuseModule } from './langfuse/langfuse.module';
 import { ZohoPayrollModule } from './zohopayroll/zohopayroll.module';
 import { MyobModule } from './myob/myob.module';
@@ -112,6 +114,7 @@ import { ModulePermissionInterceptor } from './common/permissions/module-permiss
     OutlookModule,
     GmailModule,
     ZohoMailModule,
+    MetaModule,
     IntegrationsModule,
     StoreSettingsModule,
     AgentRolesModule,
@@ -134,6 +137,7 @@ import { ModulePermissionInterceptor } from './common/permissions/module-permiss
     ZohoPayrollModule,
     XeroModule,
     SquareModule,
+    HubspotModule,
     MyobModule,
     SalesforceModule,
     LangfuseModule,

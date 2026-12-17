@@ -128,6 +128,18 @@ const SETUP: Partial<Record<CrmProviderId, ProviderSetup>> = {
     provides: ['Deals and pipeline stages', 'Contacts', 'Accounts', 'Automatic token refresh — no re-entering credentials'],
     limitations: ['No quotations module — Zoho CRM has no separate quote object synced today.'],
   },
+  hubspot: {
+    fields: [],
+    authMethod: 'oauth',
+    provides: [
+      'Deals, contacts and companies, kept up to date',
+      'Pipelines, stages and owners — discovered from your HubSpot account',
+      'Tickets, activities (notes, calls, emails, meetings, tasks) and the links between records',
+      'Your custom properties, found automatically',
+      'Automatic token refresh — no re-entering credentials',
+    ],
+    limitations: ['Read only: HaiVE never changes anything in HubSpot.', 'No quotations module — HubSpot quotes are not synced today.'],
+  },
   salesforce: {
     fields: [],
     authMethod: 'oauth',
@@ -147,7 +159,7 @@ function httpsAddress(value: string, what: string): URL {
 }
 
 // The CRMs offered on the Integrations page, in this order.
-const OFFERED: CrmProviderId[] = ['prospectconnect', 'hoops', 'gorilladash', 'zoho', 'salesforce'];
+const OFFERED: CrmProviderId[] = ['prospectconnect', 'hoops', 'gorilladash', 'zoho', 'salesforce', 'hubspot'];
 
 export interface CrmIntegrationView {
   id: string;

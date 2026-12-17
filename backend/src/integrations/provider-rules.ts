@@ -123,8 +123,11 @@ export const PROVIDER_RULES: Record<string, ProviderRule> = {
   },
   hubspot: {
     label: 'HubSpot',
-    allowedAuthTypes: ['bearer'],
-    note: 'HubSpot Private App Tokens work with Bearer auth. Full OAuth is not yet built as a dedicated flow.',
+    // 'oauth2' is reached only through the HubSpot card (see ../hubspot/),
+    // never the generic Custom Integration form; 'bearer' stays allowed for a
+    // Private App Token connection that already exists.
+    allowedAuthTypes: ['bearer', 'oauth2'],
+    note: 'Use the HubSpot card in the CRM section above — it handles OAuth with automatic token refresh.',
   },
   github: {
     label: 'GitHub',

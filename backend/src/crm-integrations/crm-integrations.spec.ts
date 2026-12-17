@@ -91,7 +91,12 @@ describe('CRM integrations (real Mongo)', () => {
       ['gorilladash', 'not_connected'],
       ['zoho', 'not_connected'],
       ['salesforce', 'not_connected'],
+      ['hubspot', 'not_connected'],
     ]);
+    // HubSpot is OAuth-only: nothing is typed into the connect form (Client ID/Secret go to /hubspot/app-credentials).
+    const hubspotSetup = before.find((i) => i.id === 'hubspot')!.setup;
+    expect(hubspotSetup.authMethod).toBe('oauth');
+    expect(hubspotSetup.fields).toEqual([]);
     // Each CRM asks only for what it needs.
     expect(before[0].setup.fields.map((f) => f.key)).toEqual(['apiToken', 'baseUrl']);
     expect(before[1].setup.fields.map((f) => f.key)).toEqual(['apiKey', 'history', 'currency', 'baseUrl']);

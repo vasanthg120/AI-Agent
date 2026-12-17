@@ -258,9 +258,15 @@ export class DataSourcesService implements OnApplicationBootstrap {
     const credentials = (
       await this.connection
         .collection('integration_credentials')
-        .find({ organizationId }, { projection: { provider: 1 } })
+        .find({ organizationId }, { projection: { provider: 1, authType: 1, apiKey: 1, oauthClientId: 1 } })
         .toArray()
-    ).filter((cred) => crmProviderForIntegration(String(cred.provider)));
+    ).filter(
+      (cred) =>
+        crmProviderForIntegration(String(cred.provider)) &&
+        // HubSpot saves the customer's own app (Client ID/Secret) in this same row BEFORE
+        // authorization; a row holding only that app (no auth type, no key) is not a connection yet.
+        !(String(cred.provider) === 'hubspot' && cred.oauthClientId && !cred.authType && !cred.apiKey),
+    );
 
     await this.ensureSource(organizationId, CRM_PROVIDERS.haive_native, NATIVE_KEY);
     const connectedKeys = new Set<string>();

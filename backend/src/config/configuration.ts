@@ -169,6 +169,15 @@ export default () => ({
       clientSecret: process.env.XERO_CLIENT_SECRET ?? '',
       redirectUri: process.env.XERO_REDIRECT_URI ?? 'http://localhost:3000/xero/callback',
     },
+    // HubSpot CRM — per-organization "bring your own app" like Square/Zoho
+    // (see hubspot.service.ts): customers enter only their own app's Client
+    // ID/Secret. The redirect URI is generated here from the backend's own
+    // address and must be registered in each customer's HubSpot developer app.
+    hubspot: {
+      // Public address of the versioned callback route (the proxy strips "/api"; see
+      // HubspotCallbackController). Override per environment with HUBSPOT_REDIRECT_URI.
+      redirectUri: process.env.HUBSPOT_REDIRECT_URI ?? 'https://pollen.haive.tech/api/v1/integrations/hubspot/callback',
+    },
     // Square OAuth path — per-organization "bring your own app" like Zoho
     // below (see square.service.ts's class comment), so there's no
     // clientId/clientSecret fallback here, only the redirect URI every
