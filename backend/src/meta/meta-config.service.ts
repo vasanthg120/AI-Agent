@@ -94,6 +94,16 @@ export class MetaConfigService {
     return base ? `${base}/meta/webhooks` : '';
   }
 
+  defaultDeauthorizeUrl(): string {
+    const base = this.publicBase();
+    return base ? `${base}/meta/deauthorize` : '';
+  }
+
+  defaultDataDeletionUrl(): string {
+    const base = this.publicBase();
+    return base ? `${base}/meta/data-deletion` : '';
+  }
+
   /** Everything that must be present before a product can be switched on. Empty = ready. */
   validate(def: MetaProductDefinition, doc: Partial<MetaAppConfig> | null | undefined): string[] {
     const missing: string[] = [];
@@ -174,6 +184,12 @@ export class MetaConfigService {
     return [...new Set(docs.map((d) => this.encryption.decrypt(d.appSecretEncrypted!)))];
   }
 
+  /** Every saved app secret (decrypted) with the config row it belongs to — used only to verify Meta's signed_request. */
+  async allAppSecretsWithConfigIds(): Promise<{ configId: string; secret: string }[]> {
+    const docs = await this.configModel.find({ appSecretEncrypted: { $exists: true } }, { appSecretEncrypted: 1 });
+    return docs.map((d) => ({ configId: String(d._id), secret: this.encryption.decrypt(d.appSecretEncrypted!) }));
+  }
+
   // ------------------------------------------------------------------ admin views
 
   private toAdminView(def: MetaProductDefinition, doc: MetaAppConfigDocument | null) {
@@ -197,6 +213,9 @@ export class MetaConfigService {
       effectiveRedirectUri: (doc?.redirectUri || this.defaultRedirectUri()).trim(),
       webhookCallbackUrl: doc?.webhookCallbackUrl ?? '',
       effectiveWebhookCallbackUrl: (doc?.webhookCallbackUrl || this.defaultWebhookUrl()).trim(),
+      effectiveDeauthorizeUrl: this.defaultDeauthorizeUrl(),
+      effectiveDataDeletionUrl: this.defaultDataDeletionUrl(),
+      publicApiBaseConfigured: !!this.publicBase(),
       webhookVerifyTokenConfigured: !!doc?.webhookVerifyTokenEncrypted,
       webhookVerifyTokenMasked: doc?.webhookVerifyTokenEncrypted ? SECRET_MASK : '',
       graphApiVersion: doc?.graphApiVersion ?? 'v21.0',

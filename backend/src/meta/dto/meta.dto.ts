@@ -38,3 +38,8 @@ export class SendWhatsappDto {
   @IsOptional() @IsString() @MaxLength(4096) text?: string;
   @IsOptional() @ValidateNested() @Type(() => WhatsappTemplateDto) template?: WhatsappTemplateDto;
 }
+
+/** Body of Meta's deauthorize / data-deletion callbacks (form-encoded or JSON). Nothing else is accepted or trusted. */
+export class MetaSignedRequestDto {
+  @IsString() @MaxLength(4096) signed_request: string;
+}

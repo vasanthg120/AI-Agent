@@ -24,9 +24,11 @@ import { AdminJwtAuthGuard } from '../common/guards/admin-jwt-auth.guard';
 import { JwtAuthGuard } from '../common/guards/jwt-auth.guard';
 import { Permission, PermissionExempt } from '../common/permissions/permission.decorator';
 import { SuperAdminGuard } from '../partner-admin/super-admin.guard';
-import { SaveMetaConfigDto, SelectMetaAssetsDto, SendWhatsappDto, SetMetaEnabledDto } from './dto/meta.dto';
+import { MetaSignedRequestDto, SaveMetaConfigDto, SelectMetaAssetsDto, SendWhatsappDto, SetMetaEnabledDto } from './dto/meta.dto';
 import { MetaConfigService } from './meta-config.service';
 import { MetaConnectionsService } from './meta-connections.service';
+import { resolveFrontendUrl } from './meta-frontend-url';
+import { MetaPlatformCallbacksService } from './meta-platform-callbacks.service';
 import { MetaWebhookService } from './meta-webhook.service';
 import { MetaWhatsappService } from './meta-whatsapp.service';
 
@@ -108,7 +110,12 @@ export class MetaController {
     @Query('state') state?: string,
     @Query('error') error?: string,
   ) {
-    const frontendUrl = this.config.get<string>('corsOrigin');
+    // The validated app URL — CORS_ORIGIN can list several origins and is not a redirect target.
+    const frontendUrl = resolveFrontendUrl(
+      this.config.get<string>('mail.appUrl'),
+      this.config.get<string>('corsOrigin'),
+      this.config.get<string>('nodeEnv'),
+    );
     const to = (query: string) => ({ url: `${frontendUrl}/settings/integrations?${query}`, statusCode: 302 });
     if (error || !code || !state) {
       this.logger.warn(`Meta callback missing params (error=${error ? String(error).slice(0, 40) : 'none'})`);
@@ -182,5 +189,32 @@ export class MetaWebhookController {
   async receive(@Req() req: RawBodyRequest<Request>, @Headers('x-hub-signature-256') signature?: string) {
     await this.webhooks.ingest(req.rawBody, signature);
     return { received: true };
+  }
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Meta's mandatory app callbacks. Public by necessity: authenticity comes only from the signed_request, which is verified
+// against the saved App Secrets. The organization is never read from the request.
+// ---------------------------------------------------------------------------------------------------------------------
+@PermissionExempt('public')
+@Controller('meta')
+export class MetaPlatformCallbacksController {
+  constructor(private callbacks: MetaPlatformCallbacksService) {}
+
+  @Post('deauthorize')
+  @HttpCode(200)
+  deauthorize(@Body() dto: MetaSignedRequestDto) {
+    return this.callbacks.deauthorize(dto.signed_request);
+  }
+
+  @Post('data-deletion')
+  @HttpCode(200)
+  dataDeletion(@Body() dto: MetaSignedRequestDto) {
+    return this.callbacks.requestDeletion(dto.signed_request);
+  }
+
+  @Get('data-deletion/status')
+  deletionStatus(@Query('code') code?: string) {
+    return this.callbacks.deletionStatus(code);
   }
 }

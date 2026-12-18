@@ -258,3 +258,33 @@ export class MetaOAuthState {
 export type MetaOAuthStateDocument = MetaOAuthState & Document<Types.ObjectId>;
 export const MetaOAuthStateSchema = SchemaFactory.createForClass(MetaOAuthState);
 MetaOAuthStateSchema.index({ expiresAt: 1 }, { expireAfterSeconds: 0 });
+
+/**
+ * A Meta "data deletion request" (the callback Meta requires of every app). `confirmationCode` is the random code returned
+ * to Meta and used to look the request up on the public status URL. The Meta user id is kept only as a hash.
+ */
+@Schema({ timestamps: true, collection: 'meta_deletion_requests' })
+export class MetaDeletionRequest {
+  @Prop({ required: true, unique: true })
+  confirmationCode: string;
+
+  @Prop({ required: true })
+  metaUserIdHash: string;
+
+  @Prop({ default: 'processing' })
+  status: 'processing' | 'completed' | 'failed';
+
+  /** How many records were removed — counts only, never identifiers. */
+  @Prop({ type: Object, default: {} })
+  deleted: { connections?: number; assets?: number; subscriptions?: number; webhookEvents?: number };
+
+  @Prop()
+  error?: string;
+
+  @Prop()
+  completedAt?: Date;
+}
+export type MetaDeletionRequestDocument = MetaDeletionRequest & Document<Types.ObjectId>;
+export const MetaDeletionRequestSchema = SchemaFactory.createForClass(MetaDeletionRequest);
+// The record is evidence that the request was honoured; keep it a year, then let it expire.
+MetaDeletionRequestSchema.index({ createdAt: 1 }, { expireAfterSeconds: 60 * 60 * 24 * 365 });

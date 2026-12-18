@@ -6,14 +6,17 @@ import { AuthModule } from '../auth/auth.module';
 import { MetaConfigService } from './meta-config.service';
 import { MetaConnectionsService } from './meta-connections.service';
 import { MetaGraphClient } from './meta-graph.client';
+import { MetaPlatformCallbacksService } from './meta-platform-callbacks.service';
 import { MetaWebhookService } from './meta-webhook.service';
 import { MetaWhatsappService } from './meta-whatsapp.service';
-import { MetaAdminController, MetaController, MetaWebhookController } from './meta.controller';
+import { MetaAdminController, MetaController, MetaPlatformCallbacksController, MetaWebhookController } from './meta.controller';
 import {
   MetaAppConfig,
   MetaAppConfigSchema,
   MetaBusinessAsset,
   MetaBusinessAssetSchema,
+  MetaDeletionRequest,
+  MetaDeletionRequestSchema,
   MetaOAuthState,
   MetaOAuthStateSchema,
   MetaOrganizationConnection,
@@ -37,13 +40,14 @@ import {
       { name: MetaWebhookSubscription.name, schema: MetaWebhookSubscriptionSchema },
       { name: MetaWebhookEvent.name, schema: MetaWebhookEventSchema },
       { name: MetaOAuthState.name, schema: MetaOAuthStateSchema },
+      { name: MetaDeletionRequest.name, schema: MetaDeletionRequestSchema },
     ]),
     HttpModule.register({ timeout: 15_000 }),
     AuthModule,
     AuditModule,
   ],
-  controllers: [MetaAdminController, MetaController, MetaWebhookController],
-  providers: [MetaGraphClient, MetaConfigService, MetaConnectionsService, MetaWebhookService, MetaWhatsappService],
+  controllers: [MetaAdminController, MetaController, MetaWebhookController, MetaPlatformCallbacksController],
+  providers: [MetaGraphClient, MetaConfigService, MetaConnectionsService, MetaWebhookService, MetaWhatsappService, MetaPlatformCallbacksService],
   exports: [MetaConnectionsService, MetaWhatsappService],
 })
 export class MetaModule {}
