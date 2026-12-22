@@ -306,7 +306,7 @@ export class VendorProfitabilityService {
     ]);
     const [financeDocs, quotes, vendorQuotes, vendors, deals] = dealIds.length
       ? await Promise.all([
-          this.financeDocumentModel.find({ organizationId, dealId: { $in: dealIds }, paymentStatus: { $ne: 'cancelled' } }).sort({ createdAt: 1 }).exec(),
+          this.financeDocumentModel.find({ organizationId, dealId: { $in: dealIds }, paymentStatus: { $ne: 'cancelled' } }).sort({ createdAt: 1, _id: 1 }).exec(),
           this.quoteModel.find({ organizationId, dealId: { $in: dealIds } }).exec(),
           this.vendorQuoteModel.find({ organizationId, dealId: { $in: dealIds } }).exec(),
           this.vendorModel.find({ organizationId }).exec(),
@@ -420,8 +420,10 @@ export class VendorProfitabilityService {
     const quotes = [...shownIds].map((id) => quoteById.get(id)!);
     const financeDocs = quotes.length
       ? await this.financeDocumentModel
+          // Oldest upload first: the first copy of a bill counts and a re-upload is the duplicate. _id breaks a tie in
+          // createdAt (two bills in one millisecond), so which copy counts never changes between loads.
           .find({ organizationId, quoteId: { $in: [...quoteById.keys()].filter((id) => shownIds.has(currentId(id))) }, paymentStatus: { $ne: 'cancelled' } })
-          .sort({ createdAt: 1 })
+          .sort({ createdAt: 1, _id: 1 })
           .exec()
       : [];
     const vendorRefs = [...new Set(financeDocs.map((d) => d.vendorRef).filter((v): v is string => !!v))];
@@ -520,8 +522,8 @@ export class VendorProfitabilityService {
     if (!deal) throw new NotFoundException('Deal not found');
 
     const [financeDocs, quotes, vendorQuotes, vendors] = await Promise.all([
-      this.financeDocumentModel.find({ organizationId, dealId, paymentStatus: { $ne: 'cancelled' } }).sort({ createdAt: -1 }).exec(),
-      this.quoteModel.find({ organizationId, dealId }).sort({ createdAt: -1 }).exec(),
+      this.financeDocumentModel.find({ organizationId, dealId, paymentStatus: { $ne: 'cancelled' } }).sort({ createdAt: -1, _id: -1 }).exec(),
+      this.quoteModel.find({ organizationId, dealId }).sort({ createdAt: -1, _id: -1 }).exec(),
       this.vendorQuoteModel.find({ organizationId, dealId }).exec(),
       this.vendorModel.find({ organizationId }).exec(),
     ]);

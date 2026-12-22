@@ -128,7 +128,7 @@ export class FinanceDashboardService {
       financeDuplicates(this.documentModel, organizationId),
       this.figures(match),
       dated ? this.figures(buildFinanceMatchStage(organizationId, filters, { today, includeDateRange: false })) : undefined,
-      this.documentModel.find(match).sort({ createdAt: -1 }).limit(RECENT_DOCUMENTS_LIMIT).exec(),
+      this.documentModel.find(match).sort({ createdAt: -1, _id: -1 }).limit(RECENT_DOCUMENTS_LIMIT).exec(),
       this.documentModel.countDocuments({ ...match, reviewStatus: 'needs_review' }).exec(),
     ]);
 

@@ -1,6 +1,9 @@
-import { useState } from 'react';
-import { FiChevronDown, FiChevronUp } from 'react-icons/fi';
-import { Button, DateRangeControl, Input, MultiSelectDropdown, type MultiSelectOption } from '@/components/ui';
+import { useId, useState } from 'react';
+import type { ReactNode } from 'react';
+import { AnimatePresence, motion } from 'framer-motion';
+import { FiChevronDown, FiSliders, FiX } from 'react-icons/fi';
+import clsx from 'clsx';
+import { DateRangeControl, Input, MultiSelectDropdown, type MultiSelectOption } from '@/components/ui';
 import { PAYMENT_METHODS, PAYMENT_STATUSES, type FinanceFilters } from '@/services/financeDocumentsService';
 import styles from '../finance.module.css';
 
@@ -23,6 +26,40 @@ function countAdvancedActive(filters: FinanceFilters): number {
   ).length;
 }
 
+// Every filter is the same shape: a small label over a control of one height, so a row of them lines up
+// (a dropdown used to have no label and sat higher than the text boxes beside it).
+function Field({ label, htmlFor, children }: { label: string; htmlFor?: string; children: ReactNode }) {
+  return (
+    <div className={styles.filterField}>
+      {htmlFor ? (
+        <label className={styles.filterLabel} htmlFor={htmlFor}>
+          {label}
+        </label>
+      ) : (
+        <span className={styles.filterLabel}>{label}</span>
+      )}
+      {children}
+    </div>
+  );
+}
+
+function TextField({ label, placeholder, value, onChange, type = 'text' }: { label: string; placeholder?: string; value: string | number; onChange: (value: string) => void; type?: 'text' | 'number' }) {
+  const id = useId();
+  return (
+    <Field label={label} htmlFor={id}>
+      <Input
+        id={id}
+        type={type}
+        min={type === 'number' ? 0 : undefined}
+        inputMode={type === 'number' ? 'decimal' : undefined}
+        placeholder={placeholder}
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+      />
+    </Field>
+  );
+}
+
 export interface FinanceFilterBarProps {
   filters: FinanceFilters;
   onChange: (filters: FinanceFilters) => void;
@@ -37,88 +74,106 @@ export function FinanceFilterBar({ filters, onChange }: FinanceFilterBarProps) {
   const [showAdvanced, setShowAdvanced] = useState(false);
   const set = <K extends keyof FinanceFilters>(key: K, value: FinanceFilters[K]) => onChange({ ...filters, [key]: value });
   const advancedCount = countAdvancedActive(filters);
+  const anyActive = Object.values(filters).some((v) => v !== undefined && !(Array.isArray(v) && v.length === 0));
 
   return (
     <div className={styles.filterBar}>
-      <div className={styles.filterRow}>
-        <DateRangeControl value={{ dateFrom: filters.dateFrom, dateTo: filters.dateTo }} onChange={(r) => onChange({ ...filters, ...r })} />
-        <div className={styles.valueField} style={{ width: 200 }}>
-          <Input
-            label="Vendor"
-            placeholder="e.g. Microsoft"
-            value={(filters.vendorName ?? []).join(', ')}
-            onChange={(e) => set('vendorName', parseCsvInput(e.target.value))}
-          />
+      <div className={styles.filterTop}>
+        <div className={styles.filterDates}>
+          <span className={styles.filterLabel}>Invoice date</span>
+          <DateRangeControl value={{ dateFrom: filters.dateFrom, dateTo: filters.dateTo }} onChange={(r) => onChange({ ...filters, ...r })} />
         </div>
-        <MultiSelectDropdown label="Status" options={STATUS_OPTIONS} selected={filters.paymentStatus ?? []} onChange={(v) => set('paymentStatus', v.length ? v : undefined)} />
-        <Button
-          type="button"
-          variant="ghost"
-          size="sm"
-          rightIcon={showAdvanced ? <FiChevronUp /> : <FiChevronDown />}
-          onClick={() => setShowAdvanced((v) => !v)}
-        >
-          {showAdvanced ? 'Fewer filters' : `More filters${advancedCount ? ` (${advancedCount})` : ''}`}
-        </Button>
+        <div className={styles.filterTopActions}>
+          {anyActive && (
+            <button type="button" className={styles.filterGhostButton} onClick={() => onChange({})}>
+              <FiX aria-hidden /> Clear all
+            </button>
+          )}
+          <button
+            type="button"
+            className={clsx(styles.filterToggle, showAdvanced && styles.filterToggleOpen)}
+            aria-expanded={showAdvanced}
+            onClick={() => setShowAdvanced((v) => !v)}
+          >
+            <FiSliders aria-hidden />
+            {showAdvanced ? 'Fewer filters' : 'More filters'}
+            {advancedCount > 0 && <span className={styles.filterCount}>{advancedCount}</span>}
+            <FiChevronDown aria-hidden className={styles.filterToggleChevron} />
+          </button>
+        </div>
       </div>
 
-      {showAdvanced && (
-        <>
-          <div className={styles.filterRow}>
-            <div className={styles.valueField}>
-              <Input
-                label="Min Amount"
+      <div className={styles.filterGrid}>
+        <TextField label="Vendor" placeholder="e.g. Microsoft" value={(filters.vendorName ?? []).join(', ')} onChange={(v) => set('vendorName', parseCsvInput(v))} />
+        <Field label="Status">
+          <MultiSelectDropdown
+            className={styles.filterDropdown}
+            label="Any status"
+            options={STATUS_OPTIONS}
+            selected={filters.paymentStatus ?? []}
+            onChange={(v) => set('paymentStatus', v.length ? v : undefined)}
+          />
+        </Field>
+      </div>
+
+      <AnimatePresence initial={false}>
+        {showAdvanced && (
+          <motion.div
+            key="advanced"
+            className={styles.filterAdvanced}
+            initial={{ opacity: 0, height: 0 }}
+            animate={{ opacity: 1, height: 'auto' }}
+            exit={{ opacity: 0, height: 0 }}
+            transition={{ duration: 0.28, ease: [0.16, 1, 0.3, 1] }}
+          >
+            <div className={styles.filterGrid}>
+              <TextField
+                label="Min amount"
                 type="number"
-                min={0}
                 placeholder="0"
                 value={filters.amountMin ?? ''}
-                onChange={(e) => set('amountMin', e.target.value ? Number(e.target.value) : undefined)}
+                onChange={(v) => set('amountMin', v ? Number(v) : undefined)}
               />
-            </div>
-            <div className={styles.valueField}>
-              <Input
-                label="Max Amount"
+              <TextField
+                label="Max amount"
                 type="number"
-                min={0}
                 placeholder="Any"
                 value={filters.amountMax ?? ''}
-                onChange={(e) => set('amountMax', e.target.value ? Number(e.target.value) : undefined)}
+                onChange={(v) => set('amountMax', v ? Number(v) : undefined)}
               />
-            </div>
-            <MultiSelectDropdown label="Payment Method" options={METHOD_OPTIONS} selected={filters.paymentMethod ?? []} onChange={(v) => set('paymentMethod', v.length ? v : undefined)} />
-            <MultiSelectDropdown label="Currency" options={CURRENCY_OPTIONS} selected={filters.currency ?? []} onChange={(v) => set('currency', v.length ? v : undefined)} />
-          </div>
-
-          <div className={styles.filterRow}>
-            <div className={styles.valueField} style={{ width: 200 }}>
-              <Input
-                label="Department"
-                placeholder="e.g. IT, Sales"
-                value={(filters.department ?? []).join(', ')}
-                onChange={(e) => set('department', parseCsvInput(e.target.value))}
-              />
-            </div>
-            <div className={styles.valueField} style={{ width: 200 }}>
-              <Input
-                label="Cost Center"
-                value={(filters.costCenter ?? []).join(', ')}
-                onChange={(e) => set('costCenter', parseCsvInput(e.target.value))}
-              />
-            </div>
-            <div className={styles.valueField} style={{ width: 200 }}>
-              <Input
+              <Field label="Payment method">
+                <MultiSelectDropdown
+                  className={styles.filterDropdown}
+                  label="Any method"
+                  options={METHOD_OPTIONS}
+                  selected={filters.paymentMethod ?? []}
+                  onChange={(v) => set('paymentMethod', v.length ? v : undefined)}
+                />
+              </Field>
+              <Field label="Currency">
+                <MultiSelectDropdown
+                  className={styles.filterDropdown}
+                  label="Any currency"
+                  options={CURRENCY_OPTIONS}
+                  selected={filters.currency ?? []}
+                  onChange={(v) => set('currency', v.length ? v : undefined)}
+                />
+              </Field>
+              <TextField label="Department" placeholder="e.g. IT, Sales" value={(filters.department ?? []).join(', ')} onChange={(v) => set('department', parseCsvInput(v))} />
+              <TextField label="Cost center" placeholder="e.g. CC-101" value={(filters.costCenter ?? []).join(', ')} onChange={(v) => set('costCenter', parseCsvInput(v))} />
+              <TextField
                 label="Category"
                 placeholder="e.g. Software, Travel"
                 value={(filters.expenseCategory ?? []).join(', ')}
-                onChange={(e) => set('expenseCategory', parseCsvInput(e.target.value))}
+                onChange={(v) => set('expenseCategory', parseCsvInput(v))}
               />
             </div>
-            <span className={styles.filterHelp}>
-              Vendor/Department/Cost Center/Category accept comma-separated values. Date filters match a document's invoice date.
-            </span>
-          </div>
-        </>
-      )}
+            <p className={styles.filterHelp}>
+              Vendor, department, cost center and category take several values separated by commas. Dates match each document's invoice date.
+            </p>
+          </motion.div>
+        )}
+      </AnimatePresence>
     </div>
   );
 }

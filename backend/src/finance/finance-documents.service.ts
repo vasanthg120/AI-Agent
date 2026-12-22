@@ -500,7 +500,7 @@ export class FinanceDocumentsService {
       sameVendor
         ? this.documentModel
             .find({ organizationId, _id: { $ne: doc._id }, quoteId: { $nin: [null, ''] }, paymentStatus: { $ne: 'cancelled' }, ...sameVendor })
-            .sort({ createdAt: -1 })
+            .sort({ createdAt: -1, _id: -1 })
             .limit(20)
             .select({ quoteId: 1 })
             .lean<{ quoteId: string }[]>()
@@ -556,7 +556,7 @@ export class FinanceDocumentsService {
   async getQuoteCosting(organizationId: string, quoteId: string) {
     if (!isValidObjectId(quoteId)) throw new NotFoundException('Quote not found');
     const quote = await this.quotesService.getOne(organizationId, quoteId);
-    const docs = await this.documentModel.find({ organizationId, quoteId: quote._id.toString() }).sort({ createdAt: 1 }).exec();
+    const docs = await this.documentModel.find({ organizationId, quoteId: quote._id.toString() }).sort({ createdAt: 1, _id: 1 }).exec();
     const { lines, totals } = computeQuoteCosting(
       { quoteAmount: quote.quoteAmount, currency: quote.currency },
       docs.map((d) => costingInputFrom(d)),
