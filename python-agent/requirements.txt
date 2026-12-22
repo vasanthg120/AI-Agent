@@ -11,7 +11,7 @@ cryptography==50.0.0
 langchain==0.3.13
 langchain-text-splitters==0.3.4
 langgraph==0.2.60
-anthropic>=0.40.0
+anthropic>=2.20.0
 
 # Used only for the scheduled morning/EOD report crew (app/agent/crew_reports.py) —
 # the live chat loop above stays on langgraph/anthropic, untouched. Pinned to 0.130.0
