@@ -65,7 +65,10 @@ export function Modal({ open, onClose, title, description, children, maxWidth }:
             aria-labelledby={title ? 'modal-title' : undefined}
             className={styles.modal}
             style={maxWidth ? ({ '--modal-max-width': `${maxWidth}px` } as React.CSSProperties) : undefined}
-            initial={{ opacity: 0, scale: 0.97, y: 8, pointerEvents: 'none' }}
+            // Usable from its first frame (its own 'auto' overrides the backdrop's 'none' while that fades in): a quick
+            // click or keystroke into a field as the dialog opens used to be dropped until the spring settled.
+            // Closing still turns it off at once, for the reason above.
+            initial={{ opacity: 0, scale: 0.97, y: 8, pointerEvents: 'auto' }}
             animate={{ opacity: 1, scale: 1, y: 0, pointerEvents: 'auto' }}
             exit={{ opacity: 0, scale: 0.98, y: 4, pointerEvents: 'none' }}
             transition={SURFACE_SPRING}
