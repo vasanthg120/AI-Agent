@@ -10,7 +10,8 @@ import { BACKDROP_FADE, SURFACE_SPRING } from '@/components/ui/motionPresets';
 import { useUiStore } from '@/stores/uiStore';
 import { useAuthStore } from '@/stores/authStore';
 import { useChatStore } from '@/stores/chatStore';
-import { NAV_GROUPS } from '@/constants/navigation';
+import { useBranding } from '@/features/branding/BrandingProvider';
+import { brandedNavGroups } from '@/features/branding/navigation';
 import { ROUTES } from '@/constants/routes';
 import { canSeeNavItem } from '@/utils/access';
 import styles from './CommandPalette.module.css';
@@ -30,6 +31,7 @@ export function CommandPalette() {
   const open = useUiStore((state) => state.commandPaletteOpen);
   const setOpen = useUiStore((state) => state.setCommandPaletteOpen);
   const user = useAuthStore((state) => state.user);
+  const { branding } = useBranding();
   const startNewConversation = useChatStore((state) => state.startNewConversation);
   const navigate = useNavigate();
 
@@ -67,7 +69,7 @@ export function CommandPalette() {
       { id: 'profile', label: 'Profile', section: 'Quick Actions', icon: FiUser, onSelect: () => go(ROUTES.profile) },
       { id: 'help', label: 'Help & Support', section: 'Quick Actions', icon: FiHelpCircle, onSelect: () => go(ROUTES.help) },
     ];
-    for (const group of NAV_GROUPS) {
+    for (const group of brandedNavGroups(branding, { withoutHidden: true })) {
       for (const item of group.items) {
         if (!canSeeNavItem(user, item)) continue;
         list.push({ id: item.id, label: item.label, section: group.label ?? 'More', icon: item.icon, onSelect: () => go(item.path) });
@@ -75,7 +77,7 @@ export function CommandPalette() {
     }
     return list;
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [user]);
+  }, [user, branding]);
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();

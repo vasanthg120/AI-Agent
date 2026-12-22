@@ -11,6 +11,7 @@ import {
   type BusinessKnowledgeDocumentFilters,
   type ProcessingStage,
 } from '@/services/businessKnowledgeDocumentsService';
+import { AUDIENCE_OPTIONS } from '@/services/businessKnowledgeDocumentsService';
 import { DocumentStageBadge, KnowledgeContentInput } from './KnowledgeContentInput';
 import { BusinessKnowledgeDocumentReviewModal } from './BusinessKnowledgeDocumentReviewModal';
 import styles from '../business-knowledge.module.css';
@@ -142,7 +143,9 @@ export function BusinessKnowledgeDocumentsSection({ canEdit }: { canEdit: boolea
                     </span>
                   </span>
                   <span className={styles.docBadges}>
-                    <Badge variant={d.audience === 'customer_facing' ? 'info' : 'neutral'}>{d.audience === 'customer_facing' ? 'Customer-facing' : 'Internal'}</Badge>
+                    <Badge variant={d.audience === 'customer_facing' || d.audience === 'public' ? 'info' : d.audience === 'confidential' ? 'warning' : 'neutral'}>
+                      {AUDIENCE_OPTIONS.find((a) => a.value === (d.audience ?? 'internal'))?.short ?? 'Internal'}
+                    </Badge>
                     <DocumentStageBadge doc={d} />
                   </span>
                   <FiChevronRight className={styles.docChevron} aria-hidden />

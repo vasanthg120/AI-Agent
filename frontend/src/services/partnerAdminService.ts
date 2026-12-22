@@ -123,7 +123,7 @@ export interface RevenueReport {
   range: { from: string; to: string };
   commission: PartnerCommission;
   revenueByCurrency: Record<string, { gross: number; refunded: number; tax: number; net: number; payments: number; simulatedExcluded: number }>;
-  payments: { id: string; organizationId: string; amount: number; currency: string; status: string; refundedAmount: number; simulated: boolean; createdAt: string }[];
+  payments: { id: string; organizationId: string; organizationName?: string | null; amount: number; currency: string; status: string; refundedAmount: number; simulated: boolean; createdAt: string }[];
   commissionByCurrency: Record<string, number>;
   outstanding: { pendingPayments: number; pastDueSubscriptions: number };
   notes: string[];

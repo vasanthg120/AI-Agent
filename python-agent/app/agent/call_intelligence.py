@@ -878,6 +878,8 @@ def evaluate_call(
     *,
     organization_id: str | None,
     user_id: str,
+    request_id: str = "",
+    execution_ref: str = "",
     run=_run_forced_tool_extraction,
 ) -> dict:
     """The whole evaluation (see the module's docstring). `run` is the Claude call (replaced in tests)."""
@@ -885,6 +887,8 @@ def evaluate_call(
     if reason:
         return not_assessable_report(reason, meta, lines)
     lines_text, truncated = format_lines(lines)
+    # Whose hold the two model calls are charged to; left out when there is none.
+    usage = {k: v for k, v in (("request_id", request_id), ("execution_ref", execution_ref)) if v}
     draft = run(
         EVALUATION_SYSTEM_PROMPT,
         EVALUATION_TOOL,
@@ -894,6 +898,7 @@ def evaluate_call(
         user_id=user_id,
         max_tokens=EVALUATION_MAX_TOKENS,
         require_complete=True,
+        **usage,
     )
     report, record = verify(draft, lines)
     adjustments: list[dict] = []
@@ -908,6 +913,7 @@ def evaluate_call(
             name="call_intelligence_review",
             organization_id=organization_id,
             user_id=user_id,
+            **usage,
         )
         checks = apply_review(report, review, adjustments)
         reviewed = True

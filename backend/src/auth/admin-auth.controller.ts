@@ -5,6 +5,7 @@ import { AdminLoginDto } from './dto/admin-login.dto';
 import { AdminJwtPayload } from './admin-jwt-payload.interface';
 import { PermissionExempt } from '../common/permissions/permission.decorator';
 import { AdminJwtAuthGuard } from '../common/guards/admin-jwt-auth.guard';
+import { AdminPanelOnly } from '../common/guards/admin-panel-only.decorator';
 import { CurrentAdmin } from '../common/decorators/current-admin.decorator';
 import { AdminSelfService } from '../partner-admin/support-admin-readonly.interceptor';
 
@@ -17,6 +18,7 @@ const ADMIN_AUTH_THROTTLE = { default: { limit: 5, ttl: 60_000 } };
 // non-admin credential can reach; everything else under /auth/admin/* is
 // gated by AdminJwtAuthGuard (see admin-accounts.controller.ts).
 @PermissionExempt('public')
+@AdminPanelOnly()
 @Controller('auth/admin')
 export class AdminAuthController {
   constructor(private adminAuthService: AdminAuthService) {}

@@ -36,7 +36,7 @@ export function headlineCards(
       label: 'Active time',
       icon: FiClock,
       value: formatTalkTime(c.activeSeconds),
-      context: `${formatTalkTime(c.haiveSeconds)} in HaiVE · ${formatTalkTime(c.talkSeconds)} on calls`,
+      context: `${formatTalkTime(c.haiveSeconds)} in the app · ${formatTalkTime(c.talkSeconds)} on calls`,
       change: change('activeSeconds'),
       onClick: () => go('usage'),
       title: 'Measured: HaiVE in active use or on a call — never an open tab nobody touches.',

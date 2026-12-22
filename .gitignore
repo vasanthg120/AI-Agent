@@ -19,8 +19,9 @@ venv/
 # Env / secrets
 .env
 .env.local
-!.env.example
 .env.*
+# Example files are kept (after .env.*, which would otherwise ignore them again).
+!.env.example
 *.local
 backend/.env
 python-agent/.env

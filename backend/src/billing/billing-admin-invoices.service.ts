@@ -13,8 +13,9 @@ import { BillingInvoice, BillingInvoiceDocument } from './schemas/billing-invoic
 export class BillingAdminInvoicesService {
   constructor(@InjectModel(BillingInvoice.name) private invoiceModel: Model<BillingInvoiceDocument>) {}
 
-  list(filters: { organizationId?: string; status?: string; limit?: number }) {
+  list(filters: { organizationId?: string; organizationIds?: string[]; status?: string; limit?: number }) {
     const query: Record<string, unknown> = {};
+    if (filters.organizationIds) query.organizationId = { $in: filters.organizationIds };
     if (filters.organizationId) query.organizationId = filters.organizationId;
     if (filters.status) query.status = filters.status;
     return this.invoiceModel

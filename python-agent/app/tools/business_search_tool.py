@@ -2,6 +2,7 @@ from qdrant_client.http import models as qmodels
 
 from app.memory import mem0_client
 from app.rag import compression, hybrid_search
+from app.rag.knowledge_access import knowledge_filter
 
 SPEC = {
     "name": "search_business_context",
@@ -82,14 +83,21 @@ def _search_filter(source_types: list[str], user_id: str, organization_id: str |
     if unscoped and organization_id:
         branches.append(qmodels.Filter(must=[source(unscoped), qmodels.FieldCondition(key="user_id", match=qmodels.MatchValue(value="*")), in_organization()]))
     if scoped and organization_id:
-        branches.append(qmodels.Filter(must=[source(scoped), in_organization()]))
+        # Business Knowledge: what this employee may read (never confidential or another department's).
+        branches.append(knowledge_filter(organization_id, purpose="staff", user_id=user_id, types=scoped))
 
     if not branches:
         return None
     return branches[0] if len(branches) == 1 else qmodels.Filter(should=branches)
 
 
-_AUDIENCE_LABEL = {"internal": "internal — employees only", "customer_facing": "customer-facing"}
+_AUDIENCE_LABEL = {
+    "internal": "internal — employees only",
+    "customer_facing": "customer-facing",
+    "public": "public",
+    "confidential": "confidential — never share outside this conversation",
+    "department_restricted": "internal — this department only",
+}
 
 
 def _label(hit: dict) -> str:

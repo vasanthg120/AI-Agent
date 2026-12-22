@@ -355,6 +355,7 @@ export class PartnerAdminService {
       this.col('payment_records').countDocuments({ organizationId: { $in: ids }, status: { $in: ['created', 'authorized'] }, simulated: { $ne: true } }),
       this.col('billing_subscriptions').countDocuments({ organizationId: { $in: ids }, status: 'past_due' }),
     ]);
+    const names = new Map((await this.orgModel.find({ _id: { $in: ids } }).select({ name: 1 }).lean().exec()).map((o) => [String(o._id), o.name]));
     const notes = [
       `Commission basis: ${commission.basis.replace(/_/g, ' ')}.`,
       'Gateway processing fees aren’t recorded on payments, so they can’t be deducted from the commission base.',
@@ -362,7 +363,7 @@ export class PartnerAdminService {
     ];
     return {
       revenueByCurrency,
-      payments: payments.slice(0, 200).map((p) => ({ id: String(p._id), organizationId: p.organizationId, amount: p.amount, currency: p.currency, status: p.status, refundedAmount: p.refundedAmount ?? 0, simulated: !!p.simulated, createdAt: p.createdAt })),
+      payments: payments.slice(0, 200).map((p) => ({ id: String(p._id), organizationId: p.organizationId, organizationName: names.get(String(p.organizationId)) ?? null, amount: p.amount, currency: p.currency, status: p.status, refundedAmount: p.refundedAmount ?? 0, simulated: !!p.simulated, createdAt: p.createdAt })),
       commissionByCurrency,
       outstanding: { pendingPayments: pending, pastDueSubscriptions: pastDue },
       notes,

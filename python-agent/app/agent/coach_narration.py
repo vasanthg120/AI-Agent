@@ -125,6 +125,8 @@ def translate_section(
     *,
     organization_id: str | None,
     user_id: str,
+    request_id: str = "",
+    execution_ref: str = "",
     run: RunFn = _run_forced_tool_extraction,
 ) -> str:
     language = LANGUAGE_NAMES[language_code]
@@ -141,6 +143,7 @@ def translate_section(
             organization_id=organization_id,
             user_id=user_id,
             require_complete=True,
+            **{k: v for k, v in (("request_id", request_id), ("execution_ref", execution_ref)) if v},
         )
         text = _clean(str((result or {}).get("text") or ""))
         if not text:
@@ -167,6 +170,8 @@ def translate_narration(
     *,
     organization_id: str | None,
     user_id: str,
+    request_id: str = "",
+    execution_ref: str = "",
     run: RunFn = _run_forced_tool_extraction,
 ) -> list[dict]:
     """Every section rewritten in the language, in the same order; raises if any one fails (a partial
@@ -180,7 +185,9 @@ def translate_narration(
         return {
             "id": section["id"],
             "title": section.get("title", ""),
-            "text": translate_section(language_code, section, organization_id=organization_id, user_id=user_id, run=run),
+            "text": translate_section(
+                language_code, section, organization_id=organization_id, user_id=user_id, request_id=request_id, execution_ref=execution_ref, run=run
+            ),
         }
 
     with ThreadPoolExecutor(max_workers=min(MAX_PARALLEL, max(1, len(sections)))) as pool:

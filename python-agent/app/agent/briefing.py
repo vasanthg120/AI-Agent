@@ -3,7 +3,7 @@
 NestJS (backend/src/assistant) gathers the facts from the business's own data —
 the same figures the Dashboard, Inbox and Agent Activity show, already limited
 to what this person may see — and sends them here. One forced-tool Claude call
-turns them into what a sharp business executive would say: a greeting by name,
+turns them into what a sharp business executive would say: a greeting by full name,
 the few things that matter, why, the next step, and an offer to go deeper. It
 speaks only from the facts it is given: no invented figures, and actual numbers
 are kept apart from estimates and forecasts.
@@ -26,7 +26,7 @@ BRIEFING_TOOL = {
             "spoken": {
                 "type": "string",
                 "description": (
-                    "Exactly what Haive says out loud, as long as the message asks: greet them by first name for the time of day, then the "
+                    "Exactly what Haive says out loud, as long as the message asks: greet them by their full name — first and last, as facts.person.fullName gives it, never the first name alone — for the time of day, then the "
                     "3-4 things that matter most right now and why, the one thing to do first, and end with a single question "
                     "offering to go deeper (e.g. 'Shall I walk you through the pipeline?'). Natural speech for a voice: round "
                     "numbers the way people say them (₹2.3 lakh, A$12 thousand, 9 emails), no lists, no symbols like % or /, "
@@ -107,6 +107,8 @@ BRIEFING_SYSTEM_PROMPT = (
     "what it means and what to do — then the rest briefly.\n"
     "- Actions are offers, never done: if you suggest one, end the spoken part by asking whether to do it (e.g. 'Shall I give "
     "Abishake a task to answer them today?') instead of the usual closing question. Never say it is done.\n"
+    "- If 'productName' is given, that is your name and the application's here: use it and never say Haive or HaiVE, except where "
+    "a customer's or business's own name contains that word.\n"
     "- Speak in the language asked for, naturally, as a native speaker would say it."
 )
 

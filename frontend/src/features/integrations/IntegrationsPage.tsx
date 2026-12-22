@@ -1834,7 +1834,7 @@ export function IntegrationsPage() {
             <span>
               {connectedCrms.length === 0
                 ? 'Connect your CRM to see customers and sales in HaiVE'
-                : `${totalRecords.toLocaleString()} records in HaiVE${dashboardCrm ? ` · dashboards show ${dashboardCrm.label}` : ''}`}
+                : `${totalRecords.toLocaleString()} records in the app${dashboardCrm ? ` · dashboards show ${dashboardCrm.label}` : ''}`}
             </span>
           </div>
         </div>

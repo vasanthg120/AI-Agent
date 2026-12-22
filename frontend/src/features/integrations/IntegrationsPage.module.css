@@ -333,13 +333,13 @@
 
 .testResultOk {
   background: color-mix(in srgb, var(--color-success) 12%, transparent);
-  color: var(--color-success);
+  color: var(--color-success-ink);
   border: 1px solid color-mix(in srgb, var(--color-success) 30%, transparent);
 }
 
 .testResultFail {
   background: color-mix(in srgb, var(--color-danger) 12%, transparent);
-  color: var(--color-danger);
+  color: var(--color-danger-ink);
   border: 1px solid color-mix(in srgb, var(--color-danger) 30%, transparent);
 }
 

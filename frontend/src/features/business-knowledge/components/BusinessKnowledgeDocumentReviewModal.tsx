@@ -12,6 +12,7 @@ import {
   type BusinessKnowledgeDocument,
   type UpdateBusinessKnowledgeDocumentPayload,
 } from '@/services/businessKnowledgeDocumentsService';
+import { AUDIENCE_OPTIONS } from '@/services/businessKnowledgeDocumentsService';
 import { DocumentStageBadge, KnowledgeContentInput } from './KnowledgeContentInput';
 import pageStyles from '../business-knowledge.module.css';
 import styles from './BusinessKnowledgeDocumentReviewModal.module.css';
@@ -143,8 +144,11 @@ export function BusinessKnowledgeDocumentReviewModal({ open, document, canEdit, 
             <label className={styles.label}>
               Who it’s for
               <select className={styles.select} value={form.audience ?? 'internal'} onChange={(e) => set('audience', e.target.value as Audience)}>
-                <option value="internal">Internal — employees only</option>
-                <option value="customer_facing">Customer-facing — may be shared with customers</option>
+                {AUDIENCE_OPTIONS.map((a) => (
+                  <option key={a.value} value={a.value}>
+                    {a.label}
+                  </option>
+                ))}
               </select>
             </label>
             <Input label="Review by (optional)" type="date" value={form.reviewDueAt ?? ''} onChange={(e) => set('reviewDueAt', e.target.value || null)} />

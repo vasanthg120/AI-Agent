@@ -6,7 +6,9 @@ import { billingAdminService, type AdminPaymentRecord, type AdminRefund } from '
 import { extractErrorMessage } from '@/utils/errors';
 import { formatFullDate } from '@/utils/date';
 import { formatCurrency } from '@/utils/currency';
+import { OrganizationCell } from '../components/OrganizationCell';
 import shared from '../adminShared.module.css';
+import { statusLabel } from '@/utils/format';
 
 // Every number here (refundable amount, credit clawback, idempotency) is
 // computed server-side by RefundService.refundPayment — this page only
@@ -14,7 +16,7 @@ import shared from '../adminShared.module.css';
 // see that service's cumulative-target clawback math for why a naive
 // per-refund calculation here would be wrong on a second partial refund.
 export function AdminRefundsPage() {
-  const [organizationId, setOrganizationId] = useState('');
+  const [search, setSearch] = useState('');
   const [refunds, setRefunds] = useState<AdminRefund[]>([]);
   const [loading, setLoading] = useState(true);
 
@@ -30,7 +32,7 @@ export function AdminRefundsPage() {
   const loadRefunds = () => {
     setLoading(true);
     billingAdminService
-      .listRefunds({ organizationId: organizationId || undefined, limit: 100 })
+      .listRefunds({ search: search.trim() || undefined, limit: 100 })
       .then(setRefunds)
       .catch((error) => toast.error(extractErrorMessage(error)))
       .finally(() => setLoading(false));
@@ -40,7 +42,7 @@ export function AdminRefundsPage() {
     const timeout = setTimeout(loadRefunds, 250);
     return () => clearTimeout(timeout);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [organizationId]);
+  }, [search]);
 
   const lookupPayment = async () => {
     if (!paymentRecordId.trim()) return;
@@ -105,13 +107,16 @@ export function AdminRefundsPage() {
         <Button onClick={() => setModalOpen(true)}>Request Refund</Button>
       </div>
 
-      <Input
-        className={shared.searchInput}
-        placeholder="Filter by organization id..."
-        leftIcon={<FiSearch />}
-        value={organizationId}
-        onChange={(event) => setOrganizationId(event.target.value)}
-      />
+      <div className={shared.toolbar}>
+        <Input
+          className={shared.searchInput}
+          placeholder="Search by organization…"
+          aria-label="Search by organization"
+          leftIcon={<FiSearch />}
+          value={search}
+          onChange={(event) => setSearch(event.target.value)}
+        />
+      </div>
 
       <div className={shared.tableWrap}>
         <table className={shared.table}>
@@ -144,19 +149,19 @@ export function AdminRefundsPage() {
               refunds.map((r) => (
                 <tr key={r._id}>
                   <td>{formatFullDate(r.createdAt)}</td>
-                  <td className={shared.mono}>{r.organizationId}</td>
+                  <OrganizationCell id={r.organizationId} name={r.organizationName} />
                   <td className={shared.mono}>{r.paymentRecordId}</td>
                   <td>
                     {formatCurrency(r.amount, r.currency)}
                     {r.simulated && (
                       <span style={{ marginLeft: 6 }}>
-                        <Badge variant="warning">simulated</Badge>
+                        <Badge variant="warning">Simulated</Badge>
                       </span>
                     )}
                   </td>
                   <td>{r.creditsClawedBack.toLocaleString()} cr</td>
                   <td>
-                    <Badge variant={r.status === 'succeeded' ? 'success' : 'danger'}>{r.status}</Badge>
+                    <Badge variant={r.status === 'succeeded' ? 'success' : 'danger'}>{statusLabel(r.status)}</Badge>
                   </td>
                 </tr>
               ))}
@@ -187,7 +192,7 @@ export function AdminRefundsPage() {
             <>
               <div style={{ fontSize: 'var(--text-sm)', background: 'var(--color-bg-hover)', borderRadius: 'var(--radius-md)', padding: 'var(--space-3)' }}>
                 <div>
-                  Organization: <span className={shared.mono}>{foundPayment.organizationId}</span>
+                  Organization: {foundPayment.organizationName || 'Deleted organization'} <span className={shared.mono}>{foundPayment.organizationId}</span>
                 </div>
                 <div>
                   Original amount: {formatCurrency(foundPayment.amount, foundPayment.currency)}

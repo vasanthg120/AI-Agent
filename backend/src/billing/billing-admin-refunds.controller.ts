@@ -3,6 +3,7 @@ import { CurrentUser } from '../common/decorators/current-user.decorator';
 import { AdminJwtAuthGuard } from '../common/guards/admin-jwt-auth.guard';
 import { JwtPayload } from '../auth/jwt-payload.interface';
 import { CreateRefundDto } from './dto/create-refund.dto';
+import { OrganizationNamesService } from './organization-names.service';
 import { RefundService } from './refund.service';
 import { PermissionExempt } from '../common/permissions/permission.decorator';
 
@@ -15,11 +16,25 @@ import { PermissionExempt } from '../common/permissions/permission.decorator';
 @PermissionExempt('platform')
 @Controller('billing/admin/refunds')
 export class BillingAdminRefundsController {
-  constructor(private refundService: RefundService) {}
+  constructor(
+    private refundService: RefundService,
+    private organizationNames: OrganizationNamesService,
+  ) {}
 
   @Get()
-  list(@Query('organizationId') organizationId?: string, @Query('paymentRecordId') paymentRecordId?: string, @Query('limit') limit?: string) {
-    return this.refundService.listRefunds({ organizationId, paymentRecordId, limit: limit ? Number.parseInt(limit, 10) : undefined });
+  async list(
+    @Query('organizationId') organizationId?: string,
+    @Query('paymentRecordId') paymentRecordId?: string,
+    @Query('limit') limit?: string,
+    @Query('search') search?: string,
+  ) {
+    const refunds = await this.refundService.listRefunds({
+      organizationId,
+      organizationIds: search?.trim() ? await this.organizationNames.idsMatching(search) : undefined,
+      paymentRecordId,
+      limit: limit ? Number.parseInt(limit, 10) : undefined,
+    });
+    return this.organizationNames.attach(refunds.map((r) => r.toObject()));
   }
 
   @Post()

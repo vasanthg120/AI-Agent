@@ -1,3 +1,4 @@
+import { sendStoredFile } from '../common/stored-files';
 import { Body, Controller, Delete, Get, Param, Patch, Post, Query, Res, UploadedFile, UseGuards, UseInterceptors } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
 import type { Response } from 'express';
@@ -198,8 +199,7 @@ export class QuotesController {
     const storeConstraint = !canOverride && user.roles.includes('manager') ? user.storeId : undefined;
     const ownerConstraint = !canOverride && user.roles.includes('consultant') ? user.sub : undefined;
     const { stream, filename, mimeType } = await this.quotesService.getReferenceFileStream(user.organizationId, id, storeConstraint, ownerConstraint);
-    res.set({ 'Content-Type': mimeType, 'Content-Disposition': `inline; filename="${filename}"` });
-    stream.pipe(res);
+    sendStoredFile(res, { stream, filename, mimeType }, true);
   }
 
   @Get(':id/invoice-pdf')

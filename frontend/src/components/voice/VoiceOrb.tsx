@@ -1,5 +1,8 @@
 import { useRef } from 'react';
 import clsx from 'clsx';
+import { BrandSymbol } from '@/features/branding/BrandSymbol';
+import { useBranding } from '@/features/branding/BrandingProvider';
+import { brandText } from '@/features/branding/theme';
 import { useAudioFrames } from './useAudioFrames';
 import styles from './VoiceOrb.module.css';
 
@@ -28,6 +31,7 @@ const STATE_TEXT: Record<VoiceOrbState, string> = {
 // hears. Thinking: an arc circles it. Speaking: ripples spread out in time with its own
 // voice. The loudness drives a CSS variable through a ref — no React render per frame.
 export function VoiceOrb({ state, stream = null, size = 44, label, showLabel = false, tone = 'light', className }: VoiceOrbProps) {
+  const { branding } = useBranding();
   const root = useRef<HTMLSpanElement | null>(null);
   const smoothed = useRef(0);
 
@@ -53,14 +57,14 @@ export function VoiceOrb({ state, stream = null, size = 44, label, showLabel = f
         data-measured={stream && (state === 'listening' || state === 'speaking') ? 'true' : 'false'}
         style={{ '--size': `${size}px` } as React.CSSProperties}
         role="img"
-        aria-label={`Haive: ${text}`}
+        aria-label={`${brandText('Haive', branding)}: ${text}`}
       >
         <span className={styles.ripple} />
         <span className={clsx(styles.ripple, styles.rippleLate)} />
         <span className={styles.halo} />
         <span className={styles.arc} />
         <span className={styles.core}>
-          <img src="/haive-logo.png" alt="" draggable={false} />
+          <BrandSymbol className={styles.mark} />
         </span>
       </span>
       {showLabel && (

@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { motion } from 'framer-motion';
 import clsx from 'clsx';
@@ -165,8 +165,9 @@ export function AnalyticsDashboardPage() {
     staleTime: 5 * 60_000,
   });
   const acrossBusinesses = !!teamScope?.acrossBusinesses;
-  const [chosenTab, setActiveTab] = useState<string | null>(null);
-  const activeTab = chosenTab ?? (acrossBusinesses ? 'businesses' : 'overview');
+  // ?tab=bi-vendor opens a tab directly (a Haive finding links to the page behind it); only a tab the person may open.
+  const [searchParams] = useSearchParams();
+  const [chosenTab, setActiveTab] = useState<string | null>(() => searchParams.get('tab'));
   const [stores, setStores] = useState<{ id: string; name: string }[]>([]);
   const [drillDown, setDrillDown] = useState<DrillDownTarget | null>(null);
 
@@ -177,6 +178,8 @@ export function AnalyticsDashboardPage() {
       (t) => !t.requireRoles || t.requireRoles.some((r) => hasRole(user, r)) || (!!t.module && isPermissionManaged(user) && can(user, t.module)),
     ),
   ];
+  const defaultTab = acrossBusinesses ? 'businesses' : 'overview';
+  const activeTab = chosenTab && visibleTabs.some((t) => t.id === chosenTab) ? chosenTab : defaultTab;
   const ownName = teamScope?.businesses.find((b) => b.isCurrent)?.name;
   // Live: opening the Dashboard asks each connected CRM for what changed (every business's, on
   // the All businesses tab); the figures on screen reload the moment a read lands. No timer.

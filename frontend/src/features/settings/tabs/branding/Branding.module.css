@@ -165,7 +165,7 @@
 .errorText {
   margin: 0;
   font-size: var(--text-sm);
-  color: var(--color-danger);
+  color: var(--color-danger-ink);
 }
 
 /* ---- mode cards ------------------------------------------------------------ */
@@ -392,7 +392,7 @@
 }
 
 .checkFail {
-  color: var(--color-danger);
+  color: var(--color-danger-ink);
   font-weight: 600;
 }
 
@@ -823,7 +823,7 @@
 }
 
 .featureOn {
-  color: var(--color-success);
+  color: var(--color-success-ink);
 }
 
 .featureOff {

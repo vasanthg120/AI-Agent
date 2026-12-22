@@ -93,6 +93,8 @@ export interface PagedResult<T> {
 export interface AdminSubscriptionSummary {
   id: string;
   organizationId: string;
+  /** On the lists; null when the organization no longer exists. */
+  organizationName?: string | null;
   status: string;
   currentPeriodStart: string;
   currentPeriodEnd: string;
@@ -134,6 +136,8 @@ export interface OrganizationDetail {
 export interface AdminWalletTransaction {
   _id: string;
   organizationId: string;
+  /** On the lists; null when the organization no longer exists. */
+  organizationName?: string | null;
   type: string;
   amountCredits: number;
   balanceAfterCredits: number;
@@ -152,6 +156,8 @@ export interface AdminInvoiceItem {
 export interface AdminInvoice {
   _id: string;
   organizationId: string;
+  /** On the lists; null when the organization no longer exists. */
+  organizationName?: string | null;
   invoiceNumber: string;
   type: 'purchase' | 'autopay' | 'subscription_checkout' | 'subscription_renewal';
   paymentRecordId: string;
@@ -172,6 +178,8 @@ export interface AdminInvoice {
 export interface AdminRefund {
   _id: string;
   organizationId: string;
+  /** On the lists; null when the organization no longer exists. */
+  organizationName?: string | null;
   paymentRecordId: string;
   provider: 'razorpay' | 'stripe' | 'cashfree';
   gatewayRefundId?: string;
@@ -187,6 +195,8 @@ export interface AdminRefund {
 export interface AdminPaymentRecord {
   _id: string;
   organizationId: string;
+  /** On the lists; null when the organization no longer exists. */
+  organizationName?: string | null;
   type: 'purchase' | 'autopay' | 'subscription_checkout' | 'subscription_renewal';
   provider: 'razorpay' | 'stripe' | 'cashfree';
   gatewayOrderId: string;
@@ -262,6 +272,8 @@ export const billingAdminService = {
   },
 
   async listTransactions(params?: {
+    /** Part of an organization's name, or its exact id. */
+    search?: string;
     organizationId?: string;
     type?: string;
     limit?: number;
@@ -276,6 +288,8 @@ export const billingAdminService = {
   },
 
   async listPayments(params?: {
+    /** Part of an organization's name, or its exact id. */
+    search?: string;
     organizationId?: string;
     status?: string;
     provider?: string;
@@ -289,6 +303,8 @@ export const billingAdminService = {
   },
 
   async listSubscriptions(params?: {
+    /** Part of an organization's name, or its exact id. */
+    search?: string;
     organizationId?: string;
     status?: string;
     page?: number;
@@ -308,7 +324,7 @@ export const billingAdminService = {
     return data;
   },
 
-  async listInvoices(params?: { organizationId?: string; status?: string; limit?: number }): Promise<AdminInvoice[]> {
+  async listInvoices(params?: { search?: string; organizationId?: string; status?: string; limit?: number }): Promise<AdminInvoice[]> {
     const { data } = await adminAxiosClient.get<AdminInvoice[]>('/billing/admin/invoices', { params });
     return data;
   },
@@ -330,7 +346,7 @@ export const billingAdminService = {
     URL.revokeObjectURL(url);
   },
 
-  async listRefunds(params?: { organizationId?: string; paymentRecordId?: string; limit?: number }): Promise<AdminRefund[]> {
+  async listRefunds(params?: { search?: string; organizationId?: string; paymentRecordId?: string; limit?: number }): Promise<AdminRefund[]> {
     const { data } = await adminAxiosClient.get<AdminRefund[]>('/billing/admin/refunds', { params });
     return data;
   },

@@ -1,11 +1,12 @@
 import { randomInt } from 'crypto';
-import { BadRequestException, Injectable, UnauthorizedException } from '@nestjs/common';
+import { BadRequestException, Inject, Injectable, Optional, UnauthorizedException } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
 import * as bcrypt from 'bcrypt';
 import { authenticator } from 'otplib';
 import * as qrcode from 'qrcode';
 import { AuditService } from '../audit/audit.service';
 import { EncryptionService } from '../common/encryption/encryption.service';
+import { EMAIL_BRAND_RESOLVER, EmailBrandResolver } from '../mail/email-brand';
 import { MailService } from '../mail/mail.service';
 import { TwoFactorBackupCode, UserDocument } from '../users/schemas/user.schema';
 import { UsersService } from '../users/users.service';
@@ -33,6 +34,7 @@ export class TwoFactorService {
     private auditService: AuditService,
     private mailService: MailService,
     private authService: AuthService,
+    @Optional() @Inject(EMAIL_BRAND_RESOLVER) private brands?: EmailBrandResolver,
   ) {}
 
   async getStatus(userId: string): Promise<{ enabled: boolean; enabledAt?: Date; backupCodesRemaining: number }> {
@@ -54,7 +56,9 @@ export class TwoFactorService {
       this.encryption.encrypt(secret),
       new Date(Date.now() + PENDING_SECRET_TTL_MS),
     );
-    const uri = authenticator.keyuri(user.email, 'HaiVE', secret);
+    // Authenticator apps list the code under this name: the organization's own in white label.
+    const issuer = await this.brands?.emailBrand(user.organizationId).catch(() => undefined);
+    const uri = authenticator.keyuri(user.email, issuer?.name || 'HaiVE', secret);
     const qrCodeDataUrl = await qrcode.toDataURL(uri);
     // Raw secret returned alongside the QR for manual entry (standard
     // practice — this endpoint is already JwtAuthGuard-protected, so it's

@@ -101,7 +101,7 @@ export function CloudStorageSection() {
         }
         description={
           !p.configured
-            ? `HaiVE’s ${p.label} app keys aren’t set up yet, so nobody can connect it. Your HaiVE administrator adds them.`
+            ? `The ${p.label} app keys for HaiVE aren’t set up yet, so nobody can connect it. Your HaiVE administrator adds them.`
             : connected
               ? undefined
               : `Browse, upload and attach your ${p.label} files anywhere in HaiVE — on customers, in chat and in Business Knowledge.`

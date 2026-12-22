@@ -12,6 +12,7 @@ import { AgentExecution, AgentExecutionDocument } from '../command-center/schema
 import { CustomerActivityService, TodaysEmail } from '../crm/customer-activity.service';
 import { OutlookConnection, OutlookConnectionDocument } from '../outlook/schemas/outlook-connection.schema';
 import { UsersService } from '../users/users.service';
+import { EmailSyncCheckpoint, EmailSyncCheckpointDocument, UnstoredMessage } from './schemas/email-sync-checkpoint.schema';
 import { EmailSyncJob, EmailSyncJobDocument } from './schemas/email-sync-job.schema';
 import { EmailConversationService } from './email-conversation.service';
 import { EmailHistoryService, SentMessage } from './email-history.service';
@@ -29,6 +30,10 @@ export interface SyncMailboxResult {
   answeredCount?: number;
   /** Another sync of this mailbox was already running, so this one did nothing. */
   alreadyRunning?: boolean;
+  /** There is still mail to read; the next runs go on from where this one stopped. */
+  moreToRead?: boolean;
+  /** Messages that were read but could not be stored; they are listed and tried again. */
+  failedCount?: number;
 }
 
 /** What a live fetch (a page showing the mailbox was opened) found. */
@@ -61,11 +66,30 @@ interface InboxResponse {
   mailboxAddresses?: string[];
 }
 
-interface SentResponse {
+/** One page of a mailbox folder, oldest first (python-agent's `order=asc`). */
+interface MailPage<T> {
   connected: boolean;
-  items: SentMessage[];
-  truncated?: boolean;
+  emails?: T[];
+  items?: T[];
+  nextCursor?: string | null;
+  cursorExpired?: boolean;
+  /** Time of the last message on the page, including ones that were filtered out. */
+  through?: string | null;
   mailboxAddresses?: string[];
+}
+
+/** Where a walk through a folder stands after a page. */
+interface WalkPosition {
+  position: Date;
+  cursor?: string;
+  done: boolean;
+}
+
+/** A mailbox being caught up, and messages that could not be stored. */
+export interface SyncProgress {
+  /** Set while older mail is still being read. */
+  catchingUp: { readThrough: Date; stored: number } | null;
+  unstored: { count: number; givenUp: number; oldestAt: Date | null; reason: string | null };
 }
 
 // Phase 21 follow-up — a genuinely richer response, no longer the same
@@ -79,6 +103,8 @@ export interface SyncPreviewResult {
   alreadyAnalyzedCount: number;
   autoSkippedCount: number;
   willAnalyzeCount: number;
+  /** The window holds more mail than a preview counts; the sync itself reads all of it. */
+  moreThanCounted?: boolean;
   estimatedInputTokens: number | null;
   estimatedOutputTokens: number | null;
   estimatedBasis: 'historical_average' | 'no_history';
@@ -97,33 +123,31 @@ export interface ProviderHealthStatus {
 // large enough not to be thrown off by one unusually long/short email.
 const HISTORY_SAMPLE_SIZE = 20;
 
-// Two ways in: a button-triggered sync scoped to the calling user's own
-// mailbox (EmailIntelligenceController's POST /sync route), and a
-// background sweep across every connected mailbox (runScheduledSync below,
-// @Cron every 30 minutes) — both call syncMyMailbox, both go through the
-// exact same resolveSyncSince/pre-filter/dedup path, so the two can never
-// classify the same mail differently. The background sweep replaces an
-// earlier always-on 3-minute cron that was removed for being the single
-// largest automatic LLM cost driver in the app (confirmed live: 56 real
-// Claude calls from this one feature alone, running whether or not anyone
-// was using the app) — 30 minutes is a deliberately longer interval, chosen
-// to keep mailboxes reasonably fresh without reintroducing that cost. A
-// generous rolling lookback (not a persisted watermark/cursor) is what
-// makes repeated syncs — clicked or scheduled — safe and cheap:
-// EmailIntelligenceItem's unique index on {userId, externalMessageId} means
-// re-scanning the same window twice only costs one exists() check per
-// already-seen message, never a second LLM call.
+// Ways in: a button-triggered sync of the caller's own mailbox (POST /sync), a
+// live fetch when a page showing the mailbox opens, the half-hourly sweep of
+// every connected mailbox, and the continuation of mailboxes that are behind.
+// All go through syncMyMailbox, so they can never classify the same mail
+// differently. (The sweep is every 30 minutes because an always-on 3-minute
+// poll was once the largest automatic AI cost in the app.)
+//
+// Where a run starts is remembered per mailbox (EmailSyncCheckpoint) and moves
+// only over mail that has been stored. Reading a message twice is safe and
+// cheap: the unique index on {userId, externalMessageId} means it costs a
+// lookup, never a second AI call.
+//
+// A mailbox that has never been synced starts a day back; older mail is brought
+// in on request (EmailHistoryService.importHistory).
 const SYNC_LOOKBACK_HOURS = 24;
 
-// Bounds how far a single sync click can backfill when the mailbox owner
-// hasn't clicked Sync in a while — see resolveSyncSince below for why this
-// is needed at all (the fixed 24h lookback above silently left a gap for
-// anyone who went longer than a day between clicks, which is the common
-// case, not the exception, for a button nobody is nagged to click). Bounded
-// so a mailbox that hasn't been synced in months can't force one click into
-// scanning months of history (Graph load, and a much bigger single-page
-// $top:100/250 truncation risk — see messages_since's own comment).
-const MAX_SYNC_BACKFILL_DAYS = 14;
+// Mail older than this when the sync first sees it (a mailbox that was away for
+// weeks) is stored and tracked like everything else, but not sent to the AI on
+// its own: a long gap must not turn into thousands of billed calls. The owner
+// can have it read and drafted on request, as with imported history.
+const AI_READ_MAX_AGE_DAYS = 14;
+
+// How far back the first position of a mailbox can be put from its old sync
+// records. Mail from before that is the history import's job.
+const MAX_FIRST_WINDOW_DAYS = 180;
 
 // External-reply detection's own lookback cap — bounds how far back the
 // Sent Items fetch can reach even if a pending item has sat unanswered
@@ -138,8 +162,19 @@ const SENT_KEEP_LOOKBACK_DAYS = 3;
 // arrived while that run was reading the mailbox would otherwise fall between
 // the two windows; re-reading is free, since stored messages are skipped.
 const SYNC_OVERLAP_MINUTES = 15;
-// A 'running' sync older than this is a crashed process, not a sync in progress.
-const SYNC_LOCK_STALE_MS = 15 * 60_000;
+// A 'running' sync that has not said it is alive for this long has crashed.
+const SYNC_LOCK_STALE_MS = 5 * 60_000;
+// The same for a run from before runs reported in: judged by when it started.
+const SYNC_LOCK_STALE_WITHOUT_HEARTBEAT_MS = 15 * 60_000;
+const SYNC_HEARTBEAT_MS = 60_000;
+// A message that could not be stored holds the mailbox's position for this many
+// runs; after that it is set aside (listed, not forgotten) so the rest can go on.
+const UNSTORED_MAX_ATTEMPTS = 5;
+// Unstored messages remembered one by one. Beyond this something is wrong with
+// the store itself, and the position simply stays put until it works again.
+const UNSTORED_MAX_TRACKED = 200;
+// A page on which nothing could be stored at all, this many times over, is an outage.
+const PAGE_FAILURES_ARE_AN_OUTAGE = 20;
 // The reply check (Sent Items only, no AI) runs at most this often per mailbox.
 const REPLY_REFRESH_MIN_INTERVAL_MS = 45_000;
 // A live fetch (an open inbox, a page opening) asks Outlook at most this often per mailbox.
@@ -215,48 +250,125 @@ export class EmailIntelligenceSyncService {
     private http: HttpService,
     private jwt: JwtService,
     private config: ConfigService,
+    @InjectModel(EmailSyncCheckpoint.name) private checkpointModel: Model<EmailSyncCheckpointDocument>,
     // Tells Haive's customer agent new mail arrived. Optional: the tests build this service without it.
     @Optional() private intelligenceEvents?: IntelligenceEventsService,
   ) {
     this.pythonAgentUrl = this.config.get<string>('pythonAgentUrl') ?? 'http://localhost:8000';
   }
 
-  // The real fix for "I synced 9 days ago, clicked Sync, and still see no
-  // records" — a flat rolling 24h lookback (the old behavior) means anyone
-  // who goes more than a day between clicks permanently loses everything
-  // outside that last day; the button was never a backfill, only a
-  // heartbeat. Instead this looks back to the last successful sync (so a
-  // gap of any size gets closed, not just today's), falling back to the
-  // 24h floor for a mailbox that's never been synced, and clamped to
-  // MAX_SYNC_BACKFILL_DAYS so a very stale mailbox still costs one bounded
-  // scan rather than an unbounded one. Only 'completed'/'completed_with_errors'
-  // jobs count as a real scan boundary — a 'failed' run (e.g. python-agent
-  // was unreachable) never actually looked at Graph, so treating its
-  // completedAt as "already covered" would silently skip the very window it
-  // failed to cover.
-  private async resolveSyncSince(userId: string): Promise<string> {
-    const lastGoodJob = await this.syncJobModel
-      .findOne({ userId, status: { $in: ['completed', 'completed_with_errors'] } })
-      .sort({ createdAt: -1 })
-      .exec();
+  /**
+   * How much one run does before leaving the rest to the next one. The rest is
+   * never dropped: the position says where to go on, and a mailbox that is
+   * behind is continued every few minutes (continueUnfinishedSyncs).
+   */
+  readonly limits = {
+    pageSize: 250,
+    runMs: { live: 15_000, user: 60_000, scheduled: 5 * 60_000 } as Record<SyncTrigger, number>,
+    /** AI readings done while the sync waits; the others follow in the background (readWaiting). */
+    inlineAi: 25,
+  };
+
+  // Where a mailbox without a position yet starts. Its old sync records say how
+  // far it was read: from the last run that finished, and further back when a
+  // run before that failed to store some mail or stopped with more to read (the
+  // old sync read the newest mail first and dropped the rest of such a window).
+  // A failed run never looked at the mailbox, so it does not count.
+  private async firstPosition(userId: string, mailboxEmail: string): Promise<Date> {
     const floor = new Date(Date.now() - SYNC_LOOKBACK_HOURS * 60 * 60_000);
-    const cap = new Date(Date.now() - MAX_SYNC_BACKFILL_DAYS * 24 * 60 * 60_000);
-    // From the previous run's START (not its end), less an overlap: mail that
-    // arrived while that run was still reading the mailbox is read again here.
-    const lastStart = lastGoodJob ? new Date(lastGoodJob.startedAt.getTime() - SYNC_OVERLAP_MINUTES * 60_000) : null;
-    let candidate = lastStart ?? floor;
-    // A run that could not store some of the mail it read leaves a hole behind
-    // it. Until a later run has read that window again without failures, every
-    // sync reaches back to it — so mail is never silently skipped for good.
-    const unrecovered = await this.syncJobModel
-      .findOne({ userId, failedCount: { $gt: 0 }, failuresRecovered: { $ne: true }, startedAt: { $gte: cap } })
-      .sort({ startedAt: 1 })
-      .exec();
+    // The old records do not say which mailbox they read. With a position for
+    // another mailbox of this person, they are not about this one.
+    if (await this.checkpointModel.exists({ userId, mailboxEmail: { $ne: mailboxEmail } })) return floor;
+    const cap = new Date(Date.now() - MAX_FIRST_WINDOW_DAYS * 24 * 60 * 60_000);
+    const [lastGoodJob, unrecovered] = await Promise.all([
+      this.syncJobModel
+        .findOne({ userId, status: { $in: ['completed', 'completed_with_errors'] } })
+        .sort({ createdAt: -1 })
+        .exec(),
+      this.syncJobModel
+        .findOne({ userId, $or: [{ failedCount: { $gt: 0 } }, { truncated: true }], failuresRecovered: { $ne: true }, startedAt: { $gte: cap } })
+        .sort({ startedAt: 1 })
+        .exec(),
+    ]);
+    // From the run's START: mail that arrived while it was reading is read again.
+    let position = lastGoodJob?.startedAt ?? floor;
     if (unrecovered) {
       const hole = unrecovered.windowStart ?? new Date(unrecovered.startedAt.getTime() - SYNC_LOOKBACK_HOURS * 60 * 60_000);
-      if (hole < candidate) candidate = hole;
+      if (hole < position) position = hole;
     }
-    return (candidate < cap ? cap : candidate).toISOString();
+    return position < cap ? cap : position;
+  }
+
+  private async checkpointFor(organizationId: string, userId: string, mailboxEmail: string): Promise<EmailSyncCheckpointDocument> {
+    const existing = await this.checkpointModel.findOne({ userId, mailboxEmail }).exec();
+    if (existing) return existing;
+    const coveredThrough = await this.firstPosition(userId, mailboxEmail);
+    try {
+      return await this.checkpointModel.create({ organizationId, userId, mailboxEmail, coveredThrough });
+    } catch (err) {
+      if ((err as { code?: number }).code !== 11000) throw err;
+      return (await this.checkpointModel.findOne({ userId, mailboxEmail }).exec())!;
+    }
+  }
+
+  /**
+   * Reads a folder oldest first, page by page, from `from` on. After each page
+   * `onPage` stores it and then records the position it is given, so whatever
+   * stops the walk, everything before the recorded position is safe.
+   *
+   * The next page is asked for by the time the last one reached, not by
+   * Outlook's continuation link: that link counts messages, so one deleted or
+   * moved meanwhile would push another past unseen. The link is used only when
+   * one instant holds more than a page, and starts that instant again if it expired.
+   */
+  private async walk<T>(
+    userId: string,
+    folder: 'messages-since' | 'sent-since',
+    start: { from: Date; until?: Date; cursor?: string },
+    onPage: (messages: T[], at: WalkPosition, page: MailPage<T>) => Promise<void>,
+    goOn: () => boolean,
+  ): Promise<{ connected: boolean; done: boolean; pages: number }> {
+    let position = start.from;
+    let cursor = start.cursor;
+    let pages = 0;
+    let expired = 0;
+    for (;;) {
+      const { data } = await firstValueFrom(
+        this.http.get<MailPage<T>>(`${this.pythonAgentUrl}/outlook/${folder}`, {
+          params: {
+            since: position.toISOString(),
+            order: 'asc',
+            limit: this.limits.pageSize,
+            ...(start.until ? { until: start.until.toISOString() } : {}),
+            ...(cursor ? { cursor } : {}),
+          },
+          headers: { Authorization: `Bearer ${this.graphToken(userId)}` },
+        }),
+      );
+      if (!data.connected) {
+        // Disconnected half way: what was read so far is stored and stays.
+        if (pages > 0) throw new Error('Outlook was disconnected while the mailbox was being read.');
+        return { connected: false, done: false, pages };
+      }
+      if (data.cursorExpired) {
+        expired += 1;
+        if (expired > 3) throw new Error('Outlook keeps refusing to continue reading this mailbox.');
+        cursor = undefined;
+        continue;
+      }
+      pages += 1;
+      const through = data.through ? new Date(data.through) : null;
+      const done = !data.nextCursor;
+      if (!done && through && through > position) {
+        position = through;
+        cursor = undefined;
+      } else {
+        cursor = data.nextCursor ?? undefined;
+      }
+      await onPage(data.emails ?? data.items ?? [], { position, cursor, done }, data);
+      if (done) return { connected: true, done: true, pages };
+      if (!goOn()) return { connected: true, done: false, pages };
+    }
   }
 
   // Cheap, LLM-free — same connection/lookback/fetch as syncMyMailbox but
@@ -284,10 +396,12 @@ export class EmailIntelligenceSyncService {
     const connection = await this.connectionModel.findOne({ userId, isActive: true }).exec();
     if (!user || !connection) return notConnected;
 
-    const since = await this.resolveSyncSince(userId);
+    const checkpoint = await this.checkpointModel.findOne({ userId, mailboxEmail: connection.email }).exec();
+    const from = checkpoint?.coveredThrough ?? (await this.firstPosition(userId, connection.email));
+    const since = new Date(from.getTime() - SYNC_OVERLAP_MINUTES * 60_000).toISOString();
     const token = this.jwt.sign({ sub: userId }, { expiresIn: '5m' });
     const { data } = await firstValueFrom(
-      this.http.get<{ connected: boolean; emails: TodaysEmail[] }>(`${this.pythonAgentUrl}/outlook/messages-since`, {
+      this.http.get<InboxResponse>(`${this.pythonAgentUrl}/outlook/messages-since`, {
         params: { since },
         headers: { Authorization: `Bearer ${token}` },
       }),
@@ -297,14 +411,15 @@ export class EmailIntelligenceSyncService {
     let alreadyAnalyzedCount = 0;
     let autoSkippedCount = 0;
     let willAnalyzeCount = 0;
-    const ownAddresses = await this.conversations.rememberAddresses(userId, connection.email, (data as InboxResponse).mailboxAddresses);
+    const ownAddresses = await this.conversations.rememberAddresses(userId, connection.email, data.mailboxAddresses);
+    const aiReadsSince = Date.now() - AI_READ_MAX_AGE_DAYS * 24 * 60 * 60_000;
     for (const email of data.emails) {
       const exists = await this.emailIntelligenceService.alreadyStored(userId, email);
       if (exists) {
         alreadyAnalyzedCount += 1;
         continue;
       }
-      if (this.emailIntelligenceService.wouldSkipLlmAnalysis(email, connection.email, ownAddresses)) {
+      if (new Date(email.receivedAt).getTime() < aiReadsSince || this.emailIntelligenceService.wouldSkipLlmAnalysis(email, connection.email, ownAddresses)) {
         autoSkippedCount += 1;
       } else {
         willAnalyzeCount += 1;
@@ -325,6 +440,7 @@ export class EmailIntelligenceSyncService {
       alreadyAnalyzedCount,
       autoSkippedCount,
       willAnalyzeCount,
+      moreThanCounted: !!data.truncated,
       estimatedInputTokens: estimate.inputTokens,
       estimatedOutputTokens: estimate.outputTokens,
       estimatedBasis: estimate.basis,
@@ -400,39 +516,94 @@ export class EmailIntelligenceSyncService {
   ): Promise<EmailSyncJobDocument | null> {
     await this.syncJobModel
       .updateMany(
-        { userId, status: 'running', startedAt: { $lt: new Date(startedAt.getTime() - SYNC_LOCK_STALE_MS) } },
+        {
+          userId,
+          status: 'running',
+          $or: [
+            { heartbeatAt: { $lt: new Date(startedAt.getTime() - SYNC_LOCK_STALE_MS) } },
+            { heartbeatAt: { $exists: false }, startedAt: { $lt: new Date(startedAt.getTime() - SYNC_LOCK_STALE_WITHOUT_HEARTBEAT_MS) } },
+          ],
+        },
         { $set: { status: 'failed', completedAt: startedAt, error: 'The sync stopped before finishing.' } },
       )
       .exec();
     try {
-      return await this.syncJobModel.create({ organizationId, userId, status: 'running', triggeredBy, startedAt, windowStart });
+      return await this.syncJobModel.create({ organizationId, userId, status: 'running', triggeredBy, startedAt, heartbeatAt: startedAt, windowStart });
     } catch (err) {
       if ((err as { code?: number }).code === 11000) return null;
       throw err;
     }
   }
 
-  // Reads Sent Items since `since`, keeps them, and learns the mailbox's own
-  // addresses. Returns false when Outlook is not connected.
-  private async pullSent(userId: string, organizationId: string, mailboxEmail: string): Promise<boolean> {
-    const oldestPending = await this.emailIntelligenceService.getEarliestPendingReceivedAt(userId);
-    // Sent mail is also kept (the Sent view, promised follow-ups), so recent
-    // Sent Items are read even when nothing is waiting for a reply.
+  // Reads Sent Items that have not been read yet, keeps them, and learns the
+  // mailbox's own addresses. Two stretches: what was sent since last time (the
+  // last few days are always looked at again), and — when an email older than
+  // any sent mail read so far is waiting for a reply — the older stretch that
+  // could hold its answer, which is then remembered and not read again.
+  private async pullSent(
+    userId: string,
+    organizationId: string,
+    mailboxEmail: string,
+    checkpoint: EmailSyncCheckpointDocument,
+    goOn: () => boolean,
+  ): Promise<{ connected: boolean; done: boolean }> {
     const recent = new Date(Date.now() - SENT_KEEP_LOOKBACK_DAYS * 24 * 60 * 60_000);
-    const lookbackFloor = new Date(Date.now() - EXTERNAL_REPLY_LOOKBACK_DAYS * 24 * 60 * 60_000);
-    const oldest = oldestPending && oldestPending < recent ? oldestPending : recent;
-    const since = (oldest < lookbackFloor ? lookbackFloor : oldest).toISOString();
+    const startedAt = new Date();
+    const id = { _id: checkpoint._id };
+    const store = async (items: SentMessage[]) => {
+      if (items.length > 0) await this.emailHistory.storeSent(organizationId, userId, mailboxEmail, items);
+    };
 
-    const { data } = await firstValueFrom(
-      this.http.get<SentResponse>(`${this.pythonAgentUrl}/outlook/sent-since`, {
-        params: { since },
-        headers: { Authorization: `Bearer ${this.graphToken(userId)}` },
-      }),
+    const resume = checkpoint.sentThrough
+      ? new Date(checkpoint.sentThrough.getTime() - SYNC_OVERLAP_MINUTES * 60_000)
+      : new Date(checkpoint.coveredThrough.getTime() - 60 * 60_000);
+    const from = resume < recent ? resume : recent;
+    const knownFrom = checkpoint.sentFrom;
+    let first = true;
+    const forward = await this.walk<SentMessage>(
+      userId,
+      'sent-since',
+      { from },
+      async (items, at, page) => {
+        if (first) await this.conversations.rememberAddresses(userId, mailboxEmail, page.mailboxAddresses);
+        first = false;
+        await store(items);
+        const through = at.done ? startedAt : at.position;
+        const joined = !knownFrom || at.done || through >= knownFrom;
+        await this.checkpointModel.updateOne(id, { $max: { sentThrough: through }, ...(joined ? { $min: { sentFrom: from } } : {}) }).exec();
+      },
+      goOn,
     );
-    if (!data.connected) return false;
-    await this.conversations.rememberAddresses(userId, mailboxEmail, data.mailboxAddresses);
-    await this.emailHistory.storeSent(organizationId, userId, mailboxEmail, data.items);
-    return true;
+    if (!forward.connected) return { connected: false, done: false };
+    if (!forward.done) return { connected: true, done: false };
+
+    const oldestPending = await this.emailIntelligenceService.getEarliestPendingReceivedAt(userId);
+    const lookbackFloor = new Date(Date.now() - EXTERNAL_REPLY_LOOKBACK_DAYS * 24 * 60 * 60_000);
+    const needed = oldestPending && oldestPending < lookbackFloor ? lookbackFloor : oldestPending;
+    const sentFrom = knownFrom && knownFrom < from ? knownFrom : from;
+    if (!needed || needed >= sentFrom) return { connected: true, done: true };
+
+    // Go on with a stretch already begun when it reaches back far enough.
+    const begun = checkpoint.sentBackfillFrom && checkpoint.sentBackfillFrom <= needed && checkpoint.sentBackfillThrough ? checkpoint : null;
+    const backfillFrom = begun?.sentBackfillFrom ?? needed;
+    const backfill = await this.walk<SentMessage>(
+      userId,
+      'sent-since',
+      { from: begun?.sentBackfillThrough ?? backfillFrom, until: new Date(sentFrom.getTime() + 1000) },
+      async (items, at) => {
+        await store(items);
+        await this.checkpointModel
+          .updateOne(
+            id,
+            at.done
+              ? { $min: { sentFrom: backfillFrom }, $unset: { sentBackfillFrom: '', sentBackfillThrough: '' } }
+              : { $set: { sentBackfillFrom: backfillFrom, sentBackfillThrough: at.position } },
+          )
+          .exec();
+      },
+      goOn,
+    );
+    return { connected: backfill.connected, done: backfill.done };
   }
 
   /**
@@ -453,7 +624,10 @@ export class EmailIntelligenceSyncService {
       if (!user || !connection || connection.status === 'needs_reauth') return { connected: false, answered: 0, checked: true };
       // Cheap (no Outlook, no AI): an open inbox sheds automated mail within a minute.
       await this.emailIntelligenceService.quietAutomatedMail(userId).catch(() => 0);
-      if (!(await this.pullSent(userId, user.organizationId, connection.email))) return { connected: false, answered: 0, checked: true };
+      const checkpoint = await this.checkpointFor(user.organizationId, userId, connection.email);
+      const deadline = Date.now() + this.limits.runMs.live;
+      const sent = await this.pullSent(userId, user.organizationId, connection.email, checkpoint, () => Date.now() < deadline);
+      if (!sent.connected) return { connected: false, answered: 0, checked: true };
       const { answered } = await this.conversations.reconcile(userId);
       if (answered > 0) await this.emailHistory.maintainFollowUps(userId).catch(() => undefined);
       return { connected: true, answered, checked: true };
@@ -515,6 +689,8 @@ export class EmailIntelligenceSyncService {
   //      and groups each conversation under its newest customer message.
   //   4. Housekeeping: read state, deleted/moved mail, AI retries, follow-ups.
   // Each later step is best-effort — one failing never undoes the ones before.
+  // Mail is read oldest first from the mailbox's remembered position, page by
+  // page, for as long as the run may take; the position follows each stored page.
   // 'live' (fetchLive): new mail is stored as Outlook has it, without waiting on
   // the AI, and the AI pass (readWaiting) reads it straight after, in the background.
   async syncMyMailbox(userId: string, triggeredBy: SyncTrigger = 'user'): Promise<SyncMailboxResult> {
@@ -527,78 +703,217 @@ export class EmailIntelligenceSyncService {
     // Automated mail stored while the AI couldn't read it leaves Needs Response before any AI retry spends credits on it.
     await this.emailIntelligenceService.quietAutomatedMail(userId).catch((err) => this.logger.warn(`Could not sort automated mail for user ${userId}: ${(err as Error).message}`));
 
-    // The window is worked out before the lock is taken: the lock is itself a job document.
-    const since = await this.resolveSyncSince(userId);
-    const job = await this.acquireSyncLock(user.organizationId, userId, triggeredBy, startedAt, new Date(since));
+    const checkpoint = await this.checkpointFor(user.organizationId, userId, connection.email);
+    const overlapped = new Date(checkpoint.coveredThrough.getTime() - SYNC_OVERLAP_MINUTES * 60_000);
+    const job = await this.acquireSyncLock(user.organizationId, userId, triggeredBy, startedAt, overlapped);
     if (!job) return { connected: true, scannedCount: 0, newItemsCount: 0, alreadyRunning: true };
 
+    // Says this run is alive, and notices when another one took over (this
+    // process was suspended for minutes): then it must stop writing positions.
+    let takenOver = false;
+    const heartbeat = setInterval(() => {
+      this.syncJobModel
+        .updateOne({ _id: job._id, status: 'running' }, { $set: { heartbeatAt: new Date() } })
+        .exec()
+        .then((res) => {
+          if (res.matchedCount === 0) takenOver = true;
+        })
+        .catch(() => undefined);
+    }, SYNC_HEARTBEAT_MS);
+    heartbeat.unref?.();
+
     const finish = async (fields: Partial<EmailSyncJob>) => {
+      clearInterval(heartbeat);
       try {
-        await this.syncJobModel.updateOne({ _id: job._id }, { $set: { ...fields, completedAt: new Date() } }).exec();
+        await this.syncJobModel.updateOne({ _id: job._id, status: 'running' }, { $set: { ...fields, completedAt: new Date() } }).exec();
       } catch (err) {
         this.logger.error(`Failed to record the sync result for user ${userId}: ${(err as Error).message}`);
       }
     };
 
+    const deadline = startedAt.getTime() + this.limits.runMs[triggeredBy];
+    const goOn = () => {
+      if (takenOver) throw new Error('Another sync of this mailbox took over.');
+      return Date.now() < deadline;
+    };
+
     try {
-      if (!(await this.pullSent(userId, user.organizationId, connection.email))) {
+      const sentRead = await this.pullSent(userId, user.organizationId, connection.email, checkpoint, goOn);
+      if (!sentRead.connected) {
         await finish({ status: 'failed', error: 'Outlook is not connected.' });
         return { connected: false, scannedCount: 0, newItemsCount: 0 };
       }
-      const { data } = await firstValueFrom(
-        this.http.get<InboxResponse>(`${this.pythonAgentUrl}/outlook/messages-since`, {
-          params: { since },
-          headers: { Authorization: `Bearer ${this.graphToken(userId)}` },
-        }),
-      );
-      if (!data.connected) {
-        await finish({ status: 'failed', error: 'Outlook is not connected.' });
-        return { connected: false, scannedCount: 0, newItemsCount: 0 };
-      }
-      const ownAddresses = await this.conversations.rememberAddresses(userId, connection.email, data.mailboxAddresses);
       const context = await this.customerActivityService.gatherCorrelationContext(user.organizationId);
-      const replies = await this.conversations.replyIndex(userId, new Date(new Date(since).getTime() - 60 * 60_000), ownAddresses);
+      let ownAddresses = await this.conversations.ownAddresses(userId);
+      const replies = await this.conversations.replyIndex(userId, new Date(overlapped.getTime() - 60 * 60_000), ownAddresses);
 
       let newItemsCount = 0;
       let succeededCount = 0;
       let failedCount = 0;
       let deferredCount = 0;
-      const alreadyStored: { id: string; isRead: boolean }[] = [];
+      let inlineAi = 0;
+      let pagesRead = 0;
+      const scanned = new Set<string>();
       const touchedConversations = new Set<string>();
-      // Oldest first, so each message is read by the AI with the earlier ones of its conversation already stored.
-      const emails = [...data.emails].sort((a, b) => new Date(a.receivedAt).getTime() - new Date(b.receivedAt).getTime());
-      for (const email of emails) {
-        if (!email.id || !email.receivedAt) continue;
-        if (await this.emailIntelligenceService.alreadyStored(userId, email)) {
-          alreadyStored.push({ id: email.id, isRead: email.isRead });
-          continue;
-        }
-        newItemsCount += 1;
-        try {
+      const aiReadsSince = startedAt.getTime() - AI_READ_MAX_AGE_DAYS * 24 * 60 * 60_000;
+      const unstored = new Map<string, UnstoredMessage>(
+        checkpoint.unstored.map((u) => [u.messageId, { messageId: u.messageId, receivedAt: u.receivedAt, attempts: u.attempts, error: u.error, parkedAt: u.parkedAt }]),
+      );
+      const failedNow = new Set<string>();
+      let untrackedFailureAt: Date | null = null;
+
+      // Stores one page. A message that cannot be stored is noted; the others go on.
+      const storePage = async (messages: TodaysEmail[]) => {
+        const emails = messages
+          .filter((m) => m.id && m.receivedAt)
+          .sort((a, b) => new Date(a.receivedAt).getTime() - new Date(b.receivedAt).getTime());
+        const { known, unknown } = await this.emailIntelligenceService.splitByStored(userId, emails);
+        const alreadyStored: { id: string; isRead: boolean }[] = [];
+        let stored = 0;
+        let failed = 0;
+        for (const email of emails) {
+          if (scanned.has(email.id)) continue; // the end of one page is the start of the next
+          scanned.add(email.id);
+          if (failedNow.has(email.id)) continue; // already tried in this run (the look ahead)
+          if (known.has(email.id) || (!unknown.has(email.id) && (await this.emailIntelligenceService.alreadyStored(userId, email)))) {
+            alreadyStored.push({ id: email.id, isRead: email.isRead });
+            unstored.delete(email.id);
+            continue;
+          }
           const receivedAt = new Date(email.receivedAt);
-          const reply = replies.findReply({
-            receivedAt,
-            conversationId: email.conversationId,
-            internetMessageId: email.internetMessageId,
-            fromAddress: email.from,
-            subject: email.subject,
-            replyTo: email.replyTo,
-          });
-          const created = await this.emailIntelligenceService.analyzeAndCreate(user.organizationId, userId, connection.email, email, context, {
-            ownAddresses,
-            answered: reply ? this.conversations.answeredFields(reply) : undefined,
-            // The AI pass after a live fetch gathers the conversation itself.
-            thread: reply || live ? undefined : await this.conversations.threadContext(userId, email.conversationId, receivedAt),
-            deferAnalysis: live || undefined,
-          });
-          if (created?.analysisState === 'pending') deferredCount += 1;
-          succeededCount += 1;
-          if (email.conversationId) touchedConversations.add(email.conversationId);
-        } catch (err) {
-          failedCount += 1;
-          this.logger.error(`Could not store message ${email.id} for user ${userId}: ${(err as Error).message}`);
+          try {
+            const reply = replies.findReply({
+              receivedAt,
+              conversationId: email.conversationId,
+              internetMessageId: email.internetMessageId,
+              fromAddress: email.from,
+              subject: email.subject,
+              replyTo: email.replyTo,
+            });
+            const past = receivedAt.getTime() < aiReadsSince;
+            const later = live || inlineAi >= this.limits.inlineAi || Date.now() >= deadline;
+            const created = await this.emailIntelligenceService.analyzeAndCreate(user.organizationId, userId, connection.email, email, context, {
+              ownAddresses,
+              answered: reply ? this.conversations.answeredFields(reply) : undefined,
+              // The AI pass that follows gathers the conversation itself.
+              thread: reply || later || past ? undefined : await this.conversations.threadContext(userId, email.conversationId, receivedAt),
+              deferAnalysis: later || undefined,
+              past: past || undefined,
+            });
+            unstored.delete(email.id);
+            stored += 1;
+            if (!created) continue; // stored by another run at this very moment
+            newItemsCount += 1;
+            succeededCount += 1;
+            if (created.analysisState === 'pending') {
+              deferredCount += 1;
+              if (!later) inlineAi += 1; // tried, and the AI was unavailable
+            } else if ((created.deterministicInput as { skippedLlmCall?: boolean } | undefined)?.skippedLlmCall !== true) {
+              inlineAi += 1;
+            }
+            if (email.conversationId) touchedConversations.add(email.conversationId);
+          } catch (err) {
+            failed += 1;
+            failedCount += 1;
+            newItemsCount += 1;
+            failedNow.add(email.id);
+            const before = unstored.get(email.id);
+            if (before || unstored.size < UNSTORED_MAX_TRACKED) {
+              const attempts = (before?.attempts ?? 0) + 1;
+              const parkedAt = before?.parkedAt ?? (attempts >= UNSTORED_MAX_ATTEMPTS ? new Date() : undefined);
+              unstored.set(email.id, { messageId: email.id, receivedAt, attempts, error: scrubSecrets((err as Error).message).slice(0, 200), parkedAt });
+              if (parkedAt && !before?.parkedAt) reportJobFailure(err, 'email_sync', user.organizationId);
+            } else if (!untrackedFailureAt || receivedAt < untrackedFailureAt) {
+              untrackedFailureAt = receivedAt;
+            }
+            this.logger.error(`Could not store message ${email.id} for user ${userId}: ${(err as Error).message}`);
+            if (stored === 0 && failed >= PAGE_FAILURES_ARE_AN_OUTAGE) throw new Error('New mail could not be stored. It is read again on the next sync.');
+          }
+        }
+        await this.emailIntelligenceService
+          .refreshReadState(userId, alreadyStored)
+          .catch((err) => this.logger.error(`Read-state refresh failed for user ${userId}: ${(err as Error).message}`));
+        pagesRead += 1;
+      };
+      /** The position to record: never past a message that still has to be stored. */
+      const heldBack = (position: Date): Date => {
+        let held = position;
+        for (const u of unstored.values()) if (!u.parkedAt && u.receivedAt < held) held = u.receivedAt;
+        return untrackedFailureAt && untrackedFailureAt < held ? untrackedFailureAt : held;
+      };
+      const saveProgress = async (set: Record<string, unknown>, unset: Record<string, ''> = {}) => {
+        if (takenOver) throw new Error('Another sync of this mailbox took over.');
+        await this.checkpointModel
+          .updateOne({ _id: checkpoint._id }, { $set: { ...set, unstored: [...unstored.values()] }, ...(Object.keys(unset).length ? { $unset: unset } : {}) })
+          .exec();
+        await this.syncJobModel
+          .updateOne({ _id: job._id, status: 'running' }, { $set: { heartbeatAt: new Date(), scannedCount: scanned.size, newItemsCount, succeededCount, failedCount, pagesRead } })
+          .exec();
+      };
+      const learnAddresses = async (page: MailPage<TodaysEmail>) => {
+        if (pagesRead === 0) ownAddresses = await this.conversations.rememberAddresses(userId, connection.email, page.mailboxAddresses);
+      };
+
+      // A mailbox that is behind: what arrived in the last day comes first, so
+      // new mail shows now and not once weeks of older mail have been read.
+      const lastDay = new Date(startedAt.getTime() - SYNC_LOOKBACK_HOURS * 60 * 60_000);
+      if (checkpoint.coveredThrough < new Date(lastDay.getTime() - SYNC_OVERLAP_MINUTES * 60_000)) {
+        const ahead = checkpoint.aheadThrough ? new Date(checkpoint.aheadThrough.getTime() - SYNC_OVERLAP_MINUTES * 60_000) : lastDay;
+        const look = await this.walk<TodaysEmail>(
+          userId,
+          'messages-since',
+          { from: ahead > lastDay ? ahead : lastDay },
+          async (messages, at, page) => {
+            await learnAddresses(page);
+            await storePage(messages);
+            await saveProgress({ aheadThrough: heldBack(at.done ? startedAt : at.position), moreToRead: true });
+          },
+          goOn,
+        );
+        if (!look.connected) {
+          await finish({ status: 'failed', error: 'Outlook is not connected.' });
+          return { connected: false, scannedCount: 0, newItemsCount: 0 };
         }
       }
+      const storedBefore = checkpoint.moreToRead ? checkpoint.catchUpStored : 0;
+
+      // Then everything from the position on. The look ahead's messages are met again here, and skipped.
+      scanned.clear();
+      let coveredThrough = checkpoint.coveredThrough;
+      const walkedFrom = checkpoint.cursor ? checkpoint.coveredThrough : overlapped;
+      const received = await this.walk<TodaysEmail>(
+        userId,
+        'messages-since',
+        { from: walkedFrom, cursor: checkpoint.cursor },
+        async (messages, at, page) => {
+          await learnAddresses(page);
+          await storePage(messages);
+          const reached = at.done ? startedAt : at.position;
+          // Waiting to be stored, but no longer in the mailbox where it was: there is nothing left to store.
+          for (const u of [...unstored.values()]) {
+            if (u.receivedAt > walkedFrom && u.receivedAt < reached && !scanned.has(u.messageId)) {
+              unstored.delete(u.messageId);
+              this.logger.warn(`Message ${u.messageId} of user ${userId} was never stored and is no longer in the mailbox`);
+            }
+          }
+          const held = heldBack(reached);
+          const isHeld = held < reached;
+          // The run starts a little before the position; that alone never moves it back.
+          if (isHeld || held > coveredThrough) coveredThrough = held;
+          const cursor = !isHeld && at.cursor && at.position >= coveredThrough ? at.cursor : undefined;
+          const unfinished = !at.done || !sentRead.done || isHeld;
+          await saveProgress(
+            { coveredThrough, moreToRead: unfinished, catchUpStored: unfinished ? storedBefore + newItemsCount : 0, ...(cursor ? { cursor } : {}) },
+            { ...(cursor ? {} : { cursor: '' }), ...(at.done ? { aheadThrough: '' } : {}) },
+          );
+        },
+        goOn,
+      );
+      if (!received.connected) {
+        await finish({ status: 'failed', error: 'Outlook is not connected.' });
+        return { connected: false, scannedCount: 0, newItemsCount: 0 };
+      }
+      const moreToRead = !received.done || !sentRead.done;
 
       let answeredCount = 0;
       const step = async (name: string, run: () => Promise<void>) => {
@@ -612,9 +927,6 @@ export class EmailIntelligenceSyncService {
         answeredCount = await this.conversations.applyReplies(userId);
         // Everything on the first run after this was introduced; afterwards only what changed.
         await this.conversations.refreshThreadHeads(userId, (await this.groupingIsCurrent(userId)) ? [...touchedConversations] : undefined);
-      });
-      await step('Read-state refresh', async () => {
-        await this.emailIntelligenceService.refreshReadState(userId, alreadyStored);
       });
       await step('Mailbox check', async () => {
         await this.checkMailboxState(userId);
@@ -637,7 +949,15 @@ export class EmailIntelligenceSyncService {
       // shows are no longer needed — read from the threads, no AI call.
       await step('Follow-up maintenance', () => this.emailHistory.maintainFollowUps(userId));
 
-      const result: SyncMailboxResult = { connected: true, scannedCount: data.emails.length, newItemsCount, deferredCount, answeredCount };
+      const result: SyncMailboxResult = {
+        connected: true,
+        scannedCount: scanned.size,
+        newItemsCount,
+        deferredCount,
+        answeredCount,
+        ...(moreToRead ? { moreToRead } : {}),
+        ...(failedCount ? { failedCount } : {}),
+      };
       await finish({
         status: failedCount > 0 ? 'completed_with_errors' : 'completed',
         scannedCount: result.scannedCount,
@@ -646,22 +966,25 @@ export class EmailIntelligenceSyncService {
         failedCount,
         deferredCount,
         answeredCount,
-        truncated: !!data.truncated,
+        truncated: moreToRead,
+        pagesRead,
+        coveredThrough,
       });
-      // This run read its whole window and stored everything: earlier holes inside it are closed.
-      if (failedCount === 0 && !data.truncated) {
+      // The mailbox is read to the end and everything is stored: holes left by earlier runs are closed.
+      if (failedCount === 0 && received.done) {
         await this.syncJobModel
           .updateMany(
-            { userId, _id: { $ne: job._id }, failedCount: { $gt: 0 }, failuresRecovered: { $ne: true }, startedAt: { $lt: startedAt } },
+            { userId, _id: { $ne: job._id }, $or: [{ failedCount: { $gt: 0 } }, { truncated: true }], failuresRecovered: { $ne: true }, startedAt: { $lt: startedAt } },
             { $set: { failuresRecovered: true } },
           )
           .exec()
           .catch(() => undefined);
       }
       this.logger.log(
-        `Mailbox sync for user ${userId} (${triggeredBy}): ${data.emails.length} read, ${newItemsCount} new, ${deferredCount} awaiting AI, ${answeredCount} found answered, ${failedCount} failed`,
+        `Mailbox sync for user ${userId} (${triggeredBy}): ${scanned.size} read, ${newItemsCount} new, ${deferredCount} awaiting AI, ${answeredCount} found answered, ${failedCount} failed${moreToRead ? `, more to read after ${coveredThrough.toISOString()}` : ''}`,
       );
-      if (live && deferredCount > 0) this.startReadingWaiting(userId, context, ownAddresses);
+      // Left for after the sync: everything a live fetch stored, and what was more than this run reads itself.
+      if (deferredCount > 0) this.startReadingWaiting(userId, context, ownAddresses);
       // New or newly answered mail can raise or settle what Haive's customer agent found.
       if (newItemsCount > 0 || answeredCount > 0)
         void this.intelligenceEvents?.publish({
@@ -674,13 +997,84 @@ export class EmailIntelligenceSyncService {
       return result;
     } catch (err) {
       // The sync itself failed (python-agent unreachable, Outlook refused) — the
-      // window it meant to cover is NOT counted as covered (see resolveSyncSince).
+      // window it meant to cover is NOT counted as covered: the position only follows stored pages.
       // The AI service's own reason when it gave one (e.g. Microsoft refusing the app's
       // secret) — a bare "Request failed with status code 500" hid that for days.
       const detail = (err as { response?: { data?: { detail?: unknown } } }).response?.data?.detail;
       await finish({ status: 'failed', error: scrubSecrets(typeof detail === 'string' && detail.trim() ? detail : (err as Error).message).slice(0, 300) });
       throw err;
     }
+  }
+
+  private continuing = false;
+
+  /**
+   * Mailboxes that still have mail to read (a long absence, a run that was cut
+   * short) are continued every few minutes until they are up to date.
+   */
+  @Cron('*/5 * * * *')
+  @ReportsJobFailures('email_sync_continue')
+  async continueUnfinishedSyncs(): Promise<void> {
+    if (this.continuing) return;
+    this.continuing = true;
+    try {
+      const behind = await this.checkpointModel
+        .find({ moreToRead: true, updatedAt: { $lt: new Date(Date.now() - 60_000) } })
+        .sort({ updatedAt: 1 })
+        .limit(10)
+        .lean()
+        .exec();
+      if (behind.length === 0) return;
+      const archived = new Set(await archivedOrganizationIds(this.connectionModel.db));
+      for (const { userId, mailboxEmail, organizationId } of behind) {
+        if (archived.has(organizationId)) continue;
+        if (!(await this.connectionModel.exists({ userId, email: mailboxEmail, isActive: true, status: { $ne: 'needs_reauth' } }))) continue;
+        try {
+          await this.syncMyMailbox(userId, 'scheduled');
+        } catch (err) {
+          reportJobFailure(err, 'email_sync_continue', organizationId);
+          this.logger.error(`Continuing the sync failed for user ${userId}: ${readableSyncFailure(err).message}`);
+        }
+      }
+    } finally {
+      this.continuing = false;
+    }
+  }
+
+  /**
+   * Tries again to store the messages the sync had set aside: the mailbox's
+   * position goes back to the oldest of them and a sync runs.
+   */
+  async retryUnstored(userId: string): Promise<SyncMailboxResult> {
+    const connection = await this.connectionModel.findOne({ userId, isActive: true }).exec();
+    if (!connection) return { connected: false, scannedCount: 0, newItemsCount: 0 };
+    if (await this.syncJobModel.exists({ userId, status: 'running' })) return { connected: true, scannedCount: 0, newItemsCount: 0, alreadyRunning: true };
+    const checkpoint = await this.checkpointModel.findOne({ userId, mailboxEmail: connection.email }).exec();
+    if (checkpoint?.unstored.length) {
+      const oldest = checkpoint.unstored.reduce((min, u) => (u.receivedAt < min ? u.receivedAt : min), checkpoint.coveredThrough);
+      await this.checkpointModel
+        .updateOne(
+          { _id: checkpoint._id },
+          {
+            $min: { coveredThrough: oldest },
+            $set: { moreToRead: true, unstored: checkpoint.unstored.map((u) => ({ messageId: u.messageId, receivedAt: u.receivedAt, attempts: 0, error: u.error })) },
+            $unset: { cursor: '' },
+          },
+        )
+        .exec();
+    }
+    return this.syncMyMailbox(userId, 'user');
+  }
+
+  /** Whether the mailbox is still being caught up, and what could not be stored. */
+  private async syncProgress(userId: string): Promise<SyncProgress> {
+    const connection = await this.connectionModel.findOne({ userId, isActive: true }).select('email').lean().exec();
+    const checkpoint = connection ? await this.checkpointModel.findOne({ userId, mailboxEmail: connection.email }).lean().exec() : null;
+    const unstored = [...(checkpoint?.unstored ?? [])].sort((a, b) => a.receivedAt.getTime() - b.receivedAt.getTime());
+    return {
+      catchingUp: checkpoint?.moreToRead ? { readThrough: checkpoint.coveredThrough, stored: checkpoint.catchUpStored } : null,
+      unstored: { count: unstored.length, givenUp: unstored.filter((u) => u.parkedAt).length, oldestAt: unstored[0]?.receivedAt ?? null, reason: unstored[0]?.error ?? null },
+    };
   }
 
   // ---- AI drafts for mail that is waiting without one ---------------------------------
@@ -903,8 +1297,8 @@ export class EmailIntelligenceSyncService {
   /** When this mailbox last finished a sync, whether one is running now, and — when the syncs keep failing — since when and why, in words. */
   async syncState(
     userId: string,
-  ): Promise<{ lastSyncedAt: Date | null; running: boolean; awaitingAnalysis: number; aiReading: boolean; health: MailboxHealth }> {
-    const [last, running, awaiting] = await Promise.all([
+  ): Promise<{ lastSyncedAt: Date | null; running: boolean; awaitingAnalysis: number; aiReading: boolean; health: MailboxHealth } & SyncProgress> {
+    const [last, running, awaiting, progress] = await Promise.all([
       this.syncJobModel
         .findOne({ userId, status: { $in: ['completed', 'completed_with_errors'] } })
         .sort({ createdAt: -1 })
@@ -913,6 +1307,7 @@ export class EmailIntelligenceSyncService {
         .exec(),
       this.syncJobModel.exists({ userId, status: 'running' }),
       this.emailIntelligenceService.listAwaitingAnalysis(userId, 200),
+      this.syncProgress(userId),
     ]);
     return {
       lastSyncedAt: last?.completedAt ?? null,
@@ -920,6 +1315,7 @@ export class EmailIntelligenceSyncService {
       awaitingAnalysis: awaiting.length,
       aiReading: this.aiReading.has(userId),
       health: await this.mailboxHealth(userId),
+      ...progress,
     };
   }
 

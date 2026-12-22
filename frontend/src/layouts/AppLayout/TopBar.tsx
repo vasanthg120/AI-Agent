@@ -7,7 +7,9 @@ import { IconButton, Avatar } from '@/components/ui';
 import { useUiStore } from '@/stores/uiStore';
 import { useAuthStore } from '@/stores/authStore';
 import { useNotificationsStore } from '@/stores/notificationsStore';
-import { NAV_GROUPS } from '@/constants/navigation';
+import { useBranding } from '@/features/branding/BrandingProvider';
+import { BrandSymbol } from '@/features/branding/BrandSymbol';
+import { brandedNavGroups } from '@/features/branding/navigation';
 import { ROUTES } from '@/constants/routes';
 import { AccountSwitcher } from './AccountSwitcher';
 import styles from './TopBar.module.css';
@@ -29,6 +31,7 @@ export function TopBar({ onMenuClick }: TopBarProps) {
   const toggleAssistantPanel = useUiStore((state) => state.toggleAssistantPanel);
   const unreadCount = useNotificationsStore((state) => state.unreadCount());
   const user = useAuthStore((state) => state.user);
+  const { branding } = useBranding();
 
   // Two-level breadcrumb: the owning nav group's label (Workspace/
   // Operations), then the page title — falls back to a bare title for
@@ -40,7 +43,7 @@ export function TopBar({ onMenuClick }: TopBarProps) {
     if (location.pathname.startsWith(ROUTES.help)) return { group: null, title: 'Help & Support' };
     // The longest matching path wins (My Actions, not Home, on /command-center/actions).
     let best: { group: string | null; title: string; hint?: string; length: number } | null = null;
-    for (const group of NAV_GROUPS) {
+    for (const group of brandedNavGroups(branding)) {
       for (const item of group.items) {
         if (location.pathname.startsWith(item.path) && item.path.length > (best?.length ?? -1)) {
           best = { group: group.label ?? null, title: item.label, hint: item.hint, length: item.path.length };
@@ -49,7 +52,7 @@ export function TopBar({ onMenuClick }: TopBarProps) {
     }
     if (best) return { group: best.group, title: best.title, hint: best.hint };
     return { group: null, title: 'HaiVE AI' };
-  }, [location.pathname]);
+  }, [location.pathname, branding]);
 
   const isChatRoute = location.pathname.startsWith(ROUTES.chat);
 
@@ -111,7 +114,7 @@ export function TopBar({ onMenuClick }: TopBarProps) {
             title={assistantPanelOpen ? 'Close AI Assistant' : 'Open AI Assistant'}
             onClick={toggleAssistantPanel}
           >
-            <img src="/haive-logo.png" alt="" className={styles.assistantTriggerIcon} />
+            <BrandSymbol className={styles.assistantTriggerIcon} />
             <span className={styles.assistantTriggerLabel}>Haive AI</span>
           </button>
         )}

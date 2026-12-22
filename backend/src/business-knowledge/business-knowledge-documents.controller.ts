@@ -1,3 +1,4 @@
+import { sendStoredFile } from '../common/stored-files';
 import { FileInterceptor } from '@nestjs/platform-express';
 import { BadRequestException, Body, Controller, Delete, Get, Param, ParseIntPipe, Patch, Post, Query, Res, UploadedFile, UseGuards, UseInterceptors } from '@nestjs/common';
 import { Response } from 'express';
@@ -10,22 +11,10 @@ import { UPLOAD_FILE_INTERCEPTOR_OPTIONS } from '../common/upload-limits';
 import { BusinessKnowledgeDocumentListQueryDto } from './dto/business-knowledge-document-list-query.dto';
 import { UpdateBusinessKnowledgeDocumentDto } from './dto/update-business-knowledge-document.dto';
 import { AddBusinessKnowledgeLinkDto, AddBusinessKnowledgeTextDto, BusinessKnowledgeDocumentMetaDto, ReplaceBusinessKnowledgeDocumentDto } from './dto/business-brief.dto';
+import { readableBy } from './knowledge-access';
 import { BusinessKnowledgeDocumentsService, BusinessKnowledgeSource } from './business-knowledge-documents.service';
 import { Feature } from '../common/app-features';
 import { Permission } from '../common/permissions/permission.decorator';
-
-/** Downloads are sent as attachments with a safe name, so a stored HTML file can never run on this origin. */
-function sendFile(res: Response, file: { stream: NodeJS.ReadableStream; filename: string; mimeType: string }, inline: boolean) {
-  const safeName = file.filename.replace(/["\r\n\\]/g, '_');
-  const previewable = /^(application\/pdf|image\/(png|jpeg|gif|webp)|text\/plain|text\/markdown)$/.test(file.mimeType);
-  res.set({
-    'Content-Type': previewable ? file.mimeType : 'application/octet-stream',
-    'Content-Disposition': `${inline && previewable ? 'inline' : 'attachment'}; filename="${safeName}"`,
-    'X-Content-Type-Options': 'nosniff',
-    'Content-Security-Policy': "default-src 'none'; sandbox",
-  });
-  file.stream.pipe(res);
-}
 
 // Reads (list/get/file/status) are CRM-dashboard-tier (owner/admin/manager) —
 // mutations are owner/admin only, matching business-profile.controller.ts's
@@ -65,7 +54,7 @@ export class BusinessKnowledgeDocumentsController {
 
   @Get('query')
   listFiltered(@CurrentUser() user: JwtPayload, @Query() query: BusinessKnowledgeDocumentListQueryDto) {
-    return this.documentsService.listFiltered(user.organizationId, query);
+    return this.documentsService.listFiltered(user.organizationId, query, readableBy(user));
   }
 
   /** The AI Knowledge Status panel. */
@@ -76,17 +65,19 @@ export class BusinessKnowledgeDocumentsController {
 
   @Get(':id')
   getOne(@CurrentUser() user: JwtPayload, @Param('id') id: string) {
-    return this.documentsService.findOne(id, user.organizationId);
+    return this.documentsService.findOne(id, user.organizationId, readableBy(user));
   }
 
   @Get(':id/file')
   async getFile(@CurrentUser() user: JwtPayload, @Param('id') id: string, @Query('download') download: string | undefined, @Res() res: Response) {
-    sendFile(res, await this.documentsService.getFileStream(id, user.organizationId), download !== '1');
+    await this.documentsService.findOne(id, user.organizationId, readableBy(user));
+    sendStoredFile(res, await this.documentsService.getFileStream(id, user.organizationId), download !== '1');
   }
 
   @Get(':id/versions/:version/file')
   async getVersionFile(@CurrentUser() user: JwtPayload, @Param('id') id: string, @Param('version', ParseIntPipe) version: number, @Res() res: Response) {
-    sendFile(res, await this.documentsService.getFileStream(id, user.organizationId, version), false);
+    await this.documentsService.findOne(id, user.organizationId, readableBy(user));
+    sendStoredFile(res, await this.documentsService.getFileStream(id, user.organizationId, version), false);
   }
 
   @Patch(':id')

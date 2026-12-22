@@ -9,6 +9,8 @@ export interface RankedItem {
   label: string;
   value: number;
   valueFormatted?: string;
+  /** Bars are only compared within a group (amounts in one currency). */
+  group?: string;
 }
 
 // Clone of deal-performance/components/RankedBreakdownList.tsx — reused for
@@ -27,7 +29,7 @@ export function RankedBreakdownList({
   coverageNote?: string;
   onSelect?: (key: string) => void;
 }) {
-  const max = Math.max(1, ...items.map((i) => i.value));
+  const maxOf = (group?: string) => Math.max(1, ...items.filter((i) => i.group === group).map((i) => i.value));
 
   return (
     <>
@@ -49,7 +51,7 @@ export function RankedBreakdownList({
                     <motion.span
                       className={styles.rankFill}
                       initial={{ width: 0 }}
-                      animate={{ width: `${(item.value / max) * 100}%` }}
+                      animate={{ width: `${Math.max(0, item.value / maxOf(item.group)) * 100}%` }}
                       transition={{ duration: 0.7, ease: [0.16, 1, 0.3, 1], delay: Math.min(i, 10) * 0.04 }}
                     />
                   </span>
@@ -59,7 +61,7 @@ export function RankedBreakdownList({
             );
             return onSelect ? (
               <button
-                key={item.key}
+                key={`${item.key}|${item.group ?? ''}`}
                 type="button"
                 className={clsx(styles.rankRow, styles.rankRowButton)}
                 onClick={() => onSelect(item.key)}
@@ -68,7 +70,7 @@ export function RankedBreakdownList({
                 {content}
               </button>
             ) : (
-              <div key={item.key} className={styles.rankRow}>
+              <div key={`${item.key}|${item.group ?? ''}`} className={styles.rankRow}>
                 {content}
               </div>
             );

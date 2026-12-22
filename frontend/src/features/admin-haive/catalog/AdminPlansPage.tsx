@@ -256,7 +256,7 @@ export function AdminPlansPage() {
       <div className={shared.headerRow}>
         <div>
           <h1 className={shared.pageTitle}>Plans</h1>
-          <p className={shared.pageSubtitle}>Nothing here is hardcoded in the frontend — every field is served from GET /billing/plans.</p>
+          <p className={shared.pageSubtitle}>The subscription plans customers can choose, with their prices, credits and features.</p>
         </div>
         <Button leftIcon={<FiPlus />} onClick={openCreate}>
           New Plan
@@ -301,7 +301,7 @@ export function AdminPlansPage() {
                   <td>{plan.isPublic ? 'Yes' : 'No'}</td>
                   <td>{plan.recommended ? 'Yes' : 'No'}</td>
                   <td>
-                    <Badge variant={plan.active ? 'success' : 'neutral'}>{plan.active ? 'active' : 'archived'}</Badge>
+                    <Badge variant={plan.active ? 'success' : 'neutral'}>{plan.active ? 'Active' : 'Archived'}</Badge>
                   </td>
                   <td style={{ display: 'flex', gap: 8 }}>
                     <Button size="sm" variant="secondary" onClick={() => openEdit(plan)}>

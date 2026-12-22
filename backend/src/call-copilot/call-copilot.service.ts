@@ -2,8 +2,10 @@ import { HttpService } from '@nestjs/axios';
 import {
   BadGatewayException,
   BadRequestException,
+  ConflictException,
   GatewayTimeoutException,
   HttpException,
+  HttpStatus,
   Injectable,
   Logger,
   Optional,
@@ -28,8 +30,29 @@ import { EvaluateReply, RECORDING_LABEL, callDurationSeconds, recordingCategory,
 import { CoachReportSource, NarrationPart, NarrationSection, buildCoachNarration, narrationKey, narrationParts } from './coach-narration';
 import { CallPerformance, PerformanceCall, buildCallPerformance } from './call-performance';
 import { CallPerformanceQueryDto } from './dto/call-performance-query.dto';
+import { CallContext, CallContextError, CallContextRef, CallContextService } from './call-context.service';
+import { KeyedQueue } from './session-queue';
 
 const AUDIO_BUCKET = 'call_recordings';
+
+// A part is ~7 seconds; python-agent refuses anything over 10 MB.
+const MAX_PART_BYTES = 10 * 1024 * 1024;
+// A day of 7-second parts is ~12,000: anything beyond this isn't a real call's numbering.
+const MAX_PART_SEQUENCE = 100_000;
+// Ending a call takes one AI summary (minutes). A claim older than this belongs to a server that stopped part-way.
+const FINALIZE_ABANDONED_AFTER_MS = AI_REPORT_TIMEOUT_MS * 2 + 5 * 60_000;
+// Parts whose words are missing get one more try as the call ends; a long outage isn't replayed in full.
+const MAX_RETRANSCRIBE_AT_END = 40;
+
+/** Why one audio part wasn't taken. Sending the same part again won't help. */
+export class AudioPartError extends Error {}
+
+export interface AudioPartResult {
+  transcript: string;
+  transcribeFailed: boolean;
+  // This part had already been saved: nothing was stored, transcribed or charged again.
+  duplicate?: boolean;
+}
 
 // The Performance tab reads at most this many calls per period (newest first); it says so when cut.
 const PERFORMANCE_MAX_CALLS = 3000;
@@ -87,6 +110,8 @@ export interface CoachNarration {
 
 /** Why the narration couldn't be prepared, in words for the person (python-agent's own words when it gave some). */
 export function narrationFailure(err: unknown): HttpException {
+  // Already worded for the person (no credits left, for one).
+  if (err instanceof HttpException) return err;
   const axiosErr = err as AxiosError<{ detail?: unknown }>;
   const detail = axiosErr?.response?.data?.detail;
   if (typeof detail === 'string' && detail.trim()) return new BadGatewayException(detail);
@@ -122,6 +147,32 @@ export function coachingInProgress(
   return now - started < COACHING_ABANDONED_AFTER_MS;
 }
 
+/** The call's words in spoken order, whatever order its parts were saved in. */
+export function callTranscript(session: Pick<CallSession, 'transcript'>): string {
+  return [...session.transcript]
+    .sort((a, b) => a.sequence - b.sequence)
+    .map((s) => s.text)
+    .filter(Boolean)
+    .join(' ');
+}
+
+/** The part numbers, up to the last one recorded, that were never saved. */
+export function missingParts(session: Pick<CallSession, 'transcript'>, lastSequence?: number): number[] {
+  const received = new Set(session.transcript.map((s) => s.sequence));
+  const last = Number.isInteger(lastSequence) && lastSequence! <= MAX_PART_SEQUENCE ? lastSequence! : Math.max(-1, ...received);
+  const missing: number[] = [];
+  for (let n = 0; n < last + 1 && missing.length < 500; n++) if (!received.has(n)) missing.push(n);
+  return received.size || lastSequence !== undefined ? missing : [];
+}
+
+const partExtension = (mimeType: string): string => (mimeType.includes('mp4') ? 'mp4' : mimeType.includes('ogg') ? 'ogg' : 'webm');
+
+/** A stored part's type, from its own first bytes. */
+function partMimeType(content: Buffer): string {
+  if (content.subarray(4, 8).toString('latin1') === 'ftyp') return 'audio/mp4';
+  return content.subarray(0, 4).toString('latin1') === 'OggS' ? 'audio/ogg' : 'audio/webm';
+}
+
 /** python-agent reads this from the bridge token (app/billing/attribution.py). */
 export interface CallCopilotUsageClaim {
   executionId: string;
@@ -145,6 +196,10 @@ export interface AnalyzeResult {
 export class CallCopilotService {
   private readonly logger = new Logger(CallCopilotService.name);
   private readonly pythonAgentUrl: string;
+  // One call's parts are transcribed in turn, and its end waits for them.
+  private readonly parts = new KeyedQueue();
+  // Calls with a live analysis running: a second one waits for more words instead of running beside it.
+  private readonly analysing = new Set<string>();
 
   constructor(
     @InjectModel(CallSession.name) private sessionModel: Model<CallSessionDocument>,
@@ -155,6 +210,8 @@ export class CallCopilotService {
     private reservations: ReservationService,
     // Tells Haive's background agents a call was reviewed. Optional: the tests build this service without it.
     @Optional() private intelligenceEvents?: IntelligenceEventsService,
+    // The customer picked for a call, read by exact id. Without it a call with a customer is refused, never guessed.
+    @Optional() private callContext?: CallContextService,
   ) {
     this.pythonAgentUrl = this.config.get<string>('pythonAgentUrl') ?? 'http://localhost:8000';
   }
@@ -396,17 +453,79 @@ export class CallCopilotService {
     return { total, last7Days, live, uploaded, avgSentiment };
   }
 
+  /** The customer picked for a call, or a CallContextError saying why it can't be used. */
+  private async customerContext(organizationId: string, userId: string, ref: CallContextRef): Promise<CallContext | null> {
+    if (!ref.dealId && !ref.contactId) return null;
+    if (!this.callContext) throw new CallContextError('The selected customer could not be checked. Please try again.');
+    return this.callContext.build(organizationId, userId, ref);
+  }
+
+  /** Refuses a picked customer that isn't this business's, before anything is stored. */
+  async assertContext(organizationId: string, ref: CallContextRef): Promise<void> {
+    if (!ref.dealId && !ref.contactId) return;
+    if (!this.callContext) throw new CallContextError('The selected customer could not be checked. Please try again.');
+    await this.callContext.assertValid(organizationId, ref);
+  }
+
+  /** What the AI knows going into the call: the picked customer's own records (exact ids,
+   * never a name search) plus Business Knowledge about what is being sold. With nobody
+   * picked there are no customer facts at all, and the AI is told so. */
+  private async describeContext(session: CallSessionDocument, customer: CallContext | null): Promise<void> {
+    let knowledge = '';
+    try {
+      const { data } = await firstValueFrom(
+        this.http.post<{ contextBlob: string }>(
+          `${this.pythonAgentUrl}/call-copilot/context`,
+          { sessionId: session._id.toString(), query: customer?.knowledgeQuery ?? 'products, pricing and sales process', source: 'business_knowledge' },
+          { headers: { Authorization: `Bearer ${this.bridgeToken(session.userId, session.organizationId)}` } },
+        ),
+      );
+      knowledge = data.contextBlob?.trim() ?? '';
+    } catch (err) {
+      // Business Knowledge missing weakens the suggestions but never blocks the call:
+      // the salesperson is already on the phone. The customer's own records are still used.
+      this.logger.warn(`Call copilot knowledge lookup failed for session ${session._id}: ${(err as Error).message}`);
+    }
+    session.contextBlob = [
+      customer?.text ?? 'No customer was selected for this call. Don’t assume who they are, and don’t state any past deals, quotes or conversations with them.',
+      knowledge ? `## Business Knowledge (for the salesperson; internal unless marked customer-facing)\n${knowledge}` : '',
+    ]
+      .filter(Boolean)
+      .join('\n\n');
+    session.contextRefs = customer ? { ...customer.refs, ...customer.counts } : undefined;
+    await session.save();
+  }
+
+  /** An uploaded or phone recording's context. The recording already exists, so a customer that can't be
+   * used (a deal deleted since the call) is said on the session; nobody else's details take its place. */
+  async loadContext(session: CallSessionDocument): Promise<void> {
+    let customer: CallContext | null = null;
+    try {
+      customer = await this.customerContext(session.organizationId, session.userId, { dealId: session.dealId, contactId: session.contactId });
+      session.contextError = undefined;
+    } catch (err) {
+      if (!(err instanceof CallContextError)) throw err;
+      session.contextError = err.message;
+      this.logger.warn(`Call copilot context refused for session ${session._id}: ${err.message}`);
+    }
+    await this.describeContext(session, customer);
+  }
+
   /** Creates the session, reserves one credit hold for its whole duration
    * (see the schema's own comment on why this is one reservation, not
-   * per-analysis-tick metering), and fetches the initial CRM/RAG/Mem0
-   * context blob once — never re-fetched for the rest of the call. */
+   * per-analysis-tick metering), and reads the customer's context once —
+   * never re-fetched for the rest of the call. Refused before anything is
+   * created when the picked customer isn't this business's, and before any
+   * recording when there are no credits. */
   async startSession(
     organizationId: string,
     userId: string,
     dealId: string | undefined,
     contactId: string | undefined,
-    contextQuery: string,
+    // Kept for older callers. Not used to look customers up: a name or a phrase could match someone else.
+    _contextQuery?: string,
   ): Promise<CallSessionDocument> {
+    const customer = await this.customerContext(organizationId, userId, { dealId, contactId });
     const creditRequestId = randomUUID();
     const session = await this.sessionModel.create({
       organizationId,
@@ -415,13 +534,9 @@ export class CallCopilotService {
       contactId,
       status: 'active',
       creditRequestId,
+      lastPartAt: new Date(),
     });
 
-    // Best-effort, matching chat's own reserve() semantics — an org with no
-    // billing context configured (shouldn't happen behind JwtAuthGuard, but
-    // reserve() itself already no-ops safely) never blocks a call from
-    // starting; a genuine insufficient-balance 402 is the one case worth
-    // surfacing to the caller before any recording begins.
     try {
       // resolveTenantKey(), not organizationId directly — billing is scoped
       // per-user by default (see ReservationService.resolveTenantKey's own
@@ -431,90 +546,127 @@ export class CallCopilotService {
       // regardless of what was actually purchased.
       await this.reservations.reserve(this.reservations.resolveTenantKey(organizationId, userId), userId, creditRequestId, session._id.toString());
     } catch (err) {
-      this.logger.warn(`Call copilot billing reserve failed (proceeding): ${(err as Error).message}`);
+      if (err instanceof HttpException && err.getStatus() === HttpStatus.PAYMENT_REQUIRED) {
+        session.status = 'error';
+        session.errorMessage = 'You’ve run out of HaiVE credits, so the call copilot couldn’t start.';
+        session.endedAt = new Date();
+        await session.save();
+        throw err;
+      }
+      // Billing itself being unavailable doesn't take the copilot away mid-sale; it is loud in the log.
+      this.logger.error(`Call copilot billing reserve failed for session ${session._id} (proceeding): ${(err as Error).message}`);
     }
 
-    try {
-      const token = this.bridgeToken(userId, organizationId);
-      const { data } = await firstValueFrom(
-        this.http.post<{ contextBlob: string }>(
-          `${this.pythonAgentUrl}/call-copilot/context`,
-          { sessionId: session._id.toString(), query: contextQuery, dealId, contactId },
-          { headers: { Authorization: `Bearer ${token}` } },
-        ),
-      );
-      session.contextBlob = data.contextBlob;
-      await session.save();
-    } catch (err) {
-      // A missing context blob degrades the copilot's recommendations, but
-      // must never block the call from starting — the salesperson is
-      // already on the phone by the time this UI would even show an error.
-      this.logger.warn(`Call copilot context fetch failed for session ${session._id}: ${(err as Error).message}`);
-    }
-
+    await this.describeContext(session, customer);
     return session;
   }
 
-  /** One audio segment: stored in GridFS (its own independently-playable
-   * file — see the schema's comment on why segments aren't concatenated),
-   * transcribed via the existing batch Sarvam endpoint, appended to the
-   * session's transcript.
-   *
-   * Returns `transcript` (empty string for a silent/empty segment — not an
-   * error) AND `transcribeFailed`, which the gateway uses to decide whether
-   * to emit 'call:warning'. Distinguishing these matters: before this, an
-   * empty transcript meant either "genuinely nothing was said" or "the
-   * transcribe call to python-agent errored" — indistinguishable from the
-   * salesperson's point of view, both silently produced nothing. That silent
-   * failure mode is exactly what made a real outage (python-agent/backend
-   * briefly down mid-call) look identical to a normal quiet moment, right up
-   * until the call-ending "No speech was transcribed" summary — by which
-   * point it's too late to do anything about it. Now a real failure surfaces
-   * immediately as a warning while the call is still live. */
-  async appendAudioSegment(
-    session: CallSessionDocument,
-    sequence: number,
-    audioBuffer: Buffer,
-    mimeType: string,
-    languageCode: string,
-  ): Promise<{ transcript: string; transcribeFailed: boolean }> {
-    const extension = mimeType.includes('mp4') ? 'mp4' : mimeType.includes('ogg') ? 'ogg' : 'webm';
-    const audioFileId = await this.gridFs.upload(AUDIO_BUCKET, `${session._id.toString()}-${sequence}.${extension}`, audioBuffer, {
-      organizationId: session.organizationId,
-      sessionId: session._id.toString(),
-      sequence,
-    });
+  /** Brings a call the caller holds in memory up to what is saved, without marking anything as changed.
+   * Never while something else may be working on the same object: parts, analysis and ending each read their own copy. */
+  private async refresh(session: CallSessionDocument, saved?: CallSessionDocument | null): Promise<void> {
+    const current = saved ?? (await this.sessionModel.findById(session._id).exec());
+    if (current) session.init(current.toObject() as never);
+  }
 
-    // A segment arrives every few seconds for as long as the call is live,
+  /** A live call the same person reconnects to. Null when it isn't theirs. */
+  async resumeSession(organizationId: string, userId: string, sessionId: string): Promise<CallSessionDocument | null> {
+    if (!isValidObjectId(sessionId)) return null;
+    return this.sessionModel.findOne({ _id: sessionId, organizationId, userId, source: 'live' }).exec();
+  }
+
+  /** One audio part of a live call. Safe to send again, twice at once, late or out of order:
+   *
+   * 1. The audio is stored and its line added to the call in one atomic write that only
+   *    lands if that part number isn't there yet, kept in part order by the database.
+   * 2. Its words are filled in, one part of a call at a time.
+   *
+   * So a repeated part changes nothing (or gets its missing words another try), and no
+   * write ever replaces the whole transcript another part is being added to.
+   *
+   * Returns `transcript` (empty for a genuinely quiet part) AND `transcribeFailed`, so a
+   * real outage is shown while the call is live instead of looking like silence. Throws
+   * AudioPartError when the part can't belong to this call. */
+  async appendAudioSegment(session: CallSessionDocument, sequence: number, audioBuffer: Buffer, mimeType: string, languageCode: string): Promise<AudioPartResult> {
+    if (!Number.isInteger(sequence) || sequence < 0 || sequence > MAX_PART_SEQUENCE) throw new AudioPartError('A moment of audio arrived without a valid number and was not added.');
+    if (!audioBuffer.length) throw new AudioPartError('A moment of audio arrived empty and was not added.');
+    if (audioBuffer.length > MAX_PART_BYTES) throw new AudioPartError('A moment of audio was too large and was not added.');
+
+    const stored = await this.storePart(session, sequence, audioBuffer, mimeType, languageCode);
+
+    // A part arrives every few seconds for as long as the call is live,
     // quiet stretches included. A dropped call stops sending, so its hold
     // still expires and is released.
     await this.keepHold(session);
 
+    const result = await this.parts.run(session._id.toString(), () => this.transcribePart(session, sequence, languageCode, { content: audioBuffer, mimeType }));
+    return stored === 'duplicate' ? { ...result, duplicate: true } : result;
+  }
+
+  private async hasPart(session: CallSessionDocument, sequence: number): Promise<boolean> {
+    return !!(await this.sessionModel.exists({ _id: session._id, 'transcript.sequence': sequence }));
+  }
+
+  private async storePart(session: CallSessionDocument, sequence: number, audio: Buffer, mimeType: string, languageCode: string): Promise<'stored' | 'duplicate'> {
+    if (await this.hasPart(session, sequence)) return 'duplicate';
+    const sessionId = session._id.toString();
+    const audioFileId = await this.gridFs.upload(AUDIO_BUCKET, `${sessionId}-${sequence}.${partExtension(mimeType)}`, audio, {
+      organizationId: session.organizationId,
+      sessionId,
+      sequence,
+      mimeType,
+    });
+    const now = new Date();
+    const part = { sequence, text: '', audioFileId, recordedAt: now, transcription: 'pending' };
+    const saved = await this.sessionModel
+      .findOneAndUpdate(
+        { _id: session._id, organizationId: session.organizationId, status: 'active', finalizingAt: null, 'transcript.sequence': { $ne: sequence } },
+        { $push: { transcript: { $each: [part], $sort: { sequence: 1 } } }, $set: { lastPartAt: now, languageCode } },
+        { new: true },
+      )
+      .exec();
+    if (saved) return 'stored';
+    // The same part landed first from another connection, or the call is over: this copy of the audio isn't needed.
+    await this.gridFs.delete(AUDIO_BUCKET, audioFileId).catch((err: Error) => this.logger.warn(`Unused call part ${audioFileId} not removed: ${err.message}`));
+    if (await this.hasPart(session, sequence)) return 'duplicate';
+    throw new AudioPartError('The call had already ended, so the last moment of audio wasn’t added to it.');
+  }
+
+  /** Fills in one stored part's words. A part that already has them is left alone (never transcribed twice). */
+  private async transcribePart(session: CallSessionDocument, sequence: number, languageCode: string, audio?: { content: Buffer; mimeType: string }): Promise<AudioPartResult> {
+    const current = await this.sessionModel.findOne({ _id: session._id }, { transcript: { $elemMatch: { sequence } } }).exec();
+    const part = current?.transcript[0];
+    if (!part) return { transcript: '', transcribeFailed: true };
+    // No state: a part from before states were kept, finished then.
+    if (!part.transcription || part.transcription === 'done') return { transcript: part.text, transcribeFailed: false };
+
     let transcript = '';
     let transcribeFailed = false;
     try {
-      const token = this.usageToken(session);
+      const content = audio?.content ?? (await this.gridFs.download(AUDIO_BUCKET, part.audioFileId));
+      const mimeType = audio?.mimeType ?? partMimeType(content);
       const form = new FormData();
-      form.append('audio', audioBuffer, { filename: `segment.${extension}`, contentType: mimeType });
+      form.append('audio', content, { filename: `segment.${partExtension(mimeType)}`, contentType: mimeType });
       form.append('languageCode', languageCode);
       const { data } = await firstValueFrom(
         this.http.post<{ transcript: string }>(`${this.pythonAgentUrl}/call-copilot/transcribe`, form, {
-          headers: { ...form.getHeaders(), Authorization: `Bearer ${token}` },
+          headers: { ...form.getHeaders(), Authorization: `Bearer ${this.usageToken(session)}` },
           maxContentLength: Infinity,
           maxBodyLength: Infinity,
         }),
       );
-      transcript = data.transcript;
+      transcript = data.transcript ?? '';
     } catch (err) {
-      // The segment's audio is already safely in GridFS regardless — a
-      // transcription hiccup loses this segment's text but never the
-      // recording, and never tears down the session.
+      // The audio is already safely stored: its words are tried again when the
+      // part is re-sent and once more as the call ends. The call goes on.
       transcribeFailed = true;
       this.logger.warn(`Call copilot transcribe failed for session ${session._id} seg ${sequence}: ${(err as Error).message}`);
     }
-
-    session.transcript.push({ sequence, text: transcript, audioFileId, recordedAt: new Date() } as never);
-    await session.save();
+    await this.sessionModel
+      .updateOne(
+        { _id: session._id, 'transcript.sequence': sequence },
+        { $set: { 'transcript.$.text': transcript, 'transcript.$.transcription': transcribeFailed ? 'failed' : 'done' } },
+      )
+      .exec();
     return { transcript, transcribeFailed };
   }
 
@@ -541,19 +693,12 @@ export class CallCopilotService {
     await session.save();
   }
 
-  /** The HTTP-call-and-apply-result half of analysis — factored out of
-   * maybeAnalyze so the live path's throttled "everything since
-   * lastAnalyzedSequence" strategy and the upload pipeline's fixed
-   * word-count-window strategy over an already-complete transcript can each
-   * drive it without duplicating the events/recommendations/sentiment merge
-   * logic. Callers are responsible for deciding WHAT transcript window to
-   * send and for advancing session.lastAnalyzedSequence themselves (only
-   * the live path tracks that field — see maybeAnalyze below). */
-  private async runAnalysisCall(session: CallSessionDocument, transcriptWindow: string, mode: 'live' | 'batch'): Promise<AnalyzeResult> {
-    if (!transcriptWindow.trim()) {
-      return { skipped: true, events: [], recommendations: [] };
-    }
-
+  /** One analysis request. Nothing is saved here: the live path adds the signals
+   * atomically beside arriving parts, the upload pipeline (the only writer of its
+   * session) saves the document. */
+  private async requestAnalysis(session: CallSessionDocument, transcriptWindow: string, mode: 'live' | 'batch'): Promise<AnalyzeResult> {
+    const nothing: AnalyzeResult = { skipped: true, events: [], recommendations: [] };
+    if (!transcriptWindow.trim()) return nothing;
     try {
       const token = this.usageToken(session, true);
       const { data } = await firstValueFrom(
@@ -569,43 +714,51 @@ export class CallCopilotService {
           { headers: { Authorization: `Bearer ${token}` } },
         ),
       );
-
-      if (!data.skipped) {
-        session.sentiment = data.sentiment ?? session.sentiment;
-        for (const event of data.events) session.events.push(event as never);
-        for (const rec of data.recommendations) session.recommendations.push(rec as never);
-        await session.save();
-      }
       return data;
     } catch (err) {
       this.logger.warn(`Call copilot analyze failed for session ${session._id}: ${(err as Error).message}`);
-      return { skipped: true, events: [], recommendations: [] };
+      return nothing;
     }
   }
 
   /** Throttling itself happens on the python-agent side (Redis rate limiter
    * + minimum-new-words gate — see routes/call_copilot.py's own comment);
-   * this always calls through and trusts the `skipped` flag back. Only the
-   * transcript accumulated since the last SUCCESSFUL (non-skipped) analysis
-   * is sent, so a skipped cycle's word count keeps building toward the
-   * threshold rather than resetting. */
+   * this always calls through and trusts the `skipped` flag back. What is new
+   * is every part not yet marked analysed (never "after number N": a late part
+   * has a lower number than one already analysed), so a skipped cycle's words
+   * keep building toward the threshold and no part is left out. One analysis
+   * at a time per call. */
   async maybeAnalyze(session: CallSessionDocument): Promise<AnalyzeResult> {
-    const newSegments = session.transcript.filter((s) => s.sequence > session.lastAnalyzedSequence);
-    const newText = newSegments
-      .map((s) => s.text)
-      .filter(Boolean)
-      .join(' ');
-
-    if (!newText.trim()) {
-      return { skipped: true, events: [], recommendations: [] };
+    const nothing: AnalyzeResult = { skipped: true, events: [], recommendations: [] };
+    const key = session._id.toString();
+    if (this.analysing.has(key)) return nothing;
+    this.analysing.add(key);
+    try {
+      const current = await this.sessionModel.findById(session._id).exec();
+      if (!current || current.status !== 'active' || current.finalizingAt) return nothing;
+      const fresh = current.transcript.filter((s) => !s.analyzed && s.text?.trim());
+      const result = await this.requestAnalysis(current, fresh.map((s) => s.text).join(' '), 'live');
+      if (result.skipped) return result;
+      const now = new Date();
+      const sequences = fresh.map((s) => s.sequence);
+      await this.sessionModel
+        .updateOne(
+          { _id: session._id },
+          {
+            $set: { 'transcript.$[part].analyzed': true, ...(result.sentiment ? { sentiment: result.sentiment } : {}) },
+            $max: { lastAnalyzedSequence: Math.max(...sequences) },
+            $push: {
+              events: { $each: result.events.map((e) => ({ ...e, detectedAt: now })) },
+              recommendations: { $each: result.recommendations.map((r) => ({ ...r, createdAt: now })) },
+            },
+          },
+          { arrayFilters: [{ 'part.sequence': { $in: sequences } }] },
+        )
+        .exec();
+      return result;
+    } finally {
+      this.analysing.delete(key);
     }
-
-    const result = await this.runAnalysisCall(session, newText, 'live');
-    if (!result.skipped) {
-      session.lastAnalyzedSequence = newSegments[newSegments.length - 1].sequence;
-      await session.save();
-    }
-    return result;
   }
 
   /** Upload-pipeline entry point: runs one analysis pass over a fixed
@@ -616,26 +769,96 @@ export class CallCopilotService {
    * lastAnalyzedSequence — that field is meaningless for a transcript that
    * was never built up incrementally in the first place. */
   async runBatchAnalysisWindow(session: CallSessionDocument, transcriptWindow: string): Promise<AnalyzeResult> {
-    return this.runAnalysisCall(session, transcriptWindow, 'batch');
+    const result = await this.requestAnalysis(session, transcriptWindow, 'batch');
+    if (!result.skipped) {
+      session.sentiment = result.sentiment ?? session.sentiment;
+      for (const event of result.events) session.events.push(event as never);
+      for (const rec of result.recommendations) session.recommendations.push(rec as never);
+      await session.save();
+    }
+    return result;
   }
 
-  /** Ends the call: settles the credit reservation, runs the one-shot final
-   * summary, and marks the session ended. Follow-up actions are stored for
-   * display only — nothing is written back to the CRM automatically (per
+  /** Ends the call: waits for its parts, gives parts without words one more try,
+   * writes the one-shot summary and settles the credit hold. Follow-up actions are
+   * stored for display only — nothing is written back to the CRM automatically (per
    * the confirmed requirement; the salesperson decides what to action). The
-   * ONE place both the live gateway's call:end handler and the upload
-   * pipeline's completion converge, so Qdrant indexing (fire-and-forget,
-   * below) covers both flows with no duplicated call site. */
-  async endSession(session: CallSessionDocument): Promise<CallSessionDocument> {
-    let fullTranscript = '';
+   * ONE place the live gateway's call:end, the recovery of a dropped call and the
+   * upload pipeline all converge.
+   *
+   * Only one caller ever does it: the claim below is atomic, so a double "End",
+   * two tabs or two servers can't summarise or charge twice. Anyone else gets the
+   * call as it now stands (status still 'active' while the first is working).
+   * `inactiveSince`: only if no part has arrived since then (recovery).
+   * `lastSequence`: the last part the browser recorded, so parts that never arrived are known. */
+  async endSession(session: CallSessionDocument, options: { inactiveSince?: Date; lastSequence?: number } = {}): Promise<CallSessionDocument> {
+    await this.parts.idle(session._id.toString());
+    const now = new Date();
+    const claimed = await this.sessionModel
+      .findOneAndUpdate(
+        {
+          _id: session._id,
+          status: { $in: ['active', 'processing'] },
+          $or: [{ finalizingAt: null }, { finalizingAt: { $lt: new Date(now.getTime() - FINALIZE_ABANDONED_AFTER_MS) } }],
+          ...(options.inactiveSince ? { lastPartAt: { $lt: options.inactiveSince } } : {}),
+        },
+        { $set: { finalizingAt: now } },
+        { new: true },
+      )
+      .exec();
+    if (!claimed) {
+      await this.refresh(session);
+      return session;
+    }
+
     // The summary can take minutes, after the last audio segment.
-    await this.keepHold(session);
+    await this.keepHold(claimed);
+    await this.finishTranscription(claimed);
+    const missing = claimed.source === 'live' ? missingParts(claimed, options.lastSequence) : [];
+    if (missing.length) {
+      this.logger.warn(`Call copilot session ${claimed._id} ended with ${missing.length} part(s) that never arrived: ${missing.slice(0, 20).join(', ')}`);
+      claimed.missingParts = missing;
+    }
+    await this.summarize(claimed, this.usageToken(claimed, true));
+
+    claimed.status = 'ended';
+    claimed.endedAt = options.inactiveSince ? (claimed.lastPartAt ?? new Date()) : new Date();
+    claimed.finalizingAt = undefined;
+    await claimed.save();
+    await this.refresh(session, claimed);
+
     try {
-      const token = this.usageToken(session, true);
-      fullTranscript = session.transcript
-        .map((s) => s.text)
-        .filter(Boolean)
-        .join(' ');
+      await this.reservations.settle(claimed.creditRequestId);
+    } catch (err) {
+      this.logger.error(`Call copilot billing settle failed for session ${claimed._id}: ${(err as Error).message}`);
+    }
+
+    // Fire-and-forget — indexing must never add latency to the "End Call"
+    // response the live salesperson is actively waiting on, nor block the
+    // upload pipeline's own already-async completion.
+    void this.indexSession(session, callTranscript(session)).catch((err) =>
+      this.logger.warn(`Call copilot Qdrant indexing failed for session ${session._id}: ${(err as Error).message}`),
+    );
+
+    return session;
+  }
+
+  /** Parts saved without their words (a transcription outage, a server that stopped part-way), from the stored audio. */
+  private async finishTranscription(session: CallSessionDocument): Promise<void> {
+    const missing = session.transcript.filter((s) => s.transcription === 'pending' || s.transcription === 'failed').map((s) => s.sequence);
+    if (!missing.length || !session.languageCode) return;
+    let failures = 0;
+    for (const sequence of missing.slice(0, MAX_RETRANSCRIBE_AT_END)) {
+      const { transcribeFailed } = await this.transcribePart(session, sequence, session.languageCode);
+      // Still down: the person is waiting for their summary.
+      if (transcribeFailed && ++failures >= 3) break;
+    }
+    await this.refresh(session);
+  }
+
+  /** The end-of-call summary. A failure is kept on the call in words (and can be run again): a call without its summary never looks finished. */
+  private async summarize(session: CallSessionDocument, token: string): Promise<void> {
+    try {
       const { data } = await firstValueFrom(
         this.http.post<{
           headline: string;
@@ -650,7 +873,7 @@ export class CallCopilotService {
           {
             sessionId: session._id.toString(),
             contextBlob: session.contextBlob ?? '',
-            fullTranscript,
+            fullTranscript: callTranscript(session),
             detectedEvents: session.events.map((e) => e.text),
           },
           { headers: { Authorization: `Bearer ${token}` }, timeout: AI_REPORT_TIMEOUT_MS },
@@ -663,28 +886,46 @@ export class CallCopilotService {
       session.concernsRaised = data.concernsRaised;
       session.keyTakeaways = data.keyTakeaways;
       session.followUpActions = data.followUpActions as never;
+      session.summaryError = undefined;
     } catch (err) {
       this.logger.warn(`Call copilot summarize failed for session ${session._id}: ${(err as Error).message}`);
+      session.summaryError = 'The call is saved, but its summary couldn’t be written. You can try again.';
     }
+  }
 
-    session.status = 'ended';
-    session.endedAt = new Date();
-    await session.save();
-
+  /** "Try again" on a call whose summary failed: its own credit hold, since the call's was settled when it ended. */
+  async retrySummary(session: CallSessionDocument): Promise<CallSessionDocument> {
+    const current = await this.sessionModel.findById(session._id).exec();
+    if (current?.status !== 'ended' || !current.summaryError) throw new BadRequestException('This call’s summary doesn’t need to be written again.');
+    const now = new Date();
+    const claimed = await this.sessionModel
+      .findOneAndUpdate(
+        { _id: session._id, status: 'ended', $or: [{ finalizingAt: null }, { finalizingAt: { $lt: new Date(now.getTime() - FINALIZE_ABANDONED_AFTER_MS) } }] },
+        { $set: { finalizingAt: now } },
+        { new: true },
+      )
+      .exec();
+    if (!claimed) throw new ConflictException('This call’s summary is already being written.');
     try {
-      await this.reservations.settle(session.creditRequestId);
-    } catch (err) {
-      this.logger.warn(`Call copilot billing settle failed for session ${session._id}: ${(err as Error).message}`);
+      await this.withUsage(claimed, 'call summary', async (token) => {
+        await this.summarize(claimed, token);
+        if (claimed.summaryError) throw new BadGatewayException(claimed.summaryError);
+      });
+    } finally {
+      claimed.finalizingAt = undefined;
+      await claimed.save();
     }
+    return claimed;
+  }
 
-    // Fire-and-forget — indexing must never add latency to the "End Call"
-    // response the live salesperson is actively waiting on, nor block the
-    // upload pipeline's own already-async completion.
-    void this.indexSession(session, fullTranscript).catch((err) =>
-      this.logger.warn(`Call copilot Qdrant indexing failed for session ${session._id}: ${(err as Error).message}`),
+  /** AI work done after the call's own hold is settled (the review, its narration, a summary
+   * run again): with metering on it takes a hold of its own and is charged by its real usage;
+   * with metering off it is only recorded against the call. */
+  private withUsage<T>(session: CallSessionDocument, label: string, work: (token: string) => Promise<T>): Promise<T> {
+    if (!this.meteringEnabled) return work(this.usageToken(session));
+    return this.reservations.metered(session.organizationId, session.userId, `${label} ${session._id.toString()}`, (requestId) =>
+      work(this.bridgeToken(session.userId, session.organizationId, { executionId: requestId, billable: true })),
     );
-
-    return session;
   }
 
   /** Indexes the ended call's transcript + summary into the shared Qdrant
@@ -767,11 +1008,9 @@ export class CallCopilotService {
    * the callers; the lines are built from the session itself.) */
   private async runCoaching(session: CallSessionDocument, _fullTranscript: string): Promise<CallSessionDocument> {
     try {
-      // Runs after the hold is settled, so it is never billed to it.
-      const token = this.usageToken(session);
       const summaryText = [session.headline, ...session.summaryPoints, ...session.keyTakeaways].filter(Boolean).join('\n');
       const category = recordingCategory(session);
-      const { data } = await firstValueFrom(
+      const { data } = await this.withUsage(session, 'call review', (token) => firstValueFrom(
         this.http.post<EvaluateReply>(
           `${this.pythonAgentUrl}/call-copilot/evaluate`,
           {
@@ -790,7 +1029,7 @@ export class CallCopilotService {
           },
           { headers: { Authorization: `Bearer ${token}` }, timeout: AI_REPORT_TIMEOUT_MS },
         ),
-      );
+      ));
 
       session.evaluation = data.evaluation as never;
       session.score100 = data.evaluation.score ?? undefined;
@@ -864,13 +1103,13 @@ export class CallCopilotService {
 
     let data: { sections?: { id: string; title?: string; text: string }[] };
     try {
-      ({ data } = await firstValueFrom(
+      ({ data } = await this.withUsage(session, 'coach narration', (token) => firstValueFrom(
         this.http.post<{ sections?: { id: string; title?: string; text: string }[] }>(
           `${this.pythonAgentUrl}/call-copilot/voice-script`,
           { sessionId: session._id.toString(), languageCode, sections: english },
-          { headers: { Authorization: `Bearer ${this.usageToken(session)}` }, timeout: NARRATION_TIMEOUT_MS },
+          { headers: { Authorization: `Bearer ${token}` }, timeout: NARRATION_TIMEOUT_MS },
         ),
-      ));
+      )));
     } catch (err) {
       throw narrationFailure(err);
     }

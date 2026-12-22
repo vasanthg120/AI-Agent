@@ -12,6 +12,7 @@ import { useMediaQuery } from '@/hooks/useMediaQuery';
 import { useUsageTracker } from '@/hooks/useUsageTracker';
 import { useNotificationsStore } from '@/stores/notificationsStore';
 import { useUiStore } from '@/stores/uiStore';
+import { PageErrorBoundary } from '@/components/common/PageErrorBoundary';
 import { CommandPalette } from '@/components/common/CommandPalette';
 import { FloatingAssistant } from '@/components/assistant/FloatingAssistant';
 import { AssistantVoice } from '@/components/assistant/AssistantVoice';
@@ -67,7 +68,7 @@ function PageTransition({ scrollRef }: { scrollRef: RefObject<HTMLElement | null
       animate={{ opacity: 1 }}
       transition={{ duration: 0.25, ease: [0.16, 1, 0.3, 1] }}
     >
-      {locked && !isOpenWhenLocked(location.pathname) ? <SubscriptionLockScreen /> : <Outlet />}
+      {locked && !isOpenWhenLocked(location.pathname) ? <SubscriptionLockScreen /> : <PageErrorBoundary resetKey={location.pathname}><Outlet /></PageErrorBoundary>}
     </motion.div>
   );
 }

@@ -1,5 +1,6 @@
 import clsx from 'clsx';
 import { useAssetSrc, useBranding } from '@/features/branding/BrandingProvider';
+import { useLoadedImage } from '@/features/branding/useLoadedImage';
 import styles from './Logo.module.css';
 
 export interface LogoProps {
@@ -18,7 +19,7 @@ export function Logo({ className, surface = 'light', placement }: LogoProps) {
   const { branding } = useBranding();
   const mode = branding?.mode ?? 'haive';
   const orgLogoPath = surface === 'dark' ? (branding?.assets.logoDarkUrl ?? branding?.assets.logoUrl) : branding?.assets.logoUrl;
-  const orgLogo = useAssetSrc(mode === 'haive' ? undefined : orgLogoPath);
+  const { src: orgLogo, onError } = useLoadedImage(useAssetSrc(orgLogoPath));
   const showPoweredBy =
     !!branding?.attribution.showPoweredBy &&
     mode === 'white_label' &&
@@ -29,13 +30,16 @@ export function Logo({ className, surface = 'light', placement }: LogoProps) {
       <span className={clsx(styles.logo, className)}>
         <img src="/haive-logo.png" alt="" className={styles.mark} />
         <span className={styles.wordmark}>HaiVE</span>
+        {/* HaiVE-branded organizations may still show their own logo beside HaiVE's. */}
+        {orgLogo && <img src={orgLogo} alt={branding?.companyName ?? ''} onError={onError} className={clsx(styles.orgLogo, styles.besideLogo)} />}
       </span>
     );
   }
 
-  const name = branding.applicationName;
+  // Co-branding names the company next to HaiVE; white label names its product.
+  const name = mode === 'co_branded' ? (branding.companyName ?? branding.applicationName) : branding.applicationName;
   const identity = orgLogo ? (
-    <img src={orgLogo} alt={name} className={styles.orgLogo} />
+    <img src={orgLogo} alt={name} onError={onError} className={styles.orgLogo} />
   ) : (
     <>
       <span className={styles.initial} aria-hidden>
@@ -46,16 +50,16 @@ export function Logo({ className, surface = 'light', placement }: LogoProps) {
   );
 
   return (
-    <span className={clsx(styles.logo, styles.branded, className)}>
+    <span className={clsx(styles.logo, styles.branded, surface === 'dark' && styles.onDark, className)}>
       <span className={styles.identity}>{identity}</span>
       {mode === 'co_branded' && (
-        <span className={styles.coBrand}>
+        <span className={styles.coBrand} data-brand-keep>
           <span className={styles.coBrandWith}>with</span>
           <img src="/haive-logo.png" alt="" className={styles.coBrandMark} />
           <span className={styles.coBrandName}>HaiVE</span>
         </span>
       )}
-      {showPoweredBy && <span className={styles.poweredBy}>Powered by HaiVE</span>}
+      {showPoweredBy && <span className={styles.poweredBy} data-brand-keep>Powered by HaiVE</span>}
     </span>
   );
 }

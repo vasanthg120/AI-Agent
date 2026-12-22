@@ -1,10 +1,12 @@
 import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useState } from 'react';
 import type { ReactNode } from 'react';
 import { useQuery } from '@tanstack/react-query';
+import { useLocation } from 'react-router-dom';
 import { FiEye, FiX } from 'react-icons/fi';
 import { useAuthStore } from '@/stores/authStore';
 import { BRANDING_QUERY, brandingService } from '@/services/brandingService';
 import { useBrandingApi } from './BrandingApiContext';
+import { keepBrandText, loadBrandCopy, type BrandCopy } from './brandText';
 import { applyBranding, assetSrc, isPrivateAssetPath } from './theme';
 import type { EffectiveBranding } from './types';
 import styles from './Branding.module.css';
@@ -15,12 +17,18 @@ import styles from './Branding.module.css';
 //                 page looks; signing in still decides access;
 //   signed in   → the person's own organization's published branding, always,
 //                 whatever the hostname;
-//   previewing  → an administrator's draft, in this tab only, until they exit.
+//   previewing  → an administrator's draft, in this tab only, until they exit;
+//   HaiVE admin → HaiVE's own look, whoever is signed in to the customer app in
+//                 the same browser. The panel is HaiVE's: on an organization's or
+//                 a partner's domain it doesn't exist (see AdminRoutes), and the
+//                 page there keeps that domain's branding.
 // The last branding seen for this hostname is remembered so a reload doesn't
 // flash HaiVE's colours before the request returns.
 
 interface BrandingContextValue {
   branding: EffectiveBranding | null;
+  /** Whether this hostname is an organization's or a partner's own domain; undefined until known. Answered in the HaiVE admin area only. */
+  onCustomDomain?: boolean;
   previewing: boolean;
   startPreview: (draft: EffectiveBranding) => void;
   stopPreview: () => void;
@@ -52,7 +60,27 @@ function writeCached(host: string, branding: EffectiveBranding) {
   }
 }
 
-export function BrandingProvider({ children }: { children: ReactNode }) {
+/** HaiVE's own addresses: whatever isn't one may be an organization's domain. */
+export function isPlatformHost(host: string): boolean {
+  if (!host || host === 'localhost' || host.endsWith('.localhost') || /^[\d.]+$/.test(host)) return true;
+  const own = import.meta.env.VITE_SITE_URL;
+  if (!own) return true; // Not configured: never hold the page back.
+  try {
+    return host.replace(/^www\./, '') === new URL(own).hostname.replace(/^www\./, '');
+  } catch {
+    return true;
+  }
+}
+
+/** How long a first visit to an organization's domain waits for its branding before showing HaiVE's. */
+const FIRST_VISIT_WAIT_MS = 3000;
+
+/** HaiVE's own admin area (routes match whatever the case). */
+const ADMIN_AREA = /^\/admin-haive(\/|$)/i;
+
+/** `apply` puts the branding's theme, title and icon on the page; the Dialer, with its own look, brings its own. */
+export function BrandingProvider({ children, apply = applyBranding }: { children: ReactNode; apply?: (branding: EffectiveBranding | null) => void }) {
+  const adminArea = ADMIN_AREA.test(useLocation().pathname);
   const isAuthenticated = useAuthStore((state) => state.isAuthenticated);
   const host = typeof window !== 'undefined' ? window.location.hostname : '';
   const [cached] = useState(() => readCached(host));
@@ -61,19 +89,28 @@ export function BrandingProvider({ children }: { children: ReactNode }) {
   const publicQuery = useQuery({
     queryKey: [BRANDING_QUERY, 'public', host],
     queryFn: () => brandingService.publicBranding(host),
-    enabled: !isAuthenticated,
+    enabled: !isAuthenticated || adminArea,
     staleTime: 5 * 60_000,
     retry: 1,
   });
   const effectiveQuery = useQuery({
     queryKey: [BRANDING_QUERY, 'effective'],
     queryFn: () => brandingService.effective(),
-    enabled: isAuthenticated,
+    enabled: isAuthenticated && !adminArea,
     staleTime: 60_000,
     retry: 1,
   });
 
-  const live = isAuthenticated ? (effectiveQuery.data ?? null) : (publicQuery.data?.branding ?? null);
+  // Unknown while loading. If the check fails, the panel opens as usual: a
+  // branding fault must not lock HaiVE's own administrators out.
+  const onCustomDomain = !adminArea || publicQuery.isPending ? undefined : publicQuery.data?.source === 'custom_domain';
+  const live = adminArea
+    ? onCustomDomain
+      ? (publicQuery.data?.branding ?? null)
+      : null
+    : isAuthenticated
+      ? (effectiveQuery.data ?? null)
+      : (publicQuery.data?.branding ?? null);
   useEffect(() => {
     if (live) writeCached(host, live);
   }, [host, live]);
@@ -83,19 +120,38 @@ export function BrandingProvider({ children }: { children: ReactNode }) {
     if (!isAuthenticated) setPreview(null);
   }, [isAuthenticated]);
 
-  const branding = preview ?? live ?? cached;
+  const branding = adminArea ? live : (preview ?? live ?? cached);
+  // The first time a browser opens an organization's domain nothing is known yet:
+  // a moment of blank page rather than a flash of HaiVE's name and colours.
+  const [waited, setWaited] = useState(false);
+  const holding = !branding && !adminArea && !waited && !isPlatformHost(host) && (isAuthenticated ? effectiveQuery : publicQuery).isPending;
+  useEffect(() => {
+    if (!holding) return undefined;
+    const timer = window.setTimeout(() => setWaited(true), FIRST_VISIT_WAIT_MS);
+    return () => window.clearTimeout(timer);
+  }, [holding]);
+  // Nothing is put on the page until it is known whose it is, the tab's title included.
+  const unknown = holding || (adminArea && onCustomDomain === undefined && !isPlatformHost(host));
+
+  // The app's own sentences, fetched only where white label needs them.
+  const [copy, setCopy] = useState<BrandCopy>();
+  const whiteLabel = branding?.mode === 'white_label';
+  useEffect(() => {
+    if (whiteLabel && !copy) loadBrandCopy().then(setCopy, () => undefined);
+  }, [whiteLabel, copy]);
   useLayoutEffect(() => {
-    applyBranding(branding);
-  }, [branding]);
+    if (!unknown) apply(branding);
+  }, [apply, branding, unknown]);
+  useLayoutEffect(() => keepBrandText(branding, copy), [branding, copy]);
 
   const startPreview = useCallback((draft: EffectiveBranding) => setPreview(draft), []);
   const stopPreview = useCallback(() => setPreview(null), []);
-  const value = useMemo(() => ({ branding, previewing: preview !== null, startPreview, stopPreview }), [branding, preview, startPreview, stopPreview]);
+  const value = useMemo(() => ({ branding, onCustomDomain, previewing: preview !== null, startPreview, stopPreview }), [branding, onCustomDomain, preview, startPreview, stopPreview]);
 
   return (
     <BrandingContext.Provider value={value}>
-      {children}
-      {preview && (
+      {holding ? <div className={styles.holding} role="status" aria-label="Loading" /> : children}
+      {preview && !adminArea && (
         <div className={styles.previewBanner} role="status">
           <FiEye aria-hidden />
           <span>

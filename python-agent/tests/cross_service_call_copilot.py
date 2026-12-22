@@ -34,6 +34,9 @@ _RESULTS = {
         "headline": "h", "outcome": "no_decision", "summaryPoints": [], "customerNeeds": [],
         "concernsRaised": [], "keyTakeaways": [], "followUpActions": [],
     },
+    # The call review's two steps. Empty is enough: what is tested is who pays for them.
+    "evaluate_call": {},
+    "review_call_evaluation": {},
     "generate_coaching_report": {
         "categoryScores": [], "whatWentWell": [], "whatToImprove": [], "whatWouldHaveDoneDifferently": [],
         "nextCallFocus": [], "keyMoments": [], "coachingSummary": "s", "voiceScript": "v",

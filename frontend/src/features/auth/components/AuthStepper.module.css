@@ -69,7 +69,7 @@
 .done .dot {
   border-color: var(--brand-accent-primary);
   background: var(--brand-accent-primary);
-  color: #fff;
+  color: var(--color-text-inverse);
   cursor: pointer;
 }
 

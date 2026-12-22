@@ -85,7 +85,7 @@ jobs:
           cache: pip
           cache-dependency-path: python-agent/requirements.txt
       - run: pip install -r requirements.txt pytest
-      - name: Outbound approval, token acceptance, encryption keyring, tenant isolation
+      - name: Outbound approval, token acceptance, encryption keyring, tenant isolation, knowledge audiences, mailbox paging
         run: >-
           python -m pytest -q
           tests/test_outbound_action_approval.py
@@ -95,6 +95,8 @@ jobs:
           tests/test_mcp_role_authorization.py
           tests/test_zapier_write_security.py
           tests/test_dynamic_agents_tool_policy.py
+          tests/test_knowledge_access.py
+          tests/test_outlook_paging.py
 
   sast:
     name: Static analysis (Semgrep)

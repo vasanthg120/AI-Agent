@@ -263,7 +263,7 @@
   position: absolute;
   inset: -3px;
   border-radius: 50%;
-  background: conic-gradient(from 0deg, var(--tint), var(--color-accent-hover), #ffd9b0, var(--tint));
+  background: conic-gradient(from 0deg, var(--tint), var(--color-accent-hover), color-mix(in srgb, var(--tint) 35%, #fff), var(--tint));
   animation: spin 7s linear infinite;
 }
 

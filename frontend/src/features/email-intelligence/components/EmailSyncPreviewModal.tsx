@@ -31,7 +31,7 @@ export function EmailSyncPreviewModal({ open, preview, syncing, onCancel, onConf
       <div className={styles.previewSection}>
         <div className={styles.previewRow}>
           <span>New emails</span>
-          <span>{newCount}</span>
+          <span>{preview.moreThanCounted ? `${newCount}+` : newCount}</span>
         </div>
         <div className={styles.previewRow}>
           <span>Already analyzed</span>
@@ -63,6 +63,10 @@ export function EmailSyncPreviewModal({ open, preview, syncing, onCancel, onConf
           <span>{formatTokens(preview.estimatedOutputTokens)}</span>
         </div>
       </div>
+
+      {preview.moreThanCounted && (
+        <div className={styles.previewHint}>There is more mail than was counted here. All of it is read, a part at a time, in the background.</div>
+      )}
 
       {preview.estimatedBasis === 'no_history' && preview.willAnalyzeCount > 0 && (
         <div className={styles.previewHint}>

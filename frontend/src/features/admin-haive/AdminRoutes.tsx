@@ -2,6 +2,7 @@ import { lazy, Suspense } from 'react';
 import { Navigate, Route, Routes } from 'react-router-dom';
 import { Spinner } from '@/components/ui';
 import { ADMIN_ROUTES } from '@/constants/routes';
+import { useBranding } from '@/features/branding/BrandingProvider';
 import { AdminProtectedRoute, AdminPublicOnlyRoute } from './AdminProtectedRoute';
 
 const AdminLayout = lazy(() => import('./layout/AdminLayout').then((m) => ({ default: m.AdminLayout })));
@@ -40,6 +41,8 @@ const PartnerDashboardPage = lazy(() => import('./partners/PartnerDashboardPage'
 const AdminBrandingPage = lazy(() => import('./partners/OwnerPickerPages').then((m) => ({ default: m.AdminBrandingPage })));
 const AdminDomainsPage = lazy(() => import('./partners/OwnerPickerPages').then((m) => ({ default: m.AdminDomainsPage })));
 
+const NotFoundPage = lazy(() => import('@/pages/NotFoundPage').then((m) => ({ default: m.NotFoundPage })));
+
 function Fallback() {
   return (
     <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', minHeight: 240 }}>
@@ -61,7 +64,19 @@ function Fallback() {
 // them are untouched; visiting one of these URLs directly now just falls
 // through to the catch-all redirect below, exactly like any other unknown
 // /Admin-haive/* path.
+//
+// The panel is HaiVE's own, so it only exists on HaiVE's addresses: on a
+// co-branded or white-label domain it is an ordinary missing page, sign-in included.
 export function AdminRoutes() {
+  const { onCustomDomain } = useBranding();
+  if (onCustomDomain === undefined) return <Fallback />;
+  if (onCustomDomain) {
+    return (
+      <Suspense fallback={<Fallback />}>
+        <NotFoundPage />
+      </Suspense>
+    );
+  }
   return (
     <Suspense fallback={<Fallback />}>
       <Routes>

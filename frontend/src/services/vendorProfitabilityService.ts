@@ -1,6 +1,6 @@
 import { axiosClient } from '@/api/axiosClient';
 import type { BiFilters } from './emailAnalyticsService';
-import type { CostingExclusion } from './financeDocumentsService';
+import type { CostingExclusion, CostStatus } from './financeDocumentsService';
 
 export type VendorProfitabilityPaymentStatus = 'paid' | 'partially_paid' | 'pending';
 
@@ -23,6 +23,8 @@ export interface VendorProfitabilityRow {
   grossMarginPct: number | null;
   markupPct: number | null;
   currencyMismatch: boolean;
+  costStatus: CostStatus;
+  countedInTotals: boolean;
   vendorQuoteCount: number;
   quoteCount: number;
   vendorPaymentStatus: VendorProfitabilityPaymentStatus;
@@ -34,6 +36,7 @@ export interface VendorProfitabilityRow {
 export interface VendorProfitabilityOverview {
   rows: VendorProfitabilityRow[];
   totals: {
+    currency: string;
     customerRevenue: number;
     vendorCost: number;
     actualVendorCostPaid: number;
@@ -125,20 +128,33 @@ export interface VendorProfitabilityTransactionRow {
   invoiceDate?: string;
   status: string;
   currencyMismatch: boolean;
+  // null when no honest figure exists: no vendor cost known yet, a currency mismatch, or a quote nobody agreed to.
   profitAmount: number | null;
   profitMarginPct: number | null;
+  costStatus: CostStatus;
+  quoteExcludedReason?: 'rejected' | 'not_approved' | 'archived' | 'superseded';
+  countedInTotals: boolean;
   invoices: VendorProfitabilityInvoice[];
+}
+
+export interface TransactionTotals {
+  currency: string;
+  quoteCount: number;
+  customerQuoteAmount: number;
+  vendorInvoiceAmount: number;
+  profitAmount: number;
+  profitMarginPct: number | null;
 }
 
 export interface VendorProfitabilityTransactions {
   rows: VendorProfitabilityTransactionRow[];
-  totals: {
-    customerQuoteAmount: number;
-    vendorInvoiceAmount: number;
-    profitAmount: number;
-    profitMarginPct: number | null;
-  };
+  // In the main currency; totalsByCurrency has each one.
+  totals: TransactionTotals;
+  totalsByCurrency: TransactionTotals[];
+  coverage: { invoices: number; linked: number; unlinked: number; undated: number };
   currencyMismatchCount: number;
+  incompleteCount: number;
+  notApprovedCount: number;
 }
 
 function toParams(filters: BiFilters & { vendorId?: string[] }): Record<string, unknown> {

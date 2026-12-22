@@ -90,3 +90,17 @@
   letter-spacing: 0.02em;
   color: var(--color-text-muted);
 }
+
+.besideLogo {
+  max-width: 110px;
+  padding-left: 10px;
+  border-left: 1px solid color-mix(in srgb, currentColor 25%, transparent);
+}
+
+/* On a dark panel (the sign-in page's brand side) the page's own text colours
+   are dark too, so the credit follows the logo's colour instead. */
+.onDark .coBrand,
+.onDark .coBrandName,
+.onDark .poweredBy {
+  color: color-mix(in srgb, currentColor 78%, transparent);
+}

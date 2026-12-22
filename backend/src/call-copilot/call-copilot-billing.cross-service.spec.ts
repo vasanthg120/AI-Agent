@@ -192,17 +192,24 @@ suite('Call Copilot billing across the backend and python-agent', () => {
     expect((await balance(orgA, userA)).balance).toBeCloseTo(afterA.balance, 2);
   }, 120_000);
 
-  it('coaching, which runs after settlement, is never billed to the call', async () => {
+  it('coaching, which runs after the call is settled, is charged once on a hold of its own', async () => {
     metering(true);
     const session = await liveCall(orgA, userA);
+    // A review needs a conversation: a call of one line is not judged, and costs nothing.
+    for (let line = 2; line <= 12; line += 1) await copilot.appendTranscriptSegment(session, line, speech(), undefined, 'no-audio');
     await copilot.endSession(session);
+    const callCharge = (await reservationOf(session.creditRequestId))!.settledCredits;
     const after = await balance(orgA, userA);
     await copilot.generateCoaching(session, speech());
 
-    const coaching = (await rows(session.creditRequestId)).filter((r) => r.name === 'call_copilot_coaching');
-    expect(coaching).toHaveLength(1);
-    expect(coaching[0]).toMatchObject({ requestId: '', executionRef: session.creditRequestId });
-    expect(await balance(orgA, userA)).toEqual(after);
+    // The call's own bill is closed and doesn't change.
+    expect(await ledger(session.creditRequestId)).toHaveLength(1);
+    expect((await reservationOf(session.creditRequestId))!.settledCredits).toBe(callCharge);
+    const hold = await db.collection('credit_reservations').findOne({ userId: userA, requestId: { $ne: session.creditRequestId }, conversationId: `call review ${session._id.toString()}` });
+    expect(hold).toMatchObject({ status: 'settled' });
+    expect(hold!.settledCredits).toBeGreaterThan(0);
+    expect(await ledger(hold!.requestId)).toHaveLength(1);
+    expect((await balance(orgA, userA)).balance).toBeCloseTo(after.balance - hold!.settledCredits, 2);
   }, 120_000);
 
   it('a retried model call is charged for the attempt the provider reported usage for', async () => {

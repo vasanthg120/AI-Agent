@@ -2,8 +2,10 @@
   display: flex;
   flex-direction: column;
   gap: var(--space-4);
-  padding: var(--space-4);
+  padding: var(--space-2) var(--space-4) var(--space-4);
 }
+
+/* ---- language ---- */
 
 .languageRow {
   display: flex;
@@ -13,95 +15,422 @@
 }
 
 .languageLabel {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
   font-size: var(--text-sm);
   font-weight: 600;
   color: var(--color-text-muted);
 }
 
+.selectWrap {
+  position: relative;
+  display: inline-flex;
+}
+
 .select {
-  padding: var(--space-2) var(--space-3);
-  border-radius: var(--radius-md);
+  appearance: none;
+  -webkit-appearance: none;
+  padding: 7px 34px 7px 14px;
+  border-radius: var(--radius-full);
   border: 1px solid var(--color-border);
   background: var(--color-bg-surface);
   color: var(--color-text-primary);
   font-size: var(--text-sm);
-  min-width: 140px;
-}
-
-.micArea {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: var(--space-3);
-  padding: var(--space-6) 0;
-}
-
-.micButton,
-.micButtonActive {
-  width: 72px;
-  height: 72px;
-  border-radius: 50%;
-  border: none;
-  display: flex;
-  align-items: center;
-  justify-content: center;
+  font-weight: 600;
+  min-width: 150px;
   cursor: pointer;
-  color: #fff;
-  background: var(--gradient-accent);
-  transition: transform 0.15s ease, opacity 0.15s ease;
+  transition: border-color var(--duration-normal) var(--ease-out), box-shadow var(--duration-normal) var(--ease-out);
 }
 
-.micButton:disabled,
-.micButtonActive:disabled {
+.select:hover:not(:disabled) {
+  border-color: color-mix(in srgb, var(--color-accent) 45%, var(--color-border));
+}
+
+.select:focus-visible {
+  outline: none;
+  border-color: var(--color-accent);
+  box-shadow: var(--shadow-glow);
+}
+
+.select:disabled {
   opacity: 0.6;
   cursor: not-allowed;
 }
 
-.micButton:hover:not(:disabled) {
+.selectChevron {
+  position: absolute;
+  right: 12px;
+  top: 50%;
+  transform: translateY(-50%);
+  color: var(--color-text-muted);
+  pointer-events: none;
+}
+
+/* ---- the stage: orb, waveform, what is happening ---- */
+
+.stage {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-5) 0 var(--space-2);
+  isolation: isolate;
+}
+
+/* A soft wash of the brand colour behind the orb; warmer while listening, calmer while waiting. */
+.stageGlow {
+  position: absolute;
+  top: 0;
+  left: 50%;
+  width: 280px;
+  height: 220px;
+  transform: translateX(-50%);
+  background: radial-gradient(circle at 50% 45%, color-mix(in srgb, var(--brand-accent-primary) 16%, transparent) 0%, transparent 65%);
+  filter: blur(12px);
+  z-index: -1;
+  opacity: 0.7;
+  transition: opacity var(--duration-slow) var(--ease-out), transform var(--duration-slow) var(--ease-out);
+  pointer-events: none;
+}
+
+.stageGlow[data-phase='recording'],
+.stageGlow[data-phase='speaking'] {
+  opacity: 1;
+  transform: translateX(-50%) scale(1.12);
+}
+
+.micButton {
+  --size: 112px;
+  --level: 0;
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: var(--size);
+  height: var(--size);
+  margin: var(--space-3) 0;
+  padding: 0;
+  border: none;
+  background: none;
+  border-radius: 50%;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.micButton:disabled {
+  cursor: default;
+}
+
+.micButton:focus-visible {
+  outline: none;
+}
+
+.micButton:focus-visible .micFace {
+  box-shadow: 0 0 0 4px var(--color-bg-surface), 0 0 0 7px color-mix(in srgb, var(--color-accent) 55%, transparent);
+}
+
+/* The button itself: a solid disc in the brand gradient with a big microphone on it. */
+.micFace {
+  position: relative;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  height: 100%;
+  border-radius: 50%;
+  background: var(--gradient-accent);
+  color: var(--color-gradient-contrast);
+  box-shadow: 0 10px 28px color-mix(in srgb, var(--brand-accent-primary) 38%, transparent),
+    inset 0 1px 0 color-mix(in srgb, #fff 35%, transparent);
+  transition: transform var(--duration-normal) var(--ease-out), background var(--duration-normal) var(--ease-out),
+    box-shadow var(--duration-normal) var(--ease-out), filter var(--duration-normal) var(--ease-out);
+}
+
+.micButton:hover:not(:disabled) .micFace {
   transform: scale(1.05);
+  box-shadow: 0 14px 34px color-mix(in srgb, var(--brand-accent-primary) 48%, transparent),
+    inset 0 1px 0 color-mix(in srgb, #fff 35%, transparent);
 }
 
-.micButtonActive {
+.micButton:active:not(:disabled) .micFace {
+  transform: scale(0.95);
+}
+
+.micIcon {
+  display: flex;
+  font-size: 44px;
+}
+
+.stopSquare {
+  width: 28px;
+  height: 28px;
+  border-radius: 7px;
+  background: currentColor;
+}
+
+/* Listening: the disc turns to the stop colour. Working: it dims a little under a turning arc. */
+.micButton[data-phase='recording'] .micFace {
   background: var(--color-danger);
-  animation: pulse 1.4s ease-in-out infinite;
+  color: #fff;
+  box-shadow: 0 10px 28px color-mix(in srgb, var(--color-danger) 40%, transparent);
 }
 
-@keyframes pulse {
-  0%,
-  100% {
-    box-shadow: 0 0 0 0 rgba(248, 113, 113, 0.4);
-  }
-  50% {
-    box-shadow: 0 0 0 12px rgba(248, 113, 113, 0);
-  }
+.micButton[data-phase='transcribing'] .micFace,
+.micButton[data-phase='sending'] .micFace {
+  filter: saturate(0.75) brightness(0.96);
+  transform: scale(0.94);
 }
 
-.spin {
-  animation: spin 1s linear infinite;
+/* A soft halo that swells with the voice (--level is set from the live audio). */
+.micHalo {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--brand-accent-primary) 22%, transparent);
+  transform: scale(calc(1 + var(--level) * 0.45));
+  opacity: 0;
+  transition: transform 90ms linear, opacity var(--duration-normal) var(--ease-out);
+  pointer-events: none;
+}
+
+.micButton[data-phase='recording'] .micHalo {
+  background: color-mix(in srgb, var(--color-danger) 22%, transparent);
+  opacity: 1;
+}
+
+.micButton[data-phase='speaking'] .micHalo {
+  opacity: 1;
+}
+
+/* Rings that ripple out: a slow invitation when idle, faster while listening or answering. */
+.micRipple {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  border-radius: 50%;
+  border: 2px solid color-mix(in srgb, var(--brand-accent-primary) 45%, transparent);
+  opacity: 0;
+  pointer-events: none;
+}
+
+.micButton[data-phase='idle'] .micRipple {
+  animation: ripple 2.8s var(--ease-out) infinite;
+}
+
+.micButton[data-phase='idle'] .micRipple + .micRipple {
+  animation-delay: 1.4s;
+}
+
+.micButton[data-phase='recording'] .micRipple,
+.micButton[data-phase='speaking'] .micRipple {
+  animation: ripple 1.6s var(--ease-out) infinite;
+}
+
+.micButton[data-phase='recording'] .micRipple {
+  border-color: color-mix(in srgb, var(--color-danger) 45%, transparent);
+}
+
+.micButton[data-phase='recording'] .micRipple + .micRipple,
+.micButton[data-phase='speaking'] .micRipple + .micRipple {
+  animation-delay: 0.8s;
+}
+
+/* Working: an arc turns around the mic. */
+.micSpinner {
+  position: absolute;
+  inset: -7px;
+  z-index: 3;
+  border-radius: 50%;
+  border: 3px solid transparent;
+  border-top-color: var(--color-accent);
+  border-right-color: color-mix(in srgb, var(--color-accent) 40%, transparent);
+  opacity: 0;
+  transition: opacity var(--duration-normal) var(--ease-out);
+  pointer-events: none;
+}
+
+.micButton[data-phase='transcribing'] .micSpinner,
+.micButton[data-phase='sending'] .micSpinner {
+  opacity: 1;
+  animation: spin 0.9s linear infinite;
+}
+
+@keyframes ripple {
+  from {
+    transform: scale(1);
+    opacity: 0.9;
+  }
+  to {
+    transform: scale(1.7);
+    opacity: 0;
+  }
 }
 
 @keyframes spin {
-  from {
-    transform: rotate(0deg);
-  }
   to {
     transform: rotate(360deg);
   }
 }
 
+.waveSlot {
+  height: 30px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  margin-top: var(--space-2);
+}
+
+.waveRow {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  padding: 4px 14px;
+  border-radius: var(--radius-full);
+  background: var(--color-bg-surface-elevated);
+  border: 1px solid var(--color-border);
+  box-shadow: var(--shadow-sm);
+}
+
+.recDot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--color-danger);
+  animation: recBlink 1.2s ease-in-out infinite;
+}
+
+@keyframes recBlink {
+  50% {
+    opacity: 0.3;
+  }
+}
+
+.timer {
+  font-size: var(--text-xs);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: var(--color-text-secondary);
+  min-width: 30px;
+}
+
 .phaseLabel {
+  font-size: var(--text-md);
+  font-weight: 600;
+  color: var(--color-text-primary);
+}
+
+.hint {
   font-size: var(--text-sm);
   color: var(--color-text-muted);
+  text-align: center;
+  max-width: 300px;
+  animation: hintIn var(--duration-slow) var(--ease-out) 80ms both;
 }
+
+@keyframes hintIn {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+}
+
+/* ---- progress through one voice turn ---- */
+
+.steps {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.step {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+}
+
+/* The line to the next step, filled once this step is done. */
+.step:not(:last-child)::after {
+  content: '';
+  position: absolute;
+  top: 8px;
+  left: calc(50% + 12px);
+  right: calc(-50% + 12px);
+  height: 2px;
+  border-radius: 2px;
+  background: linear-gradient(90deg, var(--color-accent) 0%, var(--color-accent) 50%, var(--color-border) 50%, var(--color-border) 100%) 100% 0 / 200% 100%;
+  transition: background-position var(--duration-slow) var(--ease-out);
+}
+
+.step[data-state='done']::after {
+  background-position: 0 0;
+}
+
+.stepDot {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  border: 2px solid var(--color-border-strong);
+  background: var(--color-bg-surface);
+  color: var(--color-gradient-contrast);
+  transition: background var(--duration-normal) var(--ease-out), border-color var(--duration-normal) var(--ease-out),
+    transform var(--duration-normal) var(--ease-out);
+}
+
+.step[data-state='active'] .stepDot {
+  border-color: var(--color-accent);
+  transform: scale(1.15);
+  box-shadow: 0 0 0 4px color-mix(in srgb, var(--color-accent) 18%, transparent);
+  animation: stepPulse 1.4s ease-in-out infinite;
+}
+
+.step[data-state='done'] .stepDot {
+  border-color: transparent;
+  background: var(--gradient-accent);
+}
+
+@keyframes stepPulse {
+  50% {
+    box-shadow: 0 0 0 7px color-mix(in srgb, var(--color-accent) 6%, transparent);
+  }
+}
+
+.stepLabel {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--color-text-muted);
+  transition: color var(--duration-normal) var(--ease-out);
+}
+
+.step[data-state='active'] .stepLabel {
+  color: var(--color-accent);
+}
+
+.step[data-state='done'] .stepLabel {
+  color: var(--color-text-secondary);
+}
+
+/* ---- error, transcript and answer ---- */
 
 .errorBox {
   display: flex;
   align-items: center;
   gap: var(--space-2);
+  overflow: hidden;
   font-size: var(--text-sm);
-  color: var(--color-danger);
-  background: rgba(248, 113, 113, 0.1);
-  border: 1px solid rgba(248, 113, 113, 0.25);
+  color: var(--color-danger-ink);
+  background: var(--color-danger-soft);
+  border: 1px solid color-mix(in srgb, var(--color-danger) 25%, transparent);
   border-radius: var(--radius-md);
   padding: var(--space-3);
 }
@@ -113,11 +442,24 @@
 .textBlock {
   display: flex;
   flex-direction: column;
+  align-items: flex-start;
   gap: var(--space-1);
-  padding: var(--space-3);
+  padding: var(--space-3) var(--space-4);
   border: 1px solid var(--color-border);
-  border-radius: var(--radius-md);
+  border-radius: var(--radius-lg);
   background: var(--color-bg-surface-elevated);
+  box-shadow: var(--shadow-sm);
+}
+
+/* What you said reads like your own message; the answer like the assistant's. */
+.textBlockYou {
+  border-bottom-right-radius: var(--radius-sm);
+  background: color-mix(in srgb, var(--brand-accent-primary) 6%, var(--color-bg-surface));
+  border-color: color-mix(in srgb, var(--brand-accent-primary) 18%, var(--color-border));
+}
+
+.textBlockAnswer {
+  border-bottom-left-radius: var(--radius-sm);
 }
 
 .textLabel {
@@ -131,6 +473,36 @@
 .textValue {
   margin: 0;
   font-size: var(--text-sm);
+  line-height: 1.6;
   color: var(--color-text-primary);
   white-space: pre-wrap;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .micButton .micRipple,
+  .micButton[data-phase] .micRipple {
+    animation: none;
+  }
+
+  .recDot,
+  .hint,
+  .micButton[data-phase] .micSpinner,
+  .step[data-state='active'] .stepDot {
+    animation: none;
+  }
+
+  .micFace,
+  .micButton:hover:not(:disabled) .micFace,
+  .micButton:active:not(:disabled) .micFace,
+  .micButton .micHalo,
+  .stageGlow,
+  .step[data-state='active'] .stepDot {
+    transform: none;
+    transition: none;
+  }
+
+  .stageGlow[data-phase='recording'],
+  .stageGlow[data-phase='speaking'] {
+    transform: translateX(-50%);
+  }
 }

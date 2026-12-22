@@ -1,6 +1,7 @@
-import { Injectable, Logger } from '@nestjs/common';
+import { Injectable, Logger, Optional } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { Model } from 'mongoose';
+import { TenantBrandingResolver } from '../branding/tenant-branding.resolver';
 import { ChatGateway } from '../chat/chat.gateway';
 import { MailService } from '../mail/mail.service';
 import { OrganizationsService } from '../organizations/organizations.service';
@@ -24,7 +25,14 @@ export class NotificationsService {
     private organizationsService: OrganizationsService,
     private mailService: MailService,
     private webPushService: WebPushService,
+    // The organization's own picture on its push notifications in white label. Optional: without it, HaiVE's.
+    @Optional() private branding?: TenantBrandingResolver,
   ) {}
+
+  private async pushIcon(organizationId: string | undefined): Promise<{ icon?: string }> {
+    const icon = (await this.branding?.productIdentity(organizationId))?.iconUrl;
+    return icon ? { icon } : {};
+  }
 
   async create(userId: string, dto: CreateNotificationDto, organizationId?: string) {
     const notification = await this.notificationModel.create({ userId, organizationId, ...dto });
@@ -65,7 +73,7 @@ export class NotificationsService {
       if ((prefs.desktopPush || prefs.mobilePush) && orgPolicy.pushEnabled) {
         void this.webPushService.sendToUser(
           userId,
-          { title: notification.title, body: notification.description },
+          { title: notification.title, body: notification.description, ...(await this.pushIcon(organizationId)) },
           { allowDesktop: prefs.desktopPush, allowMobile: prefs.mobilePush },
         );
       }
@@ -104,7 +112,7 @@ export class NotificationsService {
     try {
       const orgPolicy = await this.organizationsService.getNotificationPolicy(organizationId);
       if (!orgPolicy.pushEnabled) return;
-      await this.webPushService.sendToApp(userId, 'dialer', payload);
+      await this.webPushService.sendToApp(userId, 'dialer', { ...payload, ...(await this.pushIcon(organizationId)) });
     } catch (err) {
       this.logger.warn(`Dialer push failed: ${(err as Error).message}`);
     }
@@ -149,7 +157,7 @@ export class NotificationsService {
         if (user && orgPolicy.pushEnabled && this.webPushService.enabled && devices.length > 0) {
           await this.webPushService.sendToUser(
             userId,
-            { title: message.title, body: message.body, url: `/dashboard?haive=${encodeURIComponent(message.slot)}` },
+            { title: message.title, body: message.body, url: `/dashboard?haive=${encodeURIComponent(message.slot)}`, ...(await this.pushIcon(organizationId)) },
             { allowDesktop: prefs.desktopPush, allowMobile: prefs.mobilePush },
           );
           push = true;

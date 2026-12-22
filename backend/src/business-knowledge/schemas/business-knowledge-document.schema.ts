@@ -56,10 +56,14 @@ export const SOURCE_KINDS = ['file', 'link', 'text'] as const;
 export type BusinessKnowledgeSourceKind = (typeof SOURCE_KINDS)[number];
 
 /**
- * Who the content is for. Internal guidance (SOPs, HR policies) helps employees and
- * must never be quoted to customers; customer-facing content may be.
+ * Who the content is for, enforced when the AI searches (python-agent app/rag/knowledge_access.py):
+ *  - internal: employees only (the default). Never used to write to a customer.
+ *  - customer_facing: checked, may be quoted to customers.
+ *  - public: already published.
+ *  - confidential: owners and administrators only.
+ *  - department_restricted: the document's own department, owners and administrators.
  */
-export const AUDIENCES = ['internal', 'customer_facing'] as const;
+export const AUDIENCES = ['internal', 'customer_facing', 'public', 'confidential', 'department_restricted'] as const;
 export type BusinessKnowledgeAudience = (typeof AUDIENCES)[number];
 
 /**

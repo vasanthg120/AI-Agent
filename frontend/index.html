@@ -7,6 +7,22 @@
     <link rel="apple-touch-icon" href="/haive-logo.png" />
     <meta name="theme-color" content="#0a0a0a" />
     <title>Haive AI | The AI workforce that operates your business</title>
+    <!-- On an organization's own domain the tab never starts out as HaiVE's: the branding last seen there
+         (features/branding/BrandingProvider.tsx), or on a first visit the address. %SITE_URL% is HaiVE's own. -->
+    <script>
+      (function () {
+        var host = location.hostname;
+        var own = '%SITE_URL%'.replace(/^https?:\/\/(www\.)?/, '').replace(/[:/].*$/, '');
+        if (!own || host === 'localhost' || host.replace(/^www\./, '') === own) return;
+        var title = host;
+        try {
+          var seen = JSON.parse(localStorage.getItem('haive:branding:' + host));
+          if (seen && seen.documentTitle) title = seen.documentTitle;
+        } catch (e) {}
+        document.title = title;
+        document.querySelectorAll('link[rel$="icon"]').forEach(function (link) { link.remove(); });
+      })();
+    </script>
     <meta
       name="description"
       content="Haive AI is an intelligent agent workforce that understands your business, connects your CRM, inbox and phones, recommends the next move and executes approved work."

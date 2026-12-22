@@ -123,7 +123,7 @@
   border: none;
   border-radius: var(--radius-full);
   background: var(--brand-bg-primary);
-  color: var(--color-text-inverse);
+  color: var(--brand-surface-light);
   font: inherit;
   font-size: var(--text-xs);
   font-weight: 600;

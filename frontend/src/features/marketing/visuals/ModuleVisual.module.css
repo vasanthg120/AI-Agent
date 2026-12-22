@@ -179,7 +179,7 @@
 }
 
 .pillDone {
-  background: rgba(74, 222, 128, 0.12);
+  background: var(--color-success-soft);
   color: #a7f0c4;
 }
 
@@ -267,7 +267,7 @@
   width: 30px;
   height: 30px;
   border-radius: 50%;
-  background: rgba(74, 222, 128, 0.14);
+  background: var(--color-success-soft);
   color: #a7f0c4;
 }
 
@@ -355,7 +355,7 @@
 }
 
 .tagCalm {
-  background: rgba(74, 222, 128, 0.12);
+  background: var(--color-success-soft);
   color: #a7f0c4;
 }
 

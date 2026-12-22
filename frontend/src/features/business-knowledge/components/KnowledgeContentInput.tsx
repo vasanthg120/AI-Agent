@@ -12,6 +12,7 @@ import {
   type NewContent,
   stageOf,
 } from '@/services/businessKnowledgeDocumentsService';
+import { AUDIENCE_OPTIONS } from '@/services/businessKnowledgeDocumentsService';
 import styles from '../business-knowledge.module.css';
 
 export const ACCEPTED_EXTENSIONS = '.pdf,.docx,.txt,.md,.pptx,.xlsx,.xls,.csv,.html,.htm,.png,.jpg,.jpeg,.webp';
@@ -175,8 +176,11 @@ export function KnowledgeContentInput({
             <label>
               <span className={styles.fieldLabel}>Who it’s for</span>
               <select className={styles.select} value={meta.audience} onChange={(e) => setMeta({ ...meta, audience: e.target.value as Audience })}>
-                <option value="internal">Internal — employees only</option>
-                <option value="customer_facing">Customer-facing — may be shared with customers</option>
+                {AUDIENCE_OPTIONS.map((a) => (
+                  <option key={a.value} value={a.value}>
+                    {a.label}
+                  </option>
+                ))}
               </select>
             </label>
           </div>

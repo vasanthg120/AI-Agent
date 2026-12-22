@@ -86,7 +86,7 @@ export function CrmManageModal({ integration, onClose, onReconnect }: Props) {
   const disconnect = () => {
     if (
       !window.confirm(
-        `Disconnect ${label}? HaiVE stops ${push ? 'receiving' : 'syncing'} its records. What’s already here stays viewable, and you can reconnect at any time.`,
+        `Disconnect ${label}? Its records stop ${push ? 'arriving' : 'syncing'}. What’s already here stays viewable, and you can reconnect at any time.`,
       )
     )
       return;

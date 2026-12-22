@@ -15,6 +15,7 @@ from app.models.schemas import (
     SourceRef,
 )
 from app.rag.embeddings import embed
+from app.rag.knowledge_access import labels as knowledge_labels
 from app.rag.loader import load_text
 from app.rag.retriever import retrieve_business_knowledge
 from app.rag.splitter import split_text
@@ -41,7 +42,11 @@ _MAX_PDF_PAGES = 100
 
 class BusinessProfileSyncRequest(BaseModel):
     organizationId: str
-    text: str
+    # The whole profile as one text (older callers): kept internal.
+    text: str = ""
+    # The same profile split by who may be told it (backend business-profile-text.ts).
+    customerText: str = ""
+    internalText: str = ""
 
 
 class BusinessKnowledgeChatRequest(BaseModel):
@@ -67,20 +72,25 @@ def sync_business_profile(payload: BusinessProfileSyncRequest, user: dict = Depe
     # previous version still retrievable alongside the new ones.
     delete_by_document_id(document_id)
 
-    chunks = split_text(payload.text)
-    if chunks:
-        vectors = embed(chunks)
+    total = 0
+    # Each half is split on its own, so no passage ever mixes the two audiences.
+    for audience, text in (("customer_facing", payload.customerText), ("internal", "\n".join(t for t in (payload.internalText, payload.text) if t))):
+        chunks = split_text(text) if text.strip() else []
+        if not chunks:
+            continue
         upsert_chunks(
             document_id,
             "*",  # shared org-wide, not private to whoever last saved it
             "Business Profile",
             chunks,
-            vectors,
+            embed(chunks),
             source_type="business_profile",
             organization_id=payload.organizationId,
+            metadata={"audience": audience},
         )
+        total += len(chunks)
 
-    return BusinessProfileSyncResponse(documentId=document_id, chunkCount=len(chunks))
+    return BusinessProfileSyncResponse(documentId=document_id, chunkCount=total)
 
 
 @router.post("/business-knowledge/chat", response_model=BusinessKnowledgeChatResponse)
@@ -96,7 +106,7 @@ def chat_business_knowledge(payload: BusinessKnowledgeChatRequest, user: dict = 
         raise HTTPException(400, "organizationId is required")
     assert_organization_matches(payload.organizationId, user)
 
-    hits = retrieve_business_knowledge(payload.question, payload.organizationId)
+    hits = retrieve_business_knowledge(payload.question, payload.organizationId, purpose="staff", user_id=user.get("sub", ""))
 
     context_blocks: list[str] = []
     sources: list[BusinessKnowledgeChatSource] = []
@@ -195,13 +205,7 @@ async def extract_business_knowledge_document(
             vectors,
             source_type="business_knowledge_document",
             organization_id=organization_id,
-            metadata={
-                "title": title[:200],
-                "category": category[:60],
-                "department": department[:100],
-                "audience": audience if audience in ("internal", "customer_facing") else "",
-                "version": version[:20],
-            },
+            metadata=knowledge_labels(title=title, category=category, department=department, audience=audience, version=version),
         )
         vector_chunk_count = len(chunks)
 
@@ -282,12 +286,6 @@ def relabel_business_document(payload: BusinessDocumentRelabelRequest, user: dic
     relabel_document(
         payload.documentId,
         organization_id,
-        {
-            "title": payload.title[:200],
-            "category": payload.category[:60],
-            "department": payload.department[:100],
-            "audience": payload.audience if payload.audience in ("internal", "customer_facing") else "",
-            "version": payload.version[:20],
-        },
+        knowledge_labels(title=payload.title, category=payload.category, department=payload.department, audience=payload.audience, version=payload.version),
     )
     return {"status": "relabelled"}

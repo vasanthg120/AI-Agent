@@ -69,7 +69,7 @@ export class VendorProfitabilityController {
   @Permission('vendors', 'view')
   async aiCompare(@CurrentUser() user: JwtPayload, @Query() query: VendorProfitabilityQueryDto) {
     const { start, end } = resolveBiDateRange(query);
-    const overview = await this.vendorProfitabilityService.getOverview(user.organizationId, start, end, { vendorId: query.vendorId });
-    return this.vendorProfitabilityService.requestAiComparison(user, overview.rows);
+    const { rows } = await this.vendorProfitabilityService.getTransactions(user.organizationId, start, end, { vendorId: query.vendorId });
+    return this.vendorProfitabilityService.requestAiComparison(user, rows);
   }
 }

@@ -10,7 +10,7 @@ import type {
 // banner and the conversation timeline can never describe the same email
 // differently. The state itself (`responseStatus`) is decided by the backend;
 // this only chooses words for it, using the same fields the backend used.
-type StateFields = Pick<EmailIntelligenceItem, 'responseStatus' | 'status' | 'aiStatus' | 'sendError' | 'respondedVia'>;
+type StateFields = Pick<EmailIntelligenceItem, 'responseStatus' | 'actionStatus' | 'status' | 'aiStatus' | 'sendError' | 'respondedVia'>;
 
 export const RESPONDED_VIA_LABEL: Record<EmailRespondedVia, string> = {
   app: 'Replied',
@@ -51,6 +51,8 @@ export function responseBadge(item: StateFields): { label: string; variant: Badg
     return { label: item.respondedVia ? RESPONDED_VIA_LABEL[item.respondedVia] : 'Replied', variant: 'success' };
   }
   if (item.responseStatus === 'needs_response') {
+    // First: a person has to decide, and a ready draft must not make it look handled.
+    if (item.actionStatus === 'ESCALATED') return { label: 'Escalated · needs you', variant: 'danger' };
     // Approved is NOT answered: the draft still has to go out, and if sending
     // failed the email is still waiting — never shown as handled.
     if (item.status === 'approved') {

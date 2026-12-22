@@ -28,10 +28,12 @@ The agents are defined in `backend/src/intelligence/agents.ts`. Each agent is a 
 | Customer Intelligence | Customers at risk (an unanswered quotation plus a waiting email or a repeat buyer who stopped buying); enquiries waiting over 2 h; emails waiting over 24 h | Quotations, the inbox's "needs a reply" rule |
 | Call Intelligence | Calls under 5/10, with a serious concern, or with an unhandled objection or missed buying signal; calls at 8/10 or above as good examples | Call Intelligence reports from the last 7 days |
 | Employee Performance | Call score change of 1 point or more (2+ calls in each of two 14-day periods); 3+ overdue follow-ups | Call scores, `customer_tasks` |
-| Finance Intelligence | Quotations awaiting a decision (7 to 60 days old) | Quotations. Invoices and payments are not recorded in HaiVE, so they are not judged. |
+| Finance Intelligence | Quotations awaiting a decision (7 to 60 days old); agreed quotations earning under 5% after vendor costs, high priority if any is at a loss (`low_margin_quotes`); vendor bills past their due date with money still owed, high priority if any is 30+ days late (`overdue_bills`) | Quotations; Vendor Profitability's own calculation for the last 90 days (only quotations whose vendor costs are all known); Finance AI vendor bills by the dashboard's rules (the organisation's own day, what is still owed, no repeats or unread files) |
 | Action & Execution | Runs approved actions | `ai_actions` |
 
 Deals and quotations are read inside each business's default CRM (its data-source scope), as the Dashboard reads them, so the figures match.
+
+Margin and vendor-bill findings are shown only to owners, admins and people given Finance or Vendor Profitability. Revenue & Analytics alone does not open them. The rule is in `insight-access.ts` and applies to the Command Center, the briefing, the chat context and the Python `business_insights` tool. Amounts are given per currency and never added across currencies.
 
 ## Lifecycle of a finding (`ai_insights`)
 

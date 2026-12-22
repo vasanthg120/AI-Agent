@@ -9,6 +9,7 @@ import { AdminPagination } from '../components/AdminPagination';
 import { apiError, formatDate } from './partnerShared';
 import shared from '../adminShared.module.css';
 import styles from './partners.module.css';
+import { statusLabel } from '@/utils/format';
 
 const LIMIT = 20;
 
@@ -55,7 +56,7 @@ export function PartnerCustomersTab({ partnerId, canEdit }: { partnerId: string;
 
   return (
     <div className={styles.stack}>
-      <div className={styles.actions}>
+      <div className={styles.filters}>
         <Input
           placeholder="Search customers…"
           leftIcon={<FiSearch />}
@@ -115,10 +116,10 @@ export function PartnerCustomersTab({ partnerId, canEdit }: { partnerId: string;
                 </td>
                 <td>{c.userCount}</td>
                 <td>{c.subscription?.planName ?? '—'}</td>
-                <td>{c.subscription ? <Badge variant={c.subscription.status === 'active' ? 'success' : 'warning'}>{c.subscription.status}</Badge> : '—'}</td>
+                <td>{c.subscription ? <Badge variant={c.subscription.status === 'active' ? 'success' : 'warning'}>{statusLabel(c.subscription.status)}</Badge> : '—'}</td>
                 <td>{c.brandingSource === 'organization' ? 'Own override' : 'Partner brand'}</td>
                 <td>
-                  <Badge variant={c.status === 'active' ? 'success' : 'danger'}>{c.status}</Badge>
+                  <Badge variant={c.status === 'active' ? 'success' : 'danger'}>{statusLabel(c.status)}</Badge>
                 </td>
                 <td>{formatDate(c.createdAt)}</td>
                 {canEdit && (

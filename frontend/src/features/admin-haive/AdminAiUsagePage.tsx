@@ -15,7 +15,7 @@ import {
 import { aiUsageHierarchyService, type OrganizationListRow } from '@/services/aiUsageHierarchyService';
 import { saveBlob } from '@/services/cloudFilesService';
 import { extractErrorMessage } from '@/utils/errors';
-import { formatNumber } from '@/utils/format';
+import { formatNumber, formatCurrency, statusLabel } from '@/utils/format';
 import { formatFullDate } from '@/utils/date';
 import { ADMIN_ROUTES } from '@/constants/routes';
 import { AdminRangeControl } from './AdminRangeControl';
@@ -23,7 +23,7 @@ import { AdminPagination } from './components/AdminPagination';
 import shared from './adminShared.module.css';
 import styles from './AdminAiUsagePage.module.css';
 
-const money = (n: number | null | undefined) => (n == null ? '—' : `$${n.toFixed(2)}`);
+const money = (n: number | null | undefined) => (n == null ? '—' : formatCurrency(n));
 
 function FilterDropdown({ label, value, options, onChange }: { label: string; value?: string; options: { id: string; label: string }[]; onChange: (v?: string) => void }) {
   return (
@@ -136,7 +136,7 @@ function CostOverTimeChart({ data }: { data: AnthropicUsageTimeseriesPoint[] }) 
         <XAxis dataKey="date" stroke="var(--color-text-muted)" fontSize={11} axisLine={false} tickLine={false} interval={tickInterval} />
         <YAxis stroke="var(--color-text-muted)" fontSize={11} axisLine={false} tickLine={false} tickFormatter={(v: number) => `$${v.toFixed(0)}`} />
         <Tooltip
-          formatter={(value: number) => [`$${value.toFixed(2)}`, 'Cost']}
+          formatter={(value: number) => [formatCurrency(value), 'Cost']}
           contentStyle={{ background: 'var(--color-bg-surface)', border: '1px solid var(--color-border)', borderRadius: 'var(--radius-md)', color: 'var(--color-text-primary)' }}
           labelStyle={{ color: 'var(--color-text-primary)' }}
           cursor={{ fill: 'var(--color-bg-hover)' }}
@@ -595,7 +595,7 @@ export function AdminAiUsagePage() {
                     <td>{r.totalTokens.toLocaleString()}</td>
                     <td>{money(r.cost)}</td>
                     <td>
-                      <Badge variant={r.status === 'success' ? 'success' : 'danger'}>{r.status}</Badge>
+                      <Badge variant={r.status === 'success' ? 'success' : 'danger'}>{statusLabel(r.status)}</Badge>
                     </td>
                     <td>
                       {r.langfuseTraceUrl ? (

@@ -5,9 +5,10 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "build": "tsc -b && vite build",
+    "build": "npm run brand:copy && tsc -b && vite build",
     "preview": "vite preview",
     "lint": "eslint .",
+    "brand:copy": "node scripts/build-brand-copy.mjs",
     "dialer:icons": "node scripts/build-dialer-icons.mjs",
     "dialer:icon-set": "node scripts/build-dialer-icon-set.mjs",
     "test": "vitest run"

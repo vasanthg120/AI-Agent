@@ -9,6 +9,8 @@ export interface PushPayload {
   body: string;
   // Where tapping it opens (the Dialer's service worker reads this; HaiVE's opens /).
   url?: string;
+  // The notification's picture, in white label; the service worker uses its own without one.
+  icon?: string;
 }
 
 // Real delivery for the Desktop/Mobile notification channels — VAPID-based

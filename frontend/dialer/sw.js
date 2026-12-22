@@ -16,9 +16,9 @@ const SHELL = '/dialer/index.html';
 
 // Only when nothing at all has been kept yet (the very first visit was offline).
 const OFFLINE_PAGE = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>HaiVE Dialer</title><style>body{margin:0;min-height:100vh;display:grid;place-items:center;font-family:system-ui,sans-serif;background:#fff;color:#070707;text-align:center;padding:24px}
-@media (prefers-color-scheme:dark){body{background:#0b0b0c;color:#f2f0ea}}button{font:inherit;padding:12px 20px;border-radius:999px;border:0;background:#ed7e2c;color:#070707;min-height:44px}</style></head>
-<body><main><h1 style="font-size:20px">You're offline</h1><p>HaiVE Dialer needs the internet the first time it opens.</p><button onclick="location.reload()">Try again</button></main></body></html>`;
+<title>Dialer</title><style>body{margin:0;min-height:100vh;display:grid;place-items:center;font-family:system-ui,sans-serif;background:#fff;color:#070707;text-align:center;padding:24px}
+@media (prefers-color-scheme:dark){body{background:#0b0b0c;color:#f2f0ea}}button{font:inherit;padding:12px 20px;border-radius:999px;border:0;background:#070707;color:#fff;min-height:44px}</style></head>
+<body><main><h1 style="font-size:20px">You're offline</h1><p>The Dialer needs the internet the first time it opens.</p><button onclick="location.reload()">Try again</button></main></body></html>`;
 
 self.addEventListener('install', (event) => {
   event.waitUntil(caches.open(CACHE).then((cache) => cache.addAll(PRECACHE)));
@@ -85,17 +85,19 @@ self.addEventListener('fetch', (event) => {
 // the Dialer that is already open, or opens the Dialer.
 
 self.addEventListener('push', (event) => {
-  let payload = { title: 'HaiVE Dialer', body: '', url: '/dialer/' };
+  let payload = { title: 'Dialer', body: '', url: '/dialer/' };
   try {
     if (event.data) payload = { ...payload, ...event.data.json() };
   } catch {
     // Not JSON: show the default rather than nothing.
   }
+  // The organization's own picture, when the server sends one (white label).
+  const icon = typeof payload.icon === 'string' && payload.icon.startsWith('https://') ? payload.icon : '/dialer/icons/icon-192.png';
   event.waitUntil(
     self.registration.showNotification(payload.title, {
       body: payload.body,
-      icon: '/dialer/icons/icon-192.png',
-      badge: '/dialer/icons/icon-192.png',
+      icon,
+      badge: icon,
       tag: payload.url,
       data: { url: payload.url },
     }),

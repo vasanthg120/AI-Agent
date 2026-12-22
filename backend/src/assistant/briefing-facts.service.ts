@@ -17,7 +17,8 @@ export { DEFAULT_QUESTIONS };
 export type Sees = 'all_businesses' | 'business' | 'store_team' | 'own_work';
 
 export interface BriefingFacts {
-  person: { firstName: string; sees: Sees };
+  // The person's full name (first and last): Haive always addresses them by it.
+  person: { fullName: string; sees: Sees };
   now: { date: string; weekday: string; timeOfDay: 'morning' | 'afternoon' | 'evening'; timeZone: string };
   language: string;
   // Owners and admins: each business they see, its own figures in its own currency.
@@ -181,7 +182,7 @@ export class BriefingFactsService {
 
     const name = String(self?.name || self?.email || caller.email || '').trim();
     return {
-      person: { firstName: name.split(/\s+/)[0] || 'there', sees },
+      person: { fullName: name.replace(/\s+/g, ' ') || 'there', sees },
       now: { date: today, weekday, timeOfDay: hour < 12 ? 'morning' : hour < 17 ? 'afternoon' : 'evening', timeZone },
       language: options.language ?? 'en',
       businesses,

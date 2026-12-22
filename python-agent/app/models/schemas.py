@@ -107,6 +107,8 @@ class EmailAnalysisResponse(BaseModel):
     draftReasoning: str | None = None
     requestedItems: str | None = None
     draftWrittenFromOurPerspective: bool | None = None
+    # Someone here still has to answer or act, whether or not a draft was written.
+    humanActionRequired: bool | None = None
 
 
 class BusinessDocumentExtractResponse(BaseModel):
@@ -146,6 +148,8 @@ class FinanceExtractResponse(BaseModel):
     paymentDate: str | None = None
     paymentAmount: float | None = None
     currency: str | None = None
+    amountPaid: float | None = None
+    documentKind: str | None = None
     taxAmount: float | None = None
     taxDetails: FinanceTaxDetails | None = None
     deliveryCharges: float | None = None

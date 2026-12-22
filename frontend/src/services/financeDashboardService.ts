@@ -2,18 +2,51 @@ import { axiosClient } from '@/api/axiosClient';
 import type { FinanceDocument, FinanceFilters } from './financeDocumentsService';
 import { toFinanceFilterParams } from './financeDocumentsService';
 
-export interface AmountSummary {
+export interface CurrencyAmount {
+  currency: string;
   count: number;
   value: number;
 }
 
+/** `value` is in `currency` alone; byCurrency has every currency. Different currencies are never added together. */
+export interface AmountSummary {
+  count: number;
+  value: number;
+  currency: string;
+  byCurrency: CurrencyAmount[];
+}
+
+/** Everything in the reporting currency, at the business's own exchange rates. */
+export interface ConvertedSummary {
+  currency: string;
+  totalVendorPayments: number;
+  totalExpenses: number;
+  pendingPayments: number;
+  overduePayments: number;
+  rates: { fromCurrency: string; toCurrency: string; rate: number; asOf: string; source: string }[];
+  // Currencies with no rate: their documents are not in the figures above.
+  missingRates: string[];
+}
+
+export interface ExchangeRate {
+  _id: string;
+  fromCurrency: string;
+  toCurrency: string;
+  rate: number;
+  asOf: string;
+  source: string;
+}
+
 export interface MonthlyExpensePoint {
   period: string;
+  currency: string;
   amount: number;
+  byCurrency: CurrencyAmount[];
 }
 
 export interface BreakdownEntry {
   key: string;
+  currency: string;
   count: number;
   value: number;
 }
@@ -26,15 +59,18 @@ export interface Breakdown {
 }
 
 export interface SubscriptionCosts {
+  currency: string;
   totalCount: number;
   totalAmount: number;
+  totalByCurrency: CurrencyAmount[];
   microsoftCount: number;
   microsoftAmount: number;
+  microsoftByCurrency: CurrencyAmount[];
   breakdown: BreakdownEntry[];
 }
 
 export interface FinanceSummaryResult {
-  prioritizedPayments: { vendorName: string; documentId: string; amount?: number; rationale: string }[];
+  prioritizedPayments: { vendorName: string; documentId: string; amount?: number; currency?: string; rationale: string }[];
   flaggedAnomalies: { documentId?: string; vendorName: string; anomalyType: string; note: string }[];
   aiSummary: string;
   generatedAt: string;
@@ -42,12 +78,24 @@ export interface FinanceSummaryResult {
 
 export interface FinanceDashboardOverview {
   period: string;
+  // "Today" in the business's own time zone, which decides what is overdue.
+  asOf: string;
+  timeZone: string;
+  currency: string;
+  reportingCurrency: string;
+  currencies: string[];
+  // Documents in view that no total includes.
+  excluded: { cancelled: number; duplicate: number; processing: number; extractionFailed: number };
+  partPaymentsWithoutAmount: number;
+  converted: ConvertedSummary | null;
   filtersApplied: FinanceFilters;
   summary: {
     totalVendorPayments: AmountSummary;
     totalExpenses: AmountSummary;
     paymentsMade: AmountSummary;
+    // What is still owed, overdue included.
     pendingPayments: AmountSummary;
+    overduePayments: AmountSummary;
     upcomingDuePayments: AmountSummary;
   };
   monthlyExpenseTrend: MonthlyExpensePoint[];
@@ -94,6 +142,20 @@ export const financeDashboardService = {
       { regenerate },
     );
     return data;
+  },
+
+  async listExchangeRates(): Promise<ExchangeRate[]> {
+    const { data } = await axiosClient.get<ExchangeRate[]>('/finance/exchange-rates');
+    return data;
+  },
+
+  async saveExchangeRate(payload: Omit<ExchangeRate, '_id'>): Promise<ExchangeRate> {
+    const { data } = await axiosClient.put<ExchangeRate>('/finance/exchange-rates', payload);
+    return data;
+  },
+
+  async deleteExchangeRate(id: string): Promise<void> {
+    await axiosClient.delete(`/finance/exchange-rates/${id}`);
   },
 
   async listPresets(): Promise<FinancePreset[]> {

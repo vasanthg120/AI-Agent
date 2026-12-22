@@ -21,8 +21,9 @@ import {
   FiUploadCloud,
   FiUser,
 } from 'react-icons/fi';
-import { Modal } from '@/components/ui';
+import { Button, Modal } from '@/components/ui';
 import {
+  callCopilotService,
   type CallFollowUpAction,
   type CallSummaryResult,
   type CallTranscriptSegment,
@@ -34,6 +35,7 @@ import { EASE_OUT, FADE_UP, ROW_IN, staggerChildren } from '../motion';
 import { AiCoachPanel } from './AiCoachPanel';
 import { CallDiscussionPanel } from './CallDiscussionPanel';
 import { usePageContext } from '@/hooks/usePageContext';
+import { extractErrorMessage } from '@/utils/errors';
 import { CustomerSnapshotCard, useCustomerSnapshot } from './CustomerSnapshotCard';
 import { PillTabs, type PillTabItem } from './PillTabs';
 import { SentimentIndicator } from './SentimentIndicator';
@@ -86,6 +88,11 @@ export interface CallSummaryModalProps {
   businessName?: string;
   // Open on this tab (e.g. 'ask' from one of Haive's findings about the call).
   initialTab?: string;
+  // How many stretches of a live call's audio never arrived.
+  missingParts?: number;
+  // Why the AI did not have the customer's details.
+  contextError?: string;
+  onSummaryRetried?: (result: CallSummaryResult) => void;
 }
 
 function hasSummaryContent(result: CallSummaryResult | null): boolean {
@@ -122,6 +129,9 @@ export function CallSummaryModal({
   ownerName,
   businessName,
   initialTab,
+  missingParts = 0,
+  contextError,
+  onSummaryRetried,
 }: CallSummaryModalProps) {
   const hasOverview = hasSummaryContent(summaryResult);
   const hasTranscript = !!(transcript || segments?.length);
@@ -193,6 +203,14 @@ export function CallSummaryModal({
           </div>
         )}
 
+        <CallNotices
+          sessionId={readOnly ? undefined : sessionId}
+          summaryError={summaryResult?.summaryError}
+          missingParts={missingParts}
+          contextError={contextError}
+          onSummaryRetried={onSummaryRetried}
+        />
+
         {tabs.length > 1 && (
           <PillTabs
             ariaLabel="Call summary sections"
@@ -258,6 +276,70 @@ export function CallSummaryModal({
         </>
       </div>
     </Modal>
+  );
+}
+
+// ----------------------------------------------------------------- notices
+
+// What is missing from this call, said plainly: a summary that could not be
+// written must not look like a call in which nothing happened.
+function CallNotices({
+  sessionId,
+  summaryError,
+  missingParts,
+  contextError,
+  onSummaryRetried,
+}: {
+  sessionId?: string;
+  summaryError?: string;
+  missingParts: number;
+  contextError?: string;
+  onSummaryRetried?: (result: CallSummaryResult) => void;
+}) {
+  const [retrying, setRetrying] = useState(false);
+  if (!summaryError && missingParts === 0 && !contextError) return null;
+  const retry = async () => {
+    if (!sessionId) return;
+    setRetrying(true);
+    try {
+      onSummaryRetried?.(await callCopilotService.retrySummary(sessionId));
+    } catch (err) {
+      toast.error(extractErrorMessage(err));
+    } finally {
+      setRetrying(false);
+    }
+  };
+  return (
+    <div className={styles.notices} role="status">
+      {summaryError && (
+        <div className={styles.notice}>
+          <FiAlertTriangle aria-hidden />
+          <span>
+            <strong>This call has no summary yet.</strong> {summaryError} The recording and transcript are saved.
+          </span>
+          {sessionId && onSummaryRetried && (
+            <Button type="button" size="sm" variant="secondary" loading={retrying} onClick={() => void retry()}>
+              Try again
+            </Button>
+          )}
+        </div>
+      )}
+      {missingParts > 0 && (
+        <div className={styles.notice}>
+          <FiAlertTriangle aria-hidden />
+          <span>
+            {missingParts === 1 ? 'One short stretch of audio' : `${missingParts} short stretches of audio`} (about {missingParts * 7} seconds) never arrived, so the
+            transcript and summary leave {missingParts === 1 ? 'it' : 'them'} out.
+          </span>
+        </div>
+      )}
+      {contextError && (
+        <div className={styles.notice}>
+          <FiAlertTriangle aria-hidden />
+          <span>{contextError}</span>
+        </div>
+      )}
+    </div>
   );
 }
 

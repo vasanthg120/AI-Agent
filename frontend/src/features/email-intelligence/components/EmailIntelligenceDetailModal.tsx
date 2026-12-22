@@ -75,10 +75,11 @@ function ResponseBanner({ item, onUndo, undoing }: { item: EmailIntelligenceItem
       );
     }
     return (
-      <div className={clsx(styles.banner, styles.bannerWaiting)} role="status">
+      <div className={clsx(styles.banner, item.actionStatus === 'ESCALATED' || item.overdue ? styles.bannerFailed : styles.bannerWaiting)} role="status">
         <FiClock aria-hidden />
         <div>
-          <strong>Waiting for your reply</strong>
+          <strong>{item.actionStatus === 'ESCALATED' ? 'Escalated — a person has to decide' : 'Waiting for your reply'}</strong>
+          {item.slaDueAt ? ` · ${item.overdue ? 'was due' : 'due'} ${formatWhen(item.slaDueAt)}` : ''}
           <div className={styles.listItemMeta}>
             {item.status === 'approved'
               ? 'The reply is approved but has not been sent yet.'

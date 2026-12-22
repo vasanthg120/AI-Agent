@@ -54,7 +54,7 @@
 .footerWarn {
   font-size: var(--text-xs);
   font-weight: 600;
-  color: var(--color-danger);
+  color: var(--color-danger-ink);
 }
 
 .footerOk {

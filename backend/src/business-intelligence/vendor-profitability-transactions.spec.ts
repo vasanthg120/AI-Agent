@@ -3,6 +3,7 @@ import { Test } from '@nestjs/testing';
 import { ConfigService } from '@nestjs/config';
 import { HttpService } from '@nestjs/axios';
 import { JwtService } from '@nestjs/jwt';
+import { ReservationService } from '../billing/reservation.service';
 import { Connection, Model } from 'mongoose';
 import { GridFsService } from '../common/gridfs/gridfs.service';
 import { Deal, DealDocument, DealSchema } from '../crm/schemas/deal.schema';
@@ -67,6 +68,7 @@ describe('Vendor Profitability — per-transaction view (real Mongo)', () => {
         VendorsService,
         GridFsService,
         QuoteGridFsService,
+        { provide: ReservationService, useValue: { metered: (_o: string, _u: string, _l: string, op: (id: string) => unknown) => op('req') } },
         { provide: HttpService, useValue: {} },
         { provide: JwtService, useValue: { sign: () => 'fake-token' } },
         { provide: ConfigService, useValue: { get: () => undefined } },
@@ -442,5 +444,117 @@ describe('Vendor Profitability — per-transaction view (real Mongo)', () => {
 
     const beforeAnyUpload = await service.getTransactions(organizationId, new Date('2024-01-01'), new Date('2024-12-31'), {});
     expect(beforeAnyUpload.rows).toHaveLength(0);
+  });
+
+  describe('which quotes and costs count', () => {
+    const quote = (organizationId: string, quoteNumber: string, quoteAmount: number, extra: Partial<Quote> = {}) =>
+      quoteModel.create({ organizationId, quoteNumber, quoteAmount, currency: 'INR', quoteStatus: 'sent', clientApprovalStatus: 'approved', clientDetails: { companyName: 'Co' }, ...extra });
+    let files = 0;
+    const bill = (organizationId: string, links: Partial<FinanceDocument>, paymentAmount: number, extra: Partial<FinanceDocument> = {}) =>
+      financeModel.create({
+        organizationId,
+        uploadedBy: 'u',
+        originalFilename: `bill-${(files += 1)}.pdf`,
+        mimeType: 'application/pdf',
+        fileSizeBytes: 1,
+        gridFsFileId: `fake-rules-${files}`,
+        documentFormat: 'pdf',
+        extractionStatus: 'completed',
+        vendorName: `V${files}`,
+        invoiceNumber: `N${files}`,
+        invoiceDate: '2026-06-10',
+        currency: 'INR',
+        paymentAmount,
+        ...links,
+        ...extra,
+      });
+    const june: [Date, Date] = [new Date('2026-06-01'), new Date('2026-07-01')];
+
+    it('a deal: one agreed quote, its latest revision, the same figures in the table, the overview and the detail', async () => {
+      const organizationId = `${TEST_PREFIX}-canonical`;
+      const deal = await dealModel.create({ organizationId, name: 'Deal', dealStatus: 'won' });
+      const dealId = deal._id.toString();
+      const first = await quote(organizationId, 'Q-7', 10000, { dealId });
+      const second = await quote(organizationId, 'Q-7 R2', 12000, { dealId });
+      const rejected = await quote(organizationId, 'Q-8', 50000, { dealId, clientApprovalStatus: 'rejected' });
+      const draft = await quote(organizationId, 'Q-9', 70000, { dealId, quoteStatus: 'draft', clientApprovalStatus: 'pending' });
+      await quote(organizationId, 'Q-10', 90000, { dealId, archived: true } as Partial<Quote>);
+      // Linked to the revision that was current then.
+      await bill(organizationId, { quoteId: first._id.toString(), dealId }, 4000);
+      await bill(organizationId, { quoteId: second._id.toString(), dealId }, 2000);
+
+      const table = await service.getTransactions(organizationId, ...june, {});
+      expect(table.rows.map((r) => [r.customerQuoteNo, r.customerQuoteAmount, r.vendorInvoiceAmount, r.profitAmount])).toEqual([['Q-7 R2', 12000, 6000, 6000]]);
+      const overview = await service.getOverview(organizationId, ...june, {});
+      const detail = await service.getDealDetail(organizationId, dealId);
+      for (const r of [overview.rows[0], detail]) expect(r).toMatchObject({ customerRevenue: 12000, vendorCost: 6000, grossProfit: 6000, grossMarginPct: 50, quoteCount: 1, customerQuoteNo: 'Q-7 R2' });
+      expect(overview.totals.grossProfit).toBe(table.totals.profitAmount);
+      const reasons = new Map(detail.quotes.map((q) => [q.id, q.excludedReason]));
+      expect([first, second, rejected, draft].map((q) => reasons.get(q._id.toString()))).toEqual(['superseded', undefined, 'rejected', 'not_approved']);
+    });
+
+    it('two different agreed quotes on a deal are two orders', async () => {
+      const organizationId = `${TEST_PREFIX}-two-orders`;
+      const dealId = (await dealModel.create({ organizationId, name: 'Deal', dealStatus: 'won' }))._id.toString();
+      await quote(organizationId, '118-1', 1000, { dealId });
+      await quote(organizationId, '118-2', 3000, { dealId });
+      await bill(organizationId, { dealId }, 1500);
+      expect((await service.getOverview(organizationId, ...june, {})).rows[0]).toMatchObject({ customerRevenue: 4000, quoteCount: 2, grossProfit: 2500 });
+    });
+
+    it('a quote nobody agreed to is shown without a profit and stays out of the totals', async () => {
+      const organizationId = `${TEST_PREFIX}-unapproved`;
+      const pending = await quote(organizationId, 'P', 9000, { clientApprovalStatus: 'pending' });
+      await bill(organizationId, { quoteId: pending._id.toString() }, 1000);
+      const result = await service.getTransactions(organizationId, ...june, {});
+      expect(result.rows[0]).toMatchObject({ quoteExcludedReason: 'not_approved', profitAmount: null, profitMarginPct: null, countedInTotals: false });
+      expect(result.totals.customerQuoteAmount).toBe(0);
+      expect(result.notApprovedCount).toBe(1);
+      await expect(service.requestAiComparison({ sub: 'u', organizationId } as never, result.rows)).rejects.toThrow('no approved quote');
+    });
+
+    it.each([
+      ['still being read', { extractionStatus: 'processing' }],
+      ['unreadable', { extractionStatus: 'failed' }],
+      ['read, but with no amount found', { paymentAmount: 0 }],
+    ] as [string, Partial<FinanceDocument>][])('a cost that is %s is missing, not zero', async (name, extra) => {
+      const organizationId = `${TEST_PREFIX}-incomplete-${name.length}`;
+      const only = await quote(organizationId, 'ONLY', 1000);
+      const some = await quote(organizationId, 'SOME', 1000);
+      await bill(organizationId, { quoteId: only._id.toString() }, 500, extra);
+      await bill(organizationId, { quoteId: some._id.toString() }, 300);
+      await bill(organizationId, { quoteId: some._id.toString() }, 500, extra);
+      const { rows, totals, incompleteCount } = await service.getTransactions(organizationId, ...june, {});
+      const byNo = new Map(rows.map((r) => [r.customerQuoteNo, r]));
+      expect(byNo.get('ONLY')).toMatchObject({ costStatus: 'none', profitAmount: null, profitMarginPct: null });
+      expect(byNo.get('SOME')).toMatchObject({ costStatus: 'incomplete', countedInTotals: false });
+      expect(totals.customerQuoteAmount).toBe(0);
+      expect(incompleteCount).toBe(2);
+    });
+
+    it('totals keep currencies apart', async () => {
+      const organizationId = `${TEST_PREFIX}-per-currency`;
+      const inr = await quote(organizationId, 'I', 1000);
+      const usd = await quote(organizationId, 'U', 500, { currency: 'USD' });
+      await bill(organizationId, { quoteId: inr._id.toString() }, 400);
+      await bill(organizationId, { quoteId: usd._id.toString() }, 100, { currency: 'USD' });
+      const { totals, totalsByCurrency } = await service.getTransactions(organizationId, ...june, {});
+      expect(totals).toMatchObject({ currency: 'INR', customerQuoteAmount: 1000, profitAmount: 600 });
+      expect(totalsByCurrency.map((t) => [t.currency, t.profitAmount])).toEqual([['INR', 600], ['USD', 400]]);
+    });
+
+    it('a period is the invoices’ own dates, and unlinked spending shows up as coverage', async () => {
+      const organizationId = `${TEST_PREFIX}-dates`;
+      const q = await quote(organizationId, 'D', 1000);
+      await bill(organizationId, { quoteId: q._id.toString() }, 400, { invoiceDate: '2026-05-31' });
+      await bill(organizationId, {}, 100);
+      await bill(organizationId, {}, 100, { paymentStatus: 'cancelled' });
+      const inJune = await service.getTransactions(organizationId, ...june, {});
+      expect(inJune.rows).toHaveLength(0);
+      expect(inJune.coverage).toEqual({ invoices: 1, linked: 0, unlinked: 1, undated: 0 });
+      const inMay = await service.getTransactions(organizationId, new Date('2026-05-01'), new Date('2026-06-01'), {});
+      expect(inMay.rows).toHaveLength(1);
+      expect(inMay.coverage).toEqual({ invoices: 1, linked: 1, unlinked: 0, undated: 0 });
+    });
   });
 });

@@ -39,7 +39,7 @@ export function CommandCenterPage() {
   const location = useLocation();
   const queryClient = useQueryClient();
   const view = viewOf(location.pathname);
-  const firstName = useAuthStore((st) => st.user?.firstName);
+  const fullName = useAuthStore((st) => [st.user?.firstName, st.user?.lastName].filter(Boolean).join(' '));
   const live = useIntelligenceLive();
 
   const { data, isLoading, isError, error, refetch, isFetching } = useQuery({
@@ -59,7 +59,7 @@ export function CommandCenterPage() {
   const showBusiness = (data?.businesses.length ?? 0) > 1;
   const header =
     view === 'home'
-      ? { title: firstName ? `${greeting()}, ${firstName}` : greeting(), subtitle: 'Here’s what matters in your business today.', icon: FiHome }
+      ? { title: fullName ? `${greeting()}, ${fullName}` : greeting(), subtitle: 'Here’s what matters in your business today.', icon: FiHome }
       : HEADER[view];
 
   return (

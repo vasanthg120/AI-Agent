@@ -19,4 +19,7 @@ export const INSIGHT_METRIC: Record<InsightKind, Metric | null> = {
   call_highlight: 'calls',
   call_trend: 'team',
   overdue_follow_ups: 'team',
+  // Margins are quotation figures; overdue bills have no topic of their own, so they are always said.
+  low_margin_quotes: 'quotations',
+  overdue_bills: null,
 };

@@ -18,27 +18,75 @@
   min-height: 0;
 }
 
+/* Positioned by framer-motion (x: -50%), so no transform here. */
 .agentIndicator {
   position: absolute;
   top: var(--space-3);
   left: 50%;
-  transform: translateX(-50%);
   z-index: 5;
-  padding: 4px 12px;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 14px 5px 10px;
   font-size: var(--text-xs);
+  font-weight: 600;
   color: var(--color-text-secondary);
-  background: var(--color-bg-surface-elevated);
+  background: color-mix(in srgb, var(--color-bg-surface-elevated) 82%, transparent);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
   border: 1px solid var(--color-border);
   border-radius: var(--radius-full);
+  box-shadow: var(--shadow-sm);
   pointer-events: none;
 }
 
+.agentDot {
+  position: relative;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--color-accent);
+}
+
+.agentDot::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  background: var(--color-accent);
+  animation: dotPing 1.8s var(--ease-out) infinite;
+}
+
+@keyframes dotPing {
+  from {
+    transform: scale(1);
+    opacity: 0.6;
+  }
+  to {
+    transform: scale(2.6);
+    opacity: 0;
+  }
+}
+
+/* Messages slide under the input and fade out there, rather than being cut off at a hard edge. */
 .inputArea {
+  position: relative;
   flex-shrink: 0;
   padding: var(--space-4) var(--space-6) var(--space-6);
   max-width: 900px;
   width: 100%;
   margin: 0 auto;
+}
+
+.inputArea::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 100%;
+  height: 40px;
+  background: linear-gradient(to bottom, transparent, var(--color-bg-app));
+  pointer-events: none;
 }
 
 /* Centred with auto margins, not justify-content: center — when the welcome
@@ -63,9 +111,43 @@
   margin-bottom: auto;
 }
 
+.welcome > :first-child {
+  position: relative;
+}
+
+/* A soft glow of the brand colours behind the greeting, drifting slowly. */
+.welcomeGlow {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: min(520px, 90vw);
+  height: 220px;
+  transform: translate(-50%, -50%);
+  background: radial-gradient(
+    ellipse at center,
+    color-mix(in srgb, var(--brand-accent-primary) 18%, transparent) 0%,
+    color-mix(in srgb, var(--brand-accent-secondary) 8%, transparent) 45%,
+    transparent 70%
+  );
+  filter: blur(24px);
+  z-index: -1;
+  pointer-events: none;
+  animation: glowDrift 9s ease-in-out infinite alternate;
+}
+
+@keyframes glowDrift {
+  from {
+    transform: translate(-54%, -52%) scale(1);
+  }
+  to {
+    transform: translate(-46%, -48%) scale(1.08);
+  }
+}
+
 .welcomeTitle {
   font-size: var(--text-3xl);
   font-weight: 800;
+  letter-spacing: -0.02em;
   background: var(--gradient-accent);
   -webkit-background-clip: text;
   background-clip: text;
@@ -101,11 +183,12 @@
   }
 
   .inputArea {
-    padding: var(--space-2) var(--space-3) var(--space-3);
+    padding: var(--space-2) var(--space-3) calc(var(--space-3) + env(safe-area-inset-bottom, 0px));
   }
 }
 
 .suggestionCard {
+  position: relative;
   display: flex;
   align-items: flex-start;
   gap: var(--space-3);
@@ -117,11 +200,20 @@
   text-align: left;
   cursor: pointer;
   font-size: var(--text-sm);
+  box-shadow: var(--shadow-sm);
+  transition: border-color var(--duration-normal) var(--ease-out), box-shadow var(--duration-normal) var(--ease-out),
+    transform var(--duration-normal) var(--ease-out), background var(--duration-normal) var(--ease-out);
 }
 
 .suggestionCard:hover {
-  border-color: var(--color-accent);
-  background: var(--color-bg-hover);
+  border-color: color-mix(in srgb, var(--color-accent) 55%, var(--color-border));
+  background: var(--color-bg-surface);
+  box-shadow: var(--shadow-glow);
+  transform: translateY(-2px);
+}
+
+.suggestionCard:active {
+  transform: translateY(0) scale(0.99);
 }
 
 .suggestionIcon {
@@ -134,6 +226,14 @@
   background: var(--color-accent-muted);
   color: var(--color-accent);
   flex-shrink: 0;
+  transition: background var(--duration-normal) var(--ease-out), color var(--duration-normal) var(--ease-out),
+    transform var(--duration-normal) var(--ease-out);
+}
+
+.suggestionCard:hover .suggestionIcon {
+  background: var(--gradient-accent);
+  color: var(--color-gradient-contrast);
+  transform: scale(1.06) rotate(-4deg);
 }
 
 .suggestionTitle {
@@ -163,7 +263,28 @@
 
 .scrollToBottomButton {
   pointer-events: all;
+  background: var(--color-bg-surface-elevated) !important;
+  border: 1px solid var(--color-border-strong) !important;
   box-shadow: var(--shadow-md);
+  transition: transform var(--duration-fast) var(--ease-out), box-shadow var(--duration-fast) var(--ease-out);
+}
+
+.scrollToBottomButton:hover {
+  transform: translateY(-2px);
+  box-shadow: var(--shadow-lg);
+}
+
+.skeletonRow {
+  display: flex;
+  gap: var(--space-3);
+  animation: skeletonIn var(--duration-slow) var(--ease-out) both;
+}
+
+@keyframes skeletonIn {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
 }
 
 /* Mobile RightPanel overlay (<=900px, matching AppLayout's own shell
@@ -184,4 +305,21 @@
   right: 0;
   bottom: 0;
   z-index: calc(var(--z-sidebar) + 1);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .agentDot::after,
+  .welcomeGlow,
+  .skeletonRow {
+    animation: none;
+  }
+
+  .suggestionCard,
+  .suggestionCard:hover,
+  .suggestionIcon,
+  .suggestionCard:hover .suggestionIcon,
+  .scrollToBottomButton:hover {
+    transform: none;
+    transition: none;
+  }
 }

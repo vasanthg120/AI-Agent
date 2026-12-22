@@ -455,6 +455,8 @@ export class BillingAdminService {
 
   listTransactions(filters: {
     organizationId?: string;
+    /** Only these organizations' (an empty list: none). */
+    organizationIds?: string[];
     type?: string;
     limit?: number;
     skip?: number;
@@ -464,6 +466,7 @@ export class BillingAdminService {
     maxAmount?: number;
   }) {
     const query: Record<string, unknown> = {};
+    if (filters.organizationIds) query.organizationId = { $in: filters.organizationIds };
     if (filters.organizationId) query.organizationId = filters.organizationId;
     if (filters.type) query.type = filters.type;
     if (filters.dateFrom || filters.dateTo) {
@@ -488,6 +491,8 @@ export class BillingAdminService {
 
   listPayments(filters: {
     organizationId?: string;
+    /** Only these organizations' (an empty list: none). */
+    organizationIds?: string[];
     status?: string;
     provider?: string;
     limit?: number;
@@ -496,6 +501,7 @@ export class BillingAdminService {
     dateTo?: string;
   }) {
     const query: Record<string, unknown> = {};
+    if (filters.organizationIds) query.organizationId = { $in: filters.organizationIds };
     if (filters.organizationId) query.organizationId = filters.organizationId;
     if (filters.status) query.status = filters.status;
     if (filters.provider) query.provider = filters.provider;

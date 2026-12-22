@@ -1,3 +1,4 @@
+import { sendStoredFile } from '../common/stored-files';
 import { Body, Controller, Delete, Get, Param, ParseIntPipe, Patch, Post, Query, Res, UploadedFile, UseGuards, UseInterceptors } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
 import { Throttle } from '@nestjs/throttler';
@@ -176,8 +177,7 @@ export class CustomerJobsController {
   @Get('customer-jobs/:jobId/reference')
   async getReferenceFile(@CurrentUser() user: JwtPayload, @Param('jobId') jobId: string, @Res() res: Response) {
     const { stream, filename, mimeType } = await this.jobs.getReferenceFileStream(user.organizationId, jobId);
-    res.set({ 'Content-Type': mimeType, 'Content-Disposition': `inline; filename="${filename}"` });
-    stream.pipe(res);
+    sendStoredFile(res, { stream, filename, mimeType }, true);
   }
 
   // ---- purchase orders ----------------------------------------------------------------

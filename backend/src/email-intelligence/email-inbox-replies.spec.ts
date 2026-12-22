@@ -115,6 +115,7 @@ describe('AI Email Inbox — replies and drafts (real Mongo)', () => {
       { post: httpPost, get: jest.fn() } as never,
       { sign: () => 'token' } as never,
       { get: () => undefined } as never,
+      {} as never, // checkpoints
     );
   });
 

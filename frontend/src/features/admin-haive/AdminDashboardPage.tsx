@@ -20,7 +20,7 @@ import { billingAdminService, type AdminAnalytics, type AdminDashboard } from '@
 import { aiUsageAdminService, type AnthropicUsageSummary } from '@/services/aiUsageAdminService';
 import { useAdminAuthStore } from '@/stores/adminAuthStore';
 import { extractErrorMessage } from '@/utils/errors';
-import { formatNumber } from '@/utils/format';
+import { formatNumber, formatCurrency } from '@/utils/format';
 import { ADMIN_ROUTES } from '@/constants/routes';
 import { AdminRangeControl } from './AdminRangeControl';
 import { AdminLineChart } from './components/AdminLineChart';
@@ -66,15 +66,15 @@ function AiProviderUsageCard({ days }: { days: number }) {
       ) : (
         <div className={styles.aiUsageRow}>
           <div>
-            <div className={styles.aiUsageValue}>{summary.budget ? `$${summary.budget.amount.toFixed(2)}` : '—'}</div>
+            <div className={styles.aiUsageValue}>{summary.budget ? formatCurrency(summary.budget.amount) : '—'}</div>
             <div className={styles.aiUsageLabel}>Budget</div>
           </div>
           <div>
-            <div className={styles.aiUsageValue}>${summary.usage.cost.toFixed(2)}</div>
+            <div className={styles.aiUsageValue}>{formatCurrency(summary.usage.cost)}</div>
             <div className={styles.aiUsageLabel}>Used</div>
           </div>
           <div>
-            <div className={styles.aiUsageValue}>{summary.usage.remaining != null ? `$${summary.usage.remaining.toFixed(2)}` : '—'}</div>
+            <div className={styles.aiUsageValue}>{summary.usage.remaining != null ? formatCurrency(summary.usage.remaining) : '—'}</div>
             <div className={styles.aiUsageLabel}>Remaining</div>
           </div>
           <div>
@@ -175,7 +175,7 @@ export function AdminDashboardPage() {
           <StatTile
             glass
             icon={FiDollarSign}
-            value={`$${dashboard.revenueUsd.toFixed(2)}`}
+            value={formatCurrency(dashboard.revenueUsd)}
             label="Total Revenue"
             sparkline={analytics?.revenueSeries.map((p) => p.value)}
             sparklineColor="#5b8def"
@@ -221,7 +221,7 @@ export function AdminDashboardPage() {
 
       <div className={styles.chartsGrid}>
         <SectionCard glass title="Revenue Over Time" icon={FiDollarSign}>
-          {loading || !analytics ? <Skeleton height={220} /> : <AdminLineChart data={analytics.revenueSeries} color="#5b8def" valueFormatter={(v) => `$${v.toFixed(0)}`} />}
+          {loading || !analytics ? <Skeleton height={220} /> : <AdminLineChart data={analytics.revenueSeries} color="#5b8def" valueFormatter={(v) => `$${Math.round(v).toLocaleString('en-US')}`} />}
         </SectionCard>
         {/* #16a34a/#d97706, not the original #4ade80/#fbbf24 — both failed
             dataviz's validate_palette.js (outside the lightness band, under

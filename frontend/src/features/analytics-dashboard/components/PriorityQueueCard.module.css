@@ -96,17 +96,17 @@
 
 .status-overdue {
   background: color-mix(in srgb, var(--color-danger) 16%, transparent);
-  color: var(--color-danger);
+  color: var(--color-danger-ink);
 }
 
 .status-due-soon {
   background: color-mix(in srgb, var(--color-warning) 20%, transparent);
-  color: var(--color-warning);
+  color: var(--color-warning-ink);
 }
 
 .status-positive {
   background: color-mix(in srgb, var(--color-success) 18%, transparent);
-  color: var(--color-success);
+  color: var(--color-success-ink);
 }
 
 .actionBtn {

@@ -1,5 +1,6 @@
 import { useRef, useState } from 'react';
 import { Virtuoso, type VirtuosoHandle } from 'react-virtuoso';
+import { AnimatePresence, motion } from 'framer-motion';
 import { FiArrowDown } from 'react-icons/fi';
 import { IconButton, Skeleton } from '@/components/ui';
 import type { ChatMessage } from '@/types';
@@ -32,7 +33,7 @@ export function MessageList({ messages, isLoading }: MessageListProps) {
     return (
       <div className={styles.messagesInner}>
         {[0, 1, 2].map((i) => (
-          <div key={i} style={{ display: 'flex', gap: 'var(--space-3)' }}>
+          <div key={i} className={styles.skeletonRow} style={{ animationDelay: `${i * 80}ms` }}>
             <Skeleton variant="circle" width={32} height={32} />
             <div style={{ flex: 1, display: 'flex', flexDirection: 'column', gap: 8 }}>
               <Skeleton variant="text" width="30%" />
@@ -62,17 +63,19 @@ export function MessageList({ messages, isLoading }: MessageListProps) {
           </div>
         )}
       />
-      {!atBottom && (
-        <div className={styles.scrollToBottom}>
-          <IconButton
-            className={styles.scrollToBottomButton}
-            icon={<FiArrowDown />}
-            label="Scroll to latest"
-            onClick={scrollToBottom}
-            style={{ background: 'var(--color-bg-surface-elevated)', border: '1px solid var(--color-border-strong)' }}
-          />
-        </div>
-      )}
+      <AnimatePresence>
+        {!atBottom && (
+          <motion.div
+            className={styles.scrollToBottom}
+            initial={{ opacity: 0, y: 10, scale: 0.9 }}
+            animate={{ opacity: 1, y: 0, scale: 1 }}
+            exit={{ opacity: 0, y: 10, scale: 0.9 }}
+            transition={{ duration: 0.18, ease: [0.2, 0.9, 0.3, 1] }}
+          >
+            <IconButton className={styles.scrollToBottomButton} icon={<FiArrowDown />} label="Scroll to latest" onClick={scrollToBottom} />
+          </motion.div>
+        )}
+      </AnimatePresence>
     </div>
   );
 }

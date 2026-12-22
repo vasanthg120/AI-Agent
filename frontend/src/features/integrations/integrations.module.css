@@ -306,7 +306,7 @@
   margin: 0;
   padding: var(--space-2) var(--space-3);
   border-radius: var(--radius-md);
-  background: rgba(248, 113, 113, 0.12);
+  background: var(--color-danger-soft);
   font-size: var(--text-sm);
   line-height: 1.45;
   color: var(--color-text-secondary);
@@ -373,14 +373,14 @@
 .problem {
   padding: var(--space-3);
   border-radius: var(--radius-md);
-  background: rgba(251, 191, 36, 0.12);
+  background: var(--color-warning-soft);
   color: var(--color-text-secondary);
 }
 
 .problem svg {
   flex: none;
   margin-top: 3px;
-  color: var(--color-warning);
+  color: var(--color-warning-ink);
 }
 
 .note code,
@@ -423,7 +423,7 @@
 .errorHead svg {
   flex: none;
   margin-top: 3px;
-  color: var(--color-danger);
+  color: var(--color-danger-ink);
 }
 
 .errorBox .rowActions {
@@ -480,12 +480,12 @@
 
 .checkList li::before {
   content: '✓ ';
-  color: var(--color-success);
+  color: var(--color-success-ink);
 }
 
 .noteList li::before {
   content: '• ';
-  color: var(--color-warning);
+  color: var(--color-warning-ink);
 }
 
 .lines {
@@ -514,11 +514,11 @@
 }
 
 .line_ok svg {
-  color: var(--color-success);
+  color: var(--color-success-ink);
 }
 
 .line_warn svg {
-  color: var(--color-warning);
+  color: var(--color-warning-ink);
 }
 
 .line_wait svg {
@@ -654,11 +654,11 @@
 }
 
 .okText svg {
-  color: var(--color-success);
+  color: var(--color-success-ink);
 }
 
 .failText svg {
-  color: var(--color-danger);
+  color: var(--color-danger-ink);
 }
 
 /* ---- mapping editor ---- */
@@ -705,7 +705,7 @@
 }
 
 .requiredMark {
-  color: var(--color-danger);
+  color: var(--color-danger-ink);
 }
 
 .mappingStatus {

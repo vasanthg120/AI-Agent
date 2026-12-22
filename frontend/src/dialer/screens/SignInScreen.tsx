@@ -1,6 +1,9 @@
 import { useState } from 'react';
 import type { FormEvent } from 'react';
 import { FiArrowLeft, FiShield } from '../components/icons';
+import { Logo } from '@/components/common/Logo';
+import { BrandSymbol } from '@/features/branding/BrandSymbol';
+import { useBranding } from '@/features/branding/BrandingProvider';
 import { useAuthStore } from '@/stores/authStore';
 import { extractLoginErrorMessage } from '@/utils/errors';
 import styles from './SignInScreen.module.css';
@@ -9,6 +12,7 @@ import styles from './SignInScreen.module.css';
 // storage apart from Safari's, so being signed in to HaiVE in Safari doesn't
 // carry over. Same account, same password, same two-step code as HaiVE.
 export function SignInScreen() {
+  const { branding } = useBranding();
   const login = useAuthStore((state) => state.login);
   const verifyTwoFactor = useAuthStore((state) => state.verifyTwoFactor);
   const [email, setEmail] = useState('');
@@ -40,7 +44,11 @@ export function SignInScreen() {
   return (
     <main className={styles.screen}>
       <form className={styles.card} onSubmit={(event) => void submit(event)} noValidate>
-        <img className={styles.logo} src="/dialer/icons/icon.svg" alt="" width={64} height={64} />
+        {branding?.mode === 'co_branded' ? (
+          <Logo className={styles.coBrand} surface={window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'} placement="login" />
+        ) : (
+          <BrandSymbol size={64} platformSrc="/dialer/icons/icon.svg" className={styles.logo} />
+        )}
         <h1 className={styles.title}>{challenge ? 'Enter your sign-in code' : 'Sign in to HaiVE Dialer'}</h1>
         <p className={styles.subtitle}>
           {challenge ? 'Open your authenticator app and type the 6-digit code for HaiVE.' : 'Use the email and password you use for HaiVE.'}

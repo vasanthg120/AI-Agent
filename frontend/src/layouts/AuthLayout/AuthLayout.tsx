@@ -5,6 +5,7 @@ import type { IconType } from 'react-icons';
 import { FiBarChart2, FiMail, FiPhoneCall, FiShield } from 'react-icons/fi';
 import { Logo } from '@/components/common/Logo';
 import { useAssetSrc, useBranding } from '@/features/branding/BrandingProvider';
+import { legalLinks } from '@/features/branding/theme';
 import styles from './AuthLayout.module.css';
 
 export interface AuthLayoutHighlight {
@@ -75,11 +76,10 @@ export function AuthLayout({ title, subtitle, children, wide, brandTitle, brandL
   const { branding } = useBranding();
   const branded = !!branding && branding.mode !== 'haive';
   const loginImage = useAssetSrc(branded ? branding?.assets.loginImageUrl : undefined);
-  const orgTitle = branded ? (branding!.welcome.title ?? branding!.applicationName) : undefined;
+  const orgName = branded ? ((branding!.mode === 'co_branded' && branding!.companyName) || branding!.applicationName) : undefined;
+  const orgTitle = branded ? (branding!.welcome.title ?? orgName) : undefined;
   const orgLead = branded ? (branding!.welcome.message ?? branding!.tagline ?? branding!.description) : undefined;
-  const productName = branded ? branding!.applicationName : 'HaiVE AI';
-  const poweredBy =
-    branded && branding!.attribution.showPoweredBy && branding!.attribution.placement !== 'sidebar';
+  const productName = orgName ?? 'HaiVE AI';
 
   return (
     <div className={styles.page}>
@@ -136,7 +136,15 @@ export function AuthLayout({ title, subtitle, children, wide, brandTitle, brandL
           {children}
         </motion.div>
         <p className={styles.legal}>
-          © {new Date().getFullYear()} {productName} · Terms · Privacy{poweredBy ? ' · Powered by HaiVE' : ''}
+          © {new Date().getFullYear()} {productName}
+          {legalLinks(branding).map(({ label, href }) => (
+            <span key={label}>
+              {' · '}
+              <a href={href} target="_blank" rel="noreferrer">
+                {label}
+              </a>
+            </span>
+          ))}
         </p>
       </main>
     </div>

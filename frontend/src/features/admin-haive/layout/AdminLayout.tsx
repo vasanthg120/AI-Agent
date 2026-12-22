@@ -175,8 +175,8 @@
 
 
 
-import { useState } from 'react';
-import { NavLink, Outlet, useNavigate } from 'react-router-dom';
+import { useEffect, useState } from 'react';
+import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { motion } from 'framer-motion';
 import clsx from 'clsx';
 import toast from 'react-hot-toast';
@@ -190,6 +190,7 @@ import {
 } from 'react-icons/fi';
 
 import { Avatar, Dropdown } from '@/components/ui';
+import { PageErrorBoundary } from '@/components/common/PageErrorBoundary';
 import { useAdminAuthStore } from '@/stores/adminAuthStore';
 import { useMediaQuery } from '@/hooks/useMediaQuery';
 import { ADMIN_ROUTES } from '@/constants/routes';
@@ -216,6 +217,17 @@ export function AdminLayout() {
   const admin = useAdminAuthStore((state) => state.admin);
   const logout = useAdminAuthStore((state) => state.logout);
   const navigate = useNavigate();
+  const { pathname } = useLocation();
+
+  // Escape closes the phone menu, as in the main app.
+  useEffect(() => {
+    if (!mobileNavOpen) return;
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setMobileNavOpen(false);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [mobileNavOpen]);
 
   const handleLogout = () => {
     logout();
@@ -375,7 +387,9 @@ export function AdminLayout() {
         </header>
 
         <main className={styles.content}>
-          <Outlet />
+          <PageErrorBoundary resetKey={pathname}>
+            <Outlet />
+          </PageErrorBoundary>
         </main>
       </div>
 

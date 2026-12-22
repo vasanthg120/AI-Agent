@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { FiBell, FiChevronDown, FiDownload, FiExternalLink, FiLogOut, FiMoreHorizontal } from '../components/icons';
 import { useAccounts } from '@/features/sub-accounts/useAccounts';
+import { BrandSymbol } from '@/features/branding/BrandSymbol';
 import { useAuthStore } from '@/stores/authStore';
 import { AccountSheet } from '../components/AccountSheet';
 import { Sheet, SheetItem } from '../components/Sheet';
@@ -55,7 +56,7 @@ export function TopBar() {
 
   return (
     <header className={styles.bar}>
-      <img src="/dialer/icons/icon.svg" alt="" width={30} height={30} className={styles.logo} />
+      <BrandSymbol size={30} platformSrc="/dialer/icons/icon.svg" className={styles.logo} />
       {canSwitch ? (
         <button type="button" className={styles.business} onClick={() => setAccountsOpen(true)} aria-label={`Calling for ${business}. Switch business`}>
           <span className={styles.businessName}>{business}</span>

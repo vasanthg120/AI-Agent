@@ -12,7 +12,8 @@ export function InboxBoxes({
   onChange,
 }: {
   counts?: Record<InboxBox, number>;
-  active: InboxBox;
+  /** null while the list shows something that cuts across the boxes. */
+  active: InboxBox | null;
   onChange: (box: InboxBox) => void;
 }) {
   return (

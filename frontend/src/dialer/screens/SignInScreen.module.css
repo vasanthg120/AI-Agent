@@ -18,6 +18,10 @@
   border-radius: 16px;
 }
 
+.coBrand {
+  align-self: center;
+}
+
 .title {
   font-size: var(--text-2xl);
   font-weight: 700;

@@ -10,6 +10,7 @@ import { firstValueFrom } from 'rxjs';
 import { ReservationService } from '../billing/reservation.service';
 import { Organization, OrganizationDocument } from '../organizations/schemas/organization.schema';
 import { toSyncText } from './business-profile-text';
+import { RESTRICTED_AUDIENCES } from './knowledge-access';
 import { BUSINESS_BRIEF_MAX_CHARS, BusinessBrief, BusinessBriefDocument } from './schemas/business-brief.schema';
 import { BusinessKnowledgeDocument, BusinessKnowledgeDocumentDocument } from './schemas/business-knowledge-document.schema';
 import { BusinessKnowledgeGridFsService } from './business-knowledge-gridfs.service';
@@ -191,7 +192,8 @@ export class BusinessBriefService implements OnModuleDestroy {
     const [profile, docs] = await Promise.all([
       this.profileModel.findOne({ organizationId }).lean().exec(),
       this.documentModel
-        .find({ organizationId, status: { $ne: 'archived' }, processingStage: 'active' })
+        // Every employee's AI reads the brief, so nothing only some of them may see goes into it.
+        .find({ organizationId, status: { $ne: 'archived' }, processingStage: 'active', audience: { $nin: [...RESTRICTED_AUDIENCES] } })
         .sort({ updatedAt: -1 })
         .limit(MAX_DOCUMENTS)
         .select({ title: 1, originalFilename: 1, assetType: 1, audience: 1, department: 1, aiSummary: 1, keyTopics: 1, extractedEntities: 1, sourceKind: 1, gridFsFileId: 1, sourceUrl: 1 })

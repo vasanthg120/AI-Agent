@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { FiDownload, FiPlusSquare, FiShare, FiX } from '../components/icons';
+import { BrandSymbol } from '@/features/branding/BrandSymbol';
 import { Sheet } from '../components/Sheet';
 import { useDialerStore } from '../lib/dialerStore';
 import { dismissInstall, installDismissed, isIos, isStandalone, promptInstall } from '../lib/install';
@@ -57,7 +58,7 @@ export function InstallCard() {
   return (
     <>
       <div className={styles.card} role="region" aria-label="Install the Dialer">
-        <img src="/dialer/icons/icon.svg" alt="" width={36} height={36} className={styles.cardIcon} />
+        <BrandSymbol size={36} platformSrc="/dialer/icons/icon.svg" className={styles.cardIcon} />
         <p className={styles.cardText}>Add the Dialer to your home screen.</p>
         <button type="button" className={styles.cardButton} onClick={() => void install()}>
           <FiDownload aria-hidden /> Install

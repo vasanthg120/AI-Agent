@@ -173,7 +173,7 @@ function BrandingSettingsPage() {
   const editsDraft = tab === 'identity' || tab === 'email';
 
   return (
-    <div className={styles.page}>
+    <div className={styles.page} data-brand-keep>
       <div className={styles.statusRow}>
         <Badge variant={data.status === 'published' ? 'success' : data.status === 'changes_pending' ? 'warning' : 'neutral'}>
           {data.status === 'published' ? 'Published' : data.status === 'changes_pending' ? 'Draft differs from live' : 'Not published yet'}

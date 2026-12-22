@@ -2,6 +2,7 @@ import { Injectable, Logger } from '@nestjs/common';
 import { InjectConnection, InjectModel } from '@nestjs/mongoose';
 import { Connection, Model, Types, isValidObjectId } from 'mongoose';
 import { BusinessesOverviewService } from '../analytics-dashboard/businesses-overview.service';
+import { VendorProfitabilityService } from '../business-intelligence/vendor-profitability.service';
 import { businessDayOf, validTimeZone } from '../common/business-day';
 import { countedOnDays } from '../crm/deal-filter.util';
 import { Deal, DealDocument } from '../crm/schemas/deal.schema';
@@ -10,6 +11,10 @@ import { runWithDataSourceScope } from '../data-sources/data-source-context';
 import { DataSourcesService } from '../data-sources/data-sources.service';
 import { currencyOf } from '../data-sources/scope-currency';
 import { EmailIntelligenceService } from '../email-intelligence/email-intelligence.service';
+import { balanceOf, currencyOf as financeCurrencyOf, effectiveStatus, effectiveStatusExpr } from '../finance/finance-calculations';
+import { financeContext } from '../finance/finance-context';
+import { financeDuplicates } from '../finance/finance-duplicates';
+import { FinanceDocument, FinanceDocumentDocument } from '../finance/schemas/finance-document.schema';
 import { isOrganizationBlocked } from '../organizations/schemas/organization.schema';
 import { AgentId } from './insight.types';
 import {
@@ -20,12 +25,16 @@ import {
   detectCustomers,
   detectDealRisks,
   detectInbox,
+  detectLowMargins,
+  detectOverdueBills,
   detectOverdueFollowUps,
   detectRevenuePace,
   detectSync,
   OpenDeal,
+  OverdueBill,
   PendingQuote,
   PersonCallScores,
+  QuoteMargin,
   ReviewedCall,
   THRESHOLDS,
   WaitingEmail,
@@ -83,6 +92,8 @@ export class SignalsService {
     private dataSources: DataSourcesService,
     private emails: EmailIntelligenceService,
     private overview: BusinessesOverviewService,
+    @InjectModel(FinanceDocument.name) private financeModel: Model<FinanceDocumentDocument>,
+    private profitability: VendorProfitabilityService,
   ) {}
 
   private col(name: string) {
@@ -178,8 +189,15 @@ export class SignalsService {
     }
     if (want.has('finance'))
       run('finance', async () => {
-        const q = await quotes!;
-        return { insights: detectCustomers(business, q.pending, new Map(), new Map(), now).filter((i) => i.kind === 'quotes_waiting'), read: `${q.pending.length} quotations` };
+        const [q, margins, bills] = await Promise.all([quotes!, this.margins(business, now), this.overdueBills(business, now)]);
+        return {
+          insights: [
+            ...detectCustomers(business, q.pending, new Map(), new Map(), now).filter((i) => i.kind === 'quotes_waiting'),
+            ...detectLowMargins(business, margins),
+            ...detectOverdueBills(business, bills.bills, bills.today),
+          ],
+          read: `${q.pending.length} quotations, ${margins.length} fully costed agreed quotations, ${bills.bills.length} overdue vendor bills`,
+        };
       });
     if (want.has('business')) run('business', () => this.revenue(business, now));
     if (want.has('sales')) run('sales', () => this.deals(business, now));
@@ -293,6 +311,71 @@ export class SignalsService {
       });
     }
     return { pending, history };
+  }
+
+  /**
+   * Agreed quotations of the last 90 days whose vendor costs are all known, from
+   * Vendor Profitability's own calculation (never a second one), in the
+   * business's default CRM as the Dashboard reads it.
+   */
+  private async margins(business: BusinessRef, now: Date): Promise<QuoteMargin[]> {
+    const start = new Date(now.getTime() - 90 * DAY);
+    // The period's end is exclusive: tomorrow, so today's bills are in.
+    const end = new Date(now.getTime() + DAY);
+    const { rows } = await this.inBusiness(business.id, () => this.profitability.getTransactions(business.id, start, end, {}));
+    return rows
+      .filter((r) => r.countedInTotals && r.profitAmount !== null && r.profitMarginPct !== null)
+      .map((r) => ({
+        id: r.transactionId,
+        dealId: r.dealId,
+        label: String(r.customerQuoteNo || r.transactionId.slice(-6)),
+        customer: r.customerName || 'Customer',
+        currency: financeCurrencyOf(r.quoteCurrency),
+        quoteAmount: r.customerQuoteAmount,
+        vendorCost: r.vendorInvoiceAmount,
+        profit: r.profitAmount!,
+        marginPct: r.profitMarginPct!,
+      }));
+  }
+
+  /**
+   * Vendor bills past their due date with money still owed, by the same rules
+   * as the Finance dashboard: the organization's own calendar day, what is
+   * still owed after payments and credits, nothing unread, cancelled or a
+   * repeat upload of another bill.
+   */
+  private async overdueBills(business: BusinessRef, now: Date): Promise<{ today: string; bills: OverdueBill[] }> {
+    const { today } = await financeContext(this.connection, business.id, now);
+    const [duplicates, docs] = await Promise.all([
+      financeDuplicates(this.financeModel, business.id),
+      this.financeModel
+        .find({
+          organizationId: business.id,
+          $or: [{ extractionStatus: 'completed' }, { reviewStatus: 'reviewed' }],
+          $expr: { $eq: [effectiveStatusExpr(today), 'overdue'] },
+        })
+        .select({ vendorName: 1, invoiceNumber: 1, currency: 1, paymentAmount: 1, amountPaid: 1, amountCredited: 1, paymentStatus: 1, dueDate: 1, documentKind: 1 })
+        .limit(2000)
+        .lean<Doc[]>()
+        .exec(),
+    ]);
+    const bills: OverdueBill[] = [];
+    for (const d of docs) {
+      const id = d._id.toString();
+      if (duplicates.has(id) || effectiveStatus(d, today) !== 'overdue') continue;
+      const balance = balanceOf(d);
+      if (balance.outstanding <= 0) continue;
+      bills.push({
+        id,
+        vendor: String(d.vendorName || 'Vendor'),
+        invoiceNumber: d.invoiceNumber || undefined,
+        currency: financeCurrencyOf(d.currency),
+        outstanding: balance.outstanding,
+        dueDate: typeof d.dueDate === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(d.dueDate) ? d.dueDate : undefined,
+        paidAmountUnknown: balance.paidAmountUnknown,
+      });
+    }
+    return { today, bills };
   }
 
   private async names(ids: string[]): Promise<Map<string, string>> {

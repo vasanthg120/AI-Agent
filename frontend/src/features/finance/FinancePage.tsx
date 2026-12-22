@@ -36,9 +36,9 @@ import {
 import { useAuthStore } from '@/stores/authStore';
 import { getSocket } from '@/api/socketClient';
 import { extractErrorMessage } from '@/utils/errors';
-import { formatINR as money } from '@/utils/currency';
+import { formatAmountIn, formatAmounts } from '@/utils/currency';
 import { financeDocumentsService, type FinanceDocument, type FinanceFilters } from '@/services/financeDocumentsService';
-import { financeDashboardService, type FinancePreset } from '@/services/financeDashboardService';
+import { financeDashboardService, type AmountSummary, type Breakdown, type FinancePreset } from '@/services/financeDashboardService';
 import { FinanceFilterBar } from './components/FinanceFilterBar';
 import { FinanceSavedViewsBar } from './components/FinanceSavedViewsBar';
 import { FinanceSummaryPanel } from './components/FinanceSummaryPanel';
@@ -47,6 +47,8 @@ import { QuoteCostingSection } from './components/QuoteCostingSection';
 import { FinanceDocumentReviewModal } from './components/FinanceDocumentReviewModal';
 import { FinanceDocumentListView } from './components/FinanceDocumentListView';
 import { MonthlyExpenseTrendChart } from './components/MonthlyExpenseTrendChart';
+import { ExchangeRatesModal } from './components/ExchangeRatesModal';
+import { FinanceTotalsNotes } from './components/FinanceTotalsNotes';
 import { RankedBreakdownList } from './components/RankedBreakdownList';
 import styles from './finance.module.css';
 import { can } from '@/utils/access';
@@ -72,6 +74,11 @@ const TAB_ITEMS = [
   { id: 'documents', label: 'Documents', icon: <FiFileText /> },
 ];
 
+const amount = (a: AmountSummary) => formatAmounts(a.byCurrency, a.currency);
+// The same name can appear once per currency: its amounts are never added together.
+const ranked = (b: Breakdown) =>
+  b.breakdown.map((e) => ({ key: e.key, label: e.key, group: e.currency, value: e.value, valueFormatted: formatAmountIn(e.value, e.currency) }));
+
 interface DrillDown {
   title: string;
   filters: FinanceFilters;
@@ -89,6 +96,7 @@ export function FinancePage() {
   const [hiddenWidgets, setHiddenWidgets] = useState<string[]>([]);
   const [activeTab, setActiveTab] = useState('overview');
   const [drillDown, setDrillDown] = useState<DrillDown | null>(null);
+  const [ratesOpen, setRatesOpen] = useState(false);
   const [reviewDoc, setReviewDoc] = useState<FinanceDocument | null>(null);
 
   // Arrived here from a notification click (see
@@ -320,26 +328,31 @@ export function FinancePage() {
                   <SectionCard title="Summary" icon={FiBarChart2}>
                     <div className={styles.statsGrid}>
                       <StatTile
-                        value={`${data.summary.totalVendorPayments.count} (${money(data.summary.totalVendorPayments.value)})`}
-                        label="Total Vendor Payments"
+                        value={amount(data.summary.totalVendorPayments)}
+                        label={`Billed by vendors (${data.summary.totalVendorPayments.count})`}
                         onClick={() => setDrillDown({ title: 'All Documents', filters })}
                       />
-                      <StatTile value={money(data.summary.totalExpenses.value)} label="Total Expenses" />
+                      <StatTile value={amount(data.summary.totalExpenses)} label="Paid out so far" />
                       <StatTile
-                        value={`${data.summary.paymentsMade.count} (${money(data.summary.paymentsMade.value)})`}
-                        label="Payments Made"
+                        value={amount(data.summary.paymentsMade)}
+                        label={`Fully paid (${data.summary.paymentsMade.count})`}
                         onClick={() => setDrillDown({ title: 'Paid', filters: { ...filters, paymentStatus: ['paid'] } })}
                       />
                       <StatTile
-                        value={`${data.summary.pendingPayments.count} (${money(data.summary.pendingPayments.value)})`}
-                        label="Pending Payments"
-                        onClick={() => setDrillDown({ title: 'Pending / Overdue', filters: { ...filters, paymentStatus: ['pending', 'overdue'] } })}
+                        value={amount(data.summary.pendingPayments)}
+                        label={`Still to pay (${data.summary.pendingPayments.count})`}
+                        onClick={() =>
+                          setDrillDown({ title: 'Still to pay', filters: { ...filters, paymentStatus: ['pending', 'overdue', 'partially_paid'] } })
+                        }
                       />
                       <StatTile
-                        value={`${data.summary.upcomingDuePayments.count} (${money(data.summary.upcomingDuePayments.value)})`}
-                        label="Upcoming Due"
+                        value={amount(data.summary.overduePayments)}
+                        label={`Overdue (${data.summary.overduePayments.count})`}
+                        onClick={() => setDrillDown({ title: 'Overdue', filters: { ...filters, paymentStatus: ['overdue'] } })}
                       />
+                      <StatTile value={amount(data.summary.upcomingDuePayments)} label={`Due soon (${data.summary.upcomingDuePayments.count})`} />
                     </div>
+                    <FinanceTotalsNotes overview={data} onExchangeRates={() => setRatesOpen(true)} />
                   </SectionCard>
                 )}
 
@@ -357,7 +370,7 @@ export function FinancePage() {
                   {isVisible('vendorSpending') && (
                     <SectionCard title="Vendor-wise Spending (Top Vendors)" icon={FiUsers}>
                       <RankedBreakdownList
-                        items={data.vendorSpending.breakdown.map((b) => ({ key: b.key, label: b.key, value: b.value, valueFormatted: money(b.value) }))}
+                        items={ranked(data.vendorSpending)}
                         emptyMessage="No documents tagged with a vendor yet."
                         coverageNote={`${data.vendorSpending.taggedCount} of ${data.vendorSpending.totalCount} documents tagged (${data.vendorSpending.coveragePct}%)`}
                         onSelect={(key) => setDrillDown({ title: `Vendor: ${key}`, filters: { ...filters, vendorName: [key] } })}
@@ -367,7 +380,7 @@ export function FinancePage() {
                   {isVisible('categorySpending') && (
                     <SectionCard title="Category-wise Spending" icon={FiTag}>
                       <RankedBreakdownList
-                        items={data.categorySpending.breakdown.map((b) => ({ key: b.key, label: b.key, value: b.value, valueFormatted: money(b.value) }))}
+                        items={ranked(data.categorySpending)}
                         emptyMessage="No documents tagged with a category yet."
                         coverageNote={`${data.categorySpending.taggedCount} of ${data.categorySpending.totalCount} documents tagged (${data.categorySpending.coveragePct}%)`}
                         onSelect={(key) => setDrillDown({ title: `Category: ${key}`, filters: { ...filters, expenseCategory: [key] } })}
@@ -380,20 +393,20 @@ export function FinancePage() {
                   {isVisible('microsoftSubscriptionCosts') && (
                     <SectionCard title="Microsoft Subscription Costs" icon={FiCloud}>
                       <div className={styles.statsGrid}>
-                        <StatTile value={money(data.microsoftSubscriptionCosts.microsoftAmount)} label="Microsoft (Azure/365)" />
-                        <StatTile value={money(data.microsoftSubscriptionCosts.totalAmount)} label="All Subscriptions" />
+                        <StatTile value={formatAmounts(data.microsoftSubscriptionCosts.microsoftByCurrency, data.currency)} label="Microsoft (Azure/365)" />
+                        <StatTile value={formatAmounts(data.microsoftSubscriptionCosts.totalByCurrency, data.currency)} label="All Subscriptions" />
                       </div>
                     </SectionCard>
                   )}
                   {isVisible('deliveryShippingCosts') && (
                     <SectionCard title="Delivery & Shipping Costs" icon={FiTruck}>
-                      <StatTile value={money(data.deliveryShippingCosts.value)} label={`${data.deliveryShippingCosts.count} document(s)`} />
+                      <StatTile value={amount(data.deliveryShippingCosts)} label={`${data.deliveryShippingCosts.count} document(s)`} />
                     </SectionCard>
                   )}
                   {isVisible('taxBreakdown') && (
                     <SectionCard title="Tax Breakdown" icon={FiPercent}>
                       <RankedBreakdownList
-                        items={data.taxBreakdown.breakdown.map((b) => ({ key: b.key, label: b.key, value: b.value, valueFormatted: money(b.value) }))}
+                        items={ranked(data.taxBreakdown)}
                         emptyMessage="No tax data captured yet."
                       />
                     </SectionCard>
@@ -403,7 +416,7 @@ export function FinancePage() {
                 {isVisible('paymentMethodBreakdown') && (
                   <SectionCard title="Payment Method Breakdown" icon={FiCreditCard}>
                     <RankedBreakdownList
-                      items={data.paymentMethodBreakdown.breakdown.map((b) => ({ key: b.key, label: b.key, value: b.value, valueFormatted: money(b.value) }))}
+                      items={ranked(data.paymentMethodBreakdown)}
                       emptyMessage="No documents tagged with a payment method yet."
                       coverageNote={`${data.paymentMethodBreakdown.taggedCount} of ${data.paymentMethodBreakdown.totalCount} documents tagged (${data.paymentMethodBreakdown.coveragePct}%)`}
                       onSelect={(key) => setDrillDown({ title: `Payment Method: ${key}`, filters: { ...filters, paymentMethod: [key] } })}
@@ -440,7 +453,7 @@ export function FinancePage() {
                           <span className={styles.listItemTitle}>{d.vendorName ?? d.originalFilename}</span>
                           <span className={styles.listItemMeta}>{d.invoiceDate ?? 'No invoice date'}</span>
                         </span>
-                        <span className={styles.docAmount}>{money(d.paymentAmount)}</span>
+                        <span className={styles.docAmount}>{formatAmountIn(d.paymentAmount, d.currency)}</span>
                         <FiChevronRight className={styles.rankChevron} aria-hidden />
                       </motion.button>
                     ))}
@@ -450,6 +463,16 @@ export function FinancePage() {
             )}
           </motion.div>
         </>
+      )}
+
+      {ratesOpen && data && (
+        <ExchangeRatesModal
+          reportingCurrency={data.reportingCurrency}
+          currencies={data.currencies}
+          canEdit={can(useAuthStore.getState().user, 'finance', 'edit')}
+          onClose={() => setRatesOpen(false)}
+          onChanged={refreshOverview}
+        />
       )}
 
       <FinanceDocumentReviewModal

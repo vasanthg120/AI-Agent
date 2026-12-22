@@ -97,6 +97,16 @@ All new routes are URI-versioned (`/v1/...`), so existing unversioned routes are
 
 **App-wide**
 - `BrandingProvider` (in `AppProviders`): loads public branding when signed out and effective branding when signed in. It caches per host in `localStorage` so the first paint has no flash of the wrong brand, and it shows a preview banner while "Preview in app" is on.
+- **The HaiVE admin panel (`/Admin-haive`) does not exist on a custom domain**, co-branded or white label: every address under it, sign-in included, shows the ordinary "page not found" in that domain's look (`AdminRoutes`). On the platform's own address it always has HaiVE's look, whichever customer is signed in to the same browser. If the domain check fails, the panel opens, so a branding fault can't lock HaiVE's administrators out. The server enforces the same thing itself; see §11.
+- `keepBrandText` (white label only): shows the product name instead of "Haive" / "HaiVE AI" in page text, labels and placeholders, before it is painted.
+  - It changes **only the app's own sentences**, listed in `features/branding/brandCopy.json`. `scripts/build-brand-copy.mjs` collects them from the frontend, backend and python-agent code; it runs in `npm run build`, or by hand with `npm run brand:copy`. Customer, CRM and message content is left exactly as it was written.
+  - A fragment too short to recognise (`` `Haive: ${x}` ``) is reported by the script and fails `brandCopy.test.ts`: write it with `brandText()`.
+  - Mark an element `data-brand-keep` to leave it alone (the "Powered by HaiVE" credit does).
+- **Missing images:** a logo or icon that isn't set, or doesn't load, is replaced by the product's name and initial in its own colour, never by HaiVE's logo in white label.
+- **First visit to a custom domain:** the app waits up to 3 seconds for the branding behind a plain spinner instead of showing HaiVE's look first. This needs `VITE_SITE_URL`, which tells the app which address is HaiVE's own.
+- **The Dialer (`/dialer/`)** uses the same `BrandingProvider` with its own way of applying it (`dialer/lib/brand.ts`): the brand's colour (adjusted to stay readable in its light and dark looks), name, tab icon and, in white label, the name and icon it gets on the home screen. Someone who installed it before keeps the old icon until they install it again.
+- `brandedNavGroups`: one source for navigation labels, used by the sidebar, the breadcrumb and quick actions. `BrandSymbol`: the small mark where HaiVE's logo used to be fixed.
+- White-label domains never show HaiVE's website pages; `/terms` and `/privacy` go to the organization's own pages when it has published them.
 - `Logo`, `Sidebar`, `SidebarNav` (label overrides, hidden items, product name), and `AuthLayout` (title, welcome text, sign-in image, Powered-by).
 
 **Settings page** (lazy chunk of about 55 kB):
@@ -186,7 +196,7 @@ The PDF exports (tasks and EOD, deals, finance, royalty, email analytics) and th
 - Removal frees the name immediately; host caches are cleared.
 - Platform admins can release a domain from any organization.
 
-**The hostname never authorizes anything.** It only selects the pre-login look. Signing in still checks the account, and every API call is scoped by the JWT's organization.
+**The hostname never grants anything.** It only selects the pre-login look. Signing in still checks the account, and every API call is scoped by the JWT's organization.
 
 ## 10. Entitlements
 
@@ -239,6 +249,12 @@ Enforcement happens in four places:
 - Concurrency: the branding draft uses a revision and the AI configuration a version, so a stale save returns 409 and is never silently overwritten.
 - Audit: every change is recorded with who made it and what changed.
 - Prompt injection: the organization's text is fenced and neutralized, and always placed after the platform rules.
+
+**The admin panel (`/Admin-haive`)**
+- Every admin API is behind `AdminJwtAuthGuard`: a separate HaiVE admin account, read again from the database on every request. An organization's login, its owner's included, gets 401. Support Admins can read but not change.
+- On top of that, `AdminHostGuard` (global) makes every admin API, signing in included, answer 404 when the request came through a customer's or partner's verified domain, or from a page on one. New admin controllers are covered without doing anything. A suspended domain still counts; an unverified claim doesn't, so nobody can lock HaiVE out by listing its address.
+- The domain check is an extra layer. A program can send any `Host`, so what protects the data is the admin login.
+- `auth/admin-access.e2e.spec.ts` calls every admin route the code declares, with no login and as an organization owner.
 
 ## 12. Test results
 
@@ -340,6 +356,9 @@ Without this, Nginx holds one certbot certificate (the platform's). It presents 
 
 **Theming and navigation**
 - **No app-wide dark mode.** Themes are light-surface themes; only the sidebar can be dark or light.
+- **A record whose whole text is one of the app's own short labels** (exactly "Haive", "Haive CRM"…) is shown with the product name in white label. The stored data is unchanged, and any other text is left alone.
+- **Link previews** (chat apps, social sites) of a custom domain show HaiVE's title and description: those crawlers read `index.html` without running the app. Fixing it needs the page's head to be filled in per domain by the server.
+- **The installed Dialer on iPhone** has no launch picture in white label, and a fixed short name, "Dialer".
 - **Hiding a navigation item only tidies the menu.** The page is still reachable by URL; access is decided by roles and permissions, as before.
 
 **Email**

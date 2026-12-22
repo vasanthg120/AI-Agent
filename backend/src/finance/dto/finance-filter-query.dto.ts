@@ -62,6 +62,16 @@ export class FinanceFilterQueryDto {
   expenseCategory?: string[];
 
   @IsOptional()
+  @Transform(splitCsv)
+  @IsArray()
+  @Matches(/^[A-Za-z]{3}$/, { each: true, message: 'currency must be 3-letter codes' })
+  currency?: string[];
+
+  @IsOptional()
+  @IsIn(['invoice', 'credit_note'])
+  documentKind?: 'invoice' | 'credit_note';
+
+  @IsOptional()
   @IsIn(['needs_review', 'reviewed'])
   reviewStatus?: 'needs_review' | 'reviewed';
 

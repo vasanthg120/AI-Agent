@@ -50,6 +50,8 @@ const oneLine = (value: string | undefined | null, max: number) => neutralizeTen
 
 export interface OrgContextInput {
   organizationName: string;
+  /** The product's name, in white label only: what the assistant calls itself and the app. */
+  productName?: string;
   industry?: {
     template: IndustryTemplate;
     terminology: Record<string, string>;
@@ -116,6 +118,12 @@ export function renderOrgContext(input: OrgContextInput): string | null {
   }
 
   const brief = input.knowledge?.brief ? neutralizeTenantText(input.knowledge.brief, BRIEF_MAX_CHARS) : '';
+  const product = oneLine(input.productName, 60).replace(/["“”]/g, '');
+  if (product) {
+    profile.push(
+      `Product name: this application is called "${product}". Call yourself and the application that (or the assistant name given below, for yourself), and never "Haive" or "HaiVE" — except where a record or message you quote contains that word.`,
+    );
+  }
   if (input.knowledge?.available || brief) profile.push(KNOWLEDGE_RULES);
   if (brief) tenant.push(`About the business (summarized from its Business Knowledge; details are in the knowledge base):\n${brief}`);
 

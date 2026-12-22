@@ -60,6 +60,15 @@ export function readableTextOn(hex: string): '#ffffff' | '#070707' {
   return contrastRatio('#ffffff', hex) >= contrastRatio('#070707', hex) ? '#ffffff' : '#070707';
 }
 
+/**
+ * Text on a gradient between two colours: white, as the app's buttons are drawn,
+ * unless an end is too light for it; then whichever reads better at the worse end.
+ */
+export function readableTextOnGradient(from: string, to: string): '#ffffff' | '#070707' {
+  const worst = (text: string) => Math.min(contrastRatio(text, from), contrastRatio(text, to));
+  return worst('#ffffff') >= 2.5 || worst('#ffffff') >= worst('#070707') ? '#ffffff' : '#070707';
+}
+
 /** Mixes two #rrggbb colours: `weight` (0–1) of `a`, the rest of `b`. Returns #rrggbb. */
 export function mixHex(a: string, b: string, weight: number): string {
   const x = parseInt(a.slice(1), 16);
@@ -127,6 +136,7 @@ export function themeVariables(theme: BrandTheme): Record<string, string> {
     '--color-accent-muted': mixHex(p.primary, p.surface, 0.22),
     '--color-accent-contrast': readableTextOn(p.primary),
     '--color-text-inverse': readableTextOn(p.accent),
+    '--color-gradient-contrast': readableTextOnGradient(p.accent, p.secondary),
     '--color-bg-app': p.background,
     // Despite the name, the chat's right panel: it stays on the surface colour.
     '--color-bg-sidebar': p.surface,
@@ -203,12 +213,21 @@ export function applyBranding(branding: EffectiveBranding | null, root: HTMLElem
     document.title = branding?.documentTitle ?? DEFAULT_TITLE;
     const favicon = branding?.assets.faviconUrl;
     // A draft's favicon needs the session; browsers fetch favicons without it.
-    setFavicon(favicon && !isPrivateAssetPath(favicon) ? assetSrc(favicon) : DEFAULT_FAVICON);
+    setFavicon(favicon && !isPrivateAssetPath(favicon) ? assetSrc(favicon) : branding?.mode === 'white_label' ? initialIcon(branding) : DEFAULT_FAVICON);
   }
 }
 
 const DEFAULT_TITLE = 'HaiVE AI — Enterprise AI Agent Platform';
 const DEFAULT_FAVICON = '/haive-logo.png';
+
+/** The product's initial in its colour, as a tab icon for white label without one of its own. */
+function initialIcon({ applicationName, theme }: EffectiveBranding): string {
+  const { accent } = theme.palette;
+  if (!HEX.test(accent)) return 'data:,';
+  const initial = applicationName.trim().charAt(0).toUpperCase().replace(/[<>&]/g, '');
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><rect width="32" height="32" rx="8" fill="${accent}"/><text x="16" y="23" text-anchor="middle" font-family="system-ui,sans-serif" font-size="19" font-weight="800" fill="${readableTextOn(accent)}">${initial}</text></svg>`;
+  return `data:image/svg+xml,${encodeURIComponent(svg)}`;
+}
 
 function setFavicon(href: string) {
   let link = document.querySelector<HTMLLinkElement>('link[rel="icon"]');
@@ -239,9 +258,25 @@ export function isPrivateAssetPath(path: string | undefined): boolean {
  * Only the platform's own name is replaced, and only where the organization
  * has asked to stand alone.
  */
-export function brandText(text: string, branding: EffectiveBranding | null): string {
+export function brandText(text: string, branding: Pick<EffectiveBranding, 'mode' | 'applicationName'> | null): string {
   if (!branding || branding.mode !== 'white_label') return text;
-  return text.replace(/\bHai[vV][eE](?: AI)?\b/g, branding.applicationName);
+  // A function, so a name containing "$&" is inserted as written.
+  return text.replace(/\bHai[vV][eE](?: AI)?\b/g, () => branding.applicationName);
+}
+
+/**
+ * The legal pages to link to: the organization's own where it published them.
+ * Otherwise HaiVE's, except in white label, which never points at HaiVE's website.
+ */
+export function legalLinks(branding: EffectiveBranding | null): { label: 'Terms' | 'Privacy'; href: string }[] {
+  const own = branding && branding.mode !== 'haive' ? branding.support : undefined;
+  const fallback = branding?.mode !== 'white_label';
+  const href = (url: string | undefined, page: string) => (url && /^https:\/\//i.test(url) ? url : fallback ? page : undefined);
+  const links = [
+    { label: 'Terms' as const, href: href(own?.termsUrl, '/terms') },
+    { label: 'Privacy' as const, href: href(own?.privacyUrl, '/privacy') },
+  ];
+  return links.filter((l): l is { label: 'Terms' | 'Privacy'; href: string } => !!l.href);
 }
 
 /** HaiVE's own theme — exactly styles/variables.css (and the server's HAIVE_THEME). */

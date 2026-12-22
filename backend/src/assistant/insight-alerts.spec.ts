@@ -41,6 +41,12 @@ describe('insightMessages', () => {
     expect(m.focus).toContain('counted from the records');
   });
 
+  it('speaks as the organization’s own product in white label', () => {
+    const [m] = insightMessages([insight()], metrics, NOW, 'Acme AI');
+    expect(m.label).toBe('Acme AI noticed · T.Nagar');
+    expect(JSON.stringify(m)).not.toMatch(/haive/i);
+  });
+
   it('stays quiet about medium, positive, old or already-alerted findings', () => {
     expect(
       insightMessages(

@@ -83,7 +83,7 @@
 }
 
 .cycleToggle :global([role='tab'][aria-selected='true']) {
-  color: #ffffff;
+  color: var(--color-gradient-contrast);
   background: var(--billing-accent-color, var(--gradient-accent, var(--color-accent)));
 }
 
@@ -247,7 +247,7 @@
   flex-shrink: 0;
   border-radius: 50%;
   background: var(--billing-accent-color, var(--color-accent));
-  color: #ffffff;
+  color: var(--color-text-inverse);
 }
 
 .planCardFeatured .featureCheck {

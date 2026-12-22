@@ -1,12 +1,12 @@
 import { createHash, randomUUID } from 'crypto';
 import { HttpService } from '@nestjs/axios';
-import { BadRequestException, HttpException, Injectable, Logger, NotFoundException, OnModuleInit, Optional, UnprocessableEntityException } from '@nestjs/common';
+import { BadRequestException, HttpException, Injectable, Logger, NotFoundException, OnModuleInit, Optional, ServiceUnavailableException, UnprocessableEntityException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { Cron, CronExpression } from '@nestjs/schedule';
 import { JwtService } from '@nestjs/jwt';
 import { InjectModel } from '@nestjs/mongoose';
 import { AxiosError } from 'axios';
-import { Model } from 'mongoose';
+import { FilterQuery, Model } from 'mongoose';
 import FormData from 'form-data';
 import { firstValueFrom } from 'rxjs';
 import { AuditService } from '../audit/audit.service';
@@ -371,6 +371,23 @@ export class BusinessKnowledgeDocumentsService implements OnModuleInit {
 
   async update(id: string, organizationId: string, userId: string, dto: UpdateBusinessKnowledgeDocumentDto) {
     const { reviewDueAt, ...rest } = dto;
+    if (dto.audience !== undefined || dto.department !== undefined) {
+      const before = await this.findOne(id, organizationId);
+      const after = { ...before.toObject(), ...rest } as BusinessKnowledgeDocument;
+      if (after.audience === 'department_restricted' && !after.department?.trim()) {
+        throw new BadRequestException('Choose the department this document is limited to.');
+      }
+      // Who may read it is enforced on its searchable passages, so those change first: a document is never
+      // shown as restricted while the AI can still use it freely.
+      if (before.vectorDocumentId) {
+        try {
+          await this.callPython('/business-knowledge/documents/relabel', organizationId, userId, { documentId: before.vectorDocumentId, ...this.labels(after) });
+        } catch (err) {
+          this.logger.error(`Changing who may read ${id} failed: ${upstreamMessage(err)}`);
+          throw new ServiceUnavailableException('HaiVE’s AI service isn’t answering, so who this document is for couldn’t be changed. Nothing was changed; please try again.');
+        }
+      }
+    }
     const updated = await this.documentModel
       .findOneAndUpdate(
         { _id: id, organizationId },
@@ -388,7 +405,7 @@ export class BusinessKnowledgeDocumentsService implements OnModuleInit {
       .exec();
     if (!updated) throw new NotFoundException('Business knowledge document not found');
     // The labels stored with its vectors (what the AI sees beside each passage) follow the new details.
-    if (updated.vectorDocumentId && (dto.title !== undefined || dto.assetType !== undefined || dto.department !== undefined || dto.audience !== undefined)) {
+    if (updated.vectorDocumentId && (dto.title !== undefined || dto.assetType !== undefined)) {
       await this.callPython('/business-knowledge/documents/relabel', organizationId, userId, { documentId: updated.vectorDocumentId, ...this.labels(updated) }).catch((err) =>
         this.logger.error(`Relabelling ${id} failed: ${upstreamMessage(err)}`),
       );
@@ -411,8 +428,8 @@ export class BusinessKnowledgeDocumentsService implements OnModuleInit {
 
   // --------------------------------------------------------------- reading
 
-  async listFiltered(organizationId: string, query: BusinessKnowledgeDocumentListQueryDto) {
-    const match = buildBusinessKnowledgeDocumentMatchStage(organizationId, query);
+  async listFiltered(organizationId: string, query: BusinessKnowledgeDocumentListQueryDto, readable: FilterQuery<BusinessKnowledgeDocument> = {}) {
+    const match = { $and: [buildBusinessKnowledgeDocumentMatchStage(organizationId, query), readable] };
     const page = query.page ?? 1;
     const pageSize = query.pageSize ?? 25;
     const sortBy = query.sortBy ?? 'createdAt';
@@ -431,8 +448,8 @@ export class BusinessKnowledgeDocumentsService implements OnModuleInit {
     return { items, total, page, pageSize };
   }
 
-  async findOne(id: string, organizationId: string): Promise<BusinessKnowledgeDocumentDocument> {
-    const doc = await this.documentModel.findOne({ _id: id, organizationId }).exec();
+  async findOne(id: string, organizationId: string, readable: FilterQuery<BusinessKnowledgeDocument> = {}): Promise<BusinessKnowledgeDocumentDocument> {
+    const doc = await this.documentModel.findOne({ _id: id, organizationId, ...readable }).exec();
     if (!doc) throw new NotFoundException('Business knowledge document not found');
     return doc;
   }

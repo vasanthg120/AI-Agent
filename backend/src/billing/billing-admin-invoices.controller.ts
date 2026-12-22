@@ -5,6 +5,7 @@ import { createBrandedDocument, finalizePagedDocument } from '../common/pdf/bran
 import { BillingAdminInvoicesService } from './billing-admin-invoices.service';
 import { BillingInvoicePdfService } from './billing-invoice-pdf.service';
 import { BillingInvoiceService } from './billing-invoice.service';
+import { OrganizationNamesService } from './organization-names.service';
 import { VoidInvoiceDto } from './dto/void-invoice.dto';
 import { PermissionExempt } from '../common/permissions/permission.decorator';
 
@@ -20,11 +21,23 @@ export class BillingAdminInvoicesController {
     private adminInvoicesService: BillingAdminInvoicesService,
     private invoiceService: BillingInvoiceService,
     private invoicePdfService: BillingInvoicePdfService,
+    private organizationNames: OrganizationNamesService,
   ) {}
 
   @Get()
-  list(@Query('organizationId') organizationId?: string, @Query('status') status?: string, @Query('limit') limit?: string) {
-    return this.adminInvoicesService.list({ organizationId, status, limit: limit ? Number.parseInt(limit, 10) : undefined });
+  async list(
+    @Query('organizationId') organizationId?: string,
+    @Query('status') status?: string,
+    @Query('limit') limit?: string,
+    @Query('search') search?: string,
+  ) {
+    const invoices = await this.adminInvoicesService.list({
+      organizationId,
+      organizationIds: search?.trim() ? await this.organizationNames.idsMatching(search) : undefined,
+      status,
+      limit: limit ? Number.parseInt(limit, 10) : undefined,
+    });
+    return this.organizationNames.attach(invoices.map((i) => i.toObject()));
   }
 
   @Get(':id')

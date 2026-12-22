@@ -19,7 +19,9 @@ export type InsightKind =
   | 'call_review'
   | 'call_highlight'
   | 'call_trend'
-  | 'overdue_follow_ups';
+  | 'overdue_follow_ups'
+  | 'low_margin_quotes'
+  | 'overdue_bills';
 
 export type InsightPriority = 'critical' | 'high' | 'medium' | 'low';
 // risk: something is going wrong; opportunity: something can be won; positive: something went well.
@@ -33,7 +35,7 @@ export interface Evidence {
   label: string;
   value: string;
   // Which records it comes from.
-  source: 'deals' | 'quotes' | 'emails' | 'calls' | 'tasks' | 'sync' | 'revenue';
+  source: 'deals' | 'quotes' | 'emails' | 'calls' | 'tasks' | 'sync' | 'revenue' | 'finance';
   // Where to open it in HaiVE.
   link?: string;
   // The record's id (a deal, a call, a quotation…).

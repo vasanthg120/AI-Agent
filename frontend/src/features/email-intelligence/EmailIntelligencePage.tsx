@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
-import { keepPreviousData, useInfiniteQuery, useQuery, useQueryClient } from '@tanstack/react-query';
+import { keepPreviousData, useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type { InfiniteData } from '@tanstack/react-query';
 import toast from 'react-hot-toast';
 import clsx from 'clsx';
@@ -17,6 +17,7 @@ import { useLiveData } from '@/hooks/useLiveData';
 import { isAiRoleAccount } from '@/utils/access';
 import { ROUTES } from '@/constants/routes';
 import {
+  INBOX_BOXES,
   emailIntelligenceService,
   type EmailInboxCounts,
   type EmailIntelligenceItem,
@@ -63,6 +64,17 @@ function presetRange(preset: DatePreset): DateRange {
   return {};
 }
 
+// What to look at across all the boxes: who has to act next, or what is late.
+type Focus = 'ESCALATED' | 'OVERDUE' | 'WAITING_FOR_APPROVAL' | 'DRAFT_AVAILABLE' | 'NEEDS_RESPONSE';
+const FOCUS_OPTIONS: { value: Focus; label: string; empty: string }[] = [
+  { value: 'ESCALATED', label: 'Escalated', empty: 'No email is waiting for a person’s decision.' },
+  { value: 'OVERDUE', label: 'Past response time', empty: 'Nothing is past its response time.' },
+  { value: 'WAITING_FOR_APPROVAL', label: 'Approved, not sent', empty: 'No approved reply is waiting to be sent.' },
+  { value: 'DRAFT_AVAILABLE', label: 'Draft ready to check', empty: 'No draft is waiting to be checked.' },
+  { value: 'NEEDS_RESPONSE', label: 'Nothing written yet', empty: 'Every waiting email has a draft.' },
+];
+const focusQuery = (focus: Focus) => (focus === 'OVERDUE' ? { overdue: true } : { action: focus });
+
 type SortKey = 'urgency' | 'newest' | 'oldest';
 const SORT_OPTIONS: { value: SortKey; label: string }[] = [
   { value: 'urgency', label: 'Most urgent first' },
@@ -83,6 +95,11 @@ export function EmailIntelligencePage() {
   const currentUser = useAuthStore((state) => state.user);
   // null = "automatic": New enquiries, or Need to reply when there are no new enquiries — until the person picks a box.
   const [boxChoice, setBoxChoice] = useState<InboxBox | null>(null);
+  const [focus, setFocus] = useState<Focus | null>(null);
+  const openBox = (next: InboxBox) => {
+    setFocus(null);
+    setBoxChoice(next);
+  };
   const [range, setRange] = useState<DateRange>({});
   const [datePreset, setDatePreset] = useState<DatePreset>('all');
   const [section, setSection] = useState<Section>('inbox');
@@ -128,7 +145,7 @@ export function EmailIntelligencePage() {
   });
   const box: InboxBox =
     boxChoice ?? (counts?.boxes && counts.boxes.new_enquiries === 0 && counts.boxes.to_reply > 0 ? 'to_reply' : 'new_enquiries');
-  const actionBox = ACTION_BOXES.includes(box);
+  const actionBox = focus !== null || ACTION_BOXES.includes(box);
   const sort: SortKey = sortChoice ?? (actionBox ? 'urgency' : 'newest');
 
   // Every filter is applied server-side (real receivedAt/text filtering, real
@@ -143,8 +160,8 @@ export function EmailIntelligencePage() {
     hasNextPage,
     isFetchingNextPage,
   } = useInfiniteQuery({
-    queryKey: [QUERY_ROOT, 'list', box, sort, filters],
-    queryFn: ({ pageParam }) => emailIntelligenceService.list({ ...filters, box, sort, limit: PAGE_SIZE, skip: pageParam }),
+    queryKey: [QUERY_ROOT, 'list', focus ?? box, sort, filters],
+    queryFn: ({ pageParam }) => emailIntelligenceService.list({ ...filters, ...(focus ? focusQuery(focus) : { box }), sort, limit: PAGE_SIZE, skip: pageParam }),
     initialPageParam: 0,
     getNextPageParam: (lastPage, allPages) => (lastPage.length === PAGE_SIZE ? allPages.length * PAGE_SIZE : undefined),
     refetchInterval: 60_000,
@@ -195,14 +212,16 @@ export function EmailIntelligencePage() {
 
     if (after) {
       for (const query of queryClient.getQueryCache().findAll({ queryKey: [QUERY_ROOT, 'list'] })) {
-        const cachedBox = query.queryKey[2] as InboxBox;
+        const cachedBox = query.queryKey[2] as InboxBox | Focus;
+        // A list across boxes keeps the row until it is read again.
+        const keeps = cachedBox === after || !INBOX_BOXES.includes(cachedBox as InboxBox);
         queryClient.setQueryData<InfiniteData<EmailIntelligenceItem[], number>>(
           query.queryKey,
           (old) =>
             old && {
               ...old,
               pages: old.pages.map((page) =>
-                cachedBox === after
+                keeps
                   ? page.map((row) => (row._id === updated._id ? updated : row))
                   : page.filter((row) => row._id !== updated._id),
               ),
@@ -246,6 +265,17 @@ export function EmailIntelligencePage() {
     };
   }, [queryClient]);
 
+  const retryUnstored = useMutation({
+    mutationFn: () => emailIntelligenceService.retryUnstored(),
+    onSuccess: (result) => {
+      if (result.alreadyRunning) toast('Your mailbox is being read right now. These emails are tried again after it.');
+      else if (result.failedCount) toast.error('Some emails still could not be saved.');
+      else toast.success('Those emails are saved now.');
+      void queryClient.invalidateQueries({ queryKey: [QUERY_ROOT] });
+    },
+    onError: (err) => toast.error(extractErrorMessage(err)),
+  });
+
   // New drafts were written in the background: show them.
   const refreshLists = useCallback(() => void queryClient.invalidateQueries({ queryKey: [QUERY_ROOT] }), [queryClient]);
 
@@ -260,7 +290,8 @@ export function EmailIntelligencePage() {
 
   // Hidden while the counts still belong to the previous filters, so the line
   // never pairs a fresh list with a stale total.
-  const total = countsStale ? undefined : counts?.boxes?.[box];
+  const focusCount = (f: Focus) => (f === 'OVERDUE' ? counts?.overdue : counts?.actions?.[f]);
+  const total = countsStale ? undefined : focus ? focusCount(focus) : counts?.boxes?.[box];
   const allCaughtUp = ACTION_BOXES.every((b) => (counts?.boxes?.[b] ?? 0) === 0);
   const filtersActive = debouncedSearch !== '' || range.dateFrom !== undefined || range.dateTo !== undefined;
   const clearFilters = () => {
@@ -329,13 +360,15 @@ export function EmailIntelligencePage() {
             counts={countsStale ? undefined : counts}
             drafts={draftSummary}
             followUpsDue={followUpsDue}
-            onOpenBox={setBoxChoice}
+            onOpenBox={openBox}
             onFollowUps={() => setSection('follow_ups')}
             onRetry={live.refresh}
             retrying={live.busy}
+            onRetryUnstored={() => retryUnstored.mutate()}
+            retryingUnstored={retryUnstored.isPending}
           />
 
-          <InboxBoxes counts={counts?.boxes} active={box} onChange={setBoxChoice} />
+          <InboxBoxes counts={counts?.boxes} active={focus ? null : box} onChange={openBox} />
 
           <ReplyAssistBar onDrafted={refreshLists} />
 
@@ -398,6 +431,20 @@ export function EmailIntelligencePage() {
                 </option>
               ))}
             </select>
+            <select
+              className={styles.select}
+              aria-label="Show"
+              value={focus ?? ''}
+              onChange={(e) => setFocus((e.target.value || null) as Focus | null)}
+            >
+              <option value="">Any status</option>
+              {FOCUS_OPTIONS.map((o) => (
+                <option key={o.value} value={o.value}>
+                  {o.label}
+                  {focusCount(o.value) === undefined ? '' : ` (${focusCount(o.value)})`}
+                </option>
+              ))}
+            </select>
             {items && total !== undefined && (
               <span className={clsx(styles.listItemMeta, styles.filterCount)} aria-live="polite">
                 {items.length} of {total}
@@ -420,11 +467,13 @@ export function EmailIntelligencePage() {
                 emptyTitle={
                   filtersActive
                     ? 'No matching emails'
-                    : actionBox && allCaughtUp
-                      ? "You're all caught up"
-                      : `${BOX_META[box].label}: none`
+                    : focus
+                      ? 'Nothing here'
+                      : actionBox && allCaughtUp
+                        ? "You're all caught up"
+                        : `${BOX_META[box].label}: none`
                 }
-                emptyMessage={filtersActive ? 'No emails match your search or dates.' : BOX_META[box].empty}
+                emptyMessage={filtersActive ? 'No emails match your search or dates.' : focus ? FOCUS_OPTIONS.find((o) => o.value === focus)!.empty : BOX_META[box].empty}
                 celebrate={!filtersActive && actionBox && allCaughtUp}
                 onSelect={setSelected}
               />

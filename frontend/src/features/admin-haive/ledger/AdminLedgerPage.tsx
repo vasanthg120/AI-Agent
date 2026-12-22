@@ -5,7 +5,9 @@ import { Badge, DateRangeControl, Dropdown, Input, Skeleton, type DateRange } fr
 import { billingAdminService, type AdminWalletTransaction } from '@/services/billingAdminService';
 import { extractErrorMessage } from '@/utils/errors';
 import { formatFullDate } from '@/utils/date';
+import { OrganizationCell } from '../components/OrganizationCell';
 import shared from '../adminShared.module.css';
+import { statusLabel } from '@/utils/format';
 
 const TRANSACTION_TYPES = [ 
   'FREE_TRIAL',
@@ -35,7 +37,7 @@ const TYPE_VARIANT: Record<string, 'success' | 'danger' | 'accent' | 'neutral'> 
 // written, filtered but never recomputed. This IS the source of truth for
 // explaining a wallet's balance; nothing here is a derived/estimated figure.
 export function AdminLedgerPage() {
-  const [organizationId, setOrganizationId] = useState('');
+  const [search, setSearch] = useState('');
   const [type, setType] = useState<string | undefined>(undefined);
   const [range, setRange] = useState<DateRange>({});
   const [rows, setRows] = useState<AdminWalletTransaction[]>([]);
@@ -46,7 +48,7 @@ export function AdminLedgerPage() {
       setLoading(true);
       billingAdminService
         .listTransactions({
-          organizationId: organizationId || undefined,
+          search: search.trim() || undefined,
           type,
           dateFrom: range.dateFrom,
           dateTo: range.dateTo,
@@ -57,7 +59,7 @@ export function AdminLedgerPage() {
         .finally(() => setLoading(false));
     }, 250);
     return () => clearTimeout(timeout);
-  }, [organizationId, type, range]);
+  }, [search, type, range]);
 
   return (
     <div className={shared.page}>
@@ -71,20 +73,21 @@ export function AdminLedgerPage() {
       <div className={shared.toolbar}>
         <Input
           className={shared.searchInput}
-          placeholder="Filter by organization id..."
+          placeholder="Search by organization…"
+          aria-label="Search by organization"
           leftIcon={<FiSearch />}
-          value={organizationId}
-          onChange={(event) => setOrganizationId(event.target.value)}
+          value={search}
+          onChange={(event) => setSearch(event.target.value)}
         />
         <Dropdown
           trigger={
-            <button type="button" className={shared.mono} style={{ padding: '8px 12px', border: '1px solid var(--color-border)', borderRadius: 'var(--radius-md)', background: 'var(--color-bg-surface-elevated)', color: 'var(--color-text-primary)' }}>
-              {type ?? 'All types'}
+            <button type="button" style={{ padding: '8px 12px', border: '1px solid var(--color-border)', borderRadius: 'var(--radius-md)', background: 'var(--color-bg-surface-elevated)', color: 'var(--color-text-primary)', fontSize: 'var(--text-sm)' }}>
+              {type ? statusLabel(type.toLowerCase()) : 'All types'}
             </button>
           }
           items={[
             { id: 'all', label: 'All types', onSelect: () => setType(undefined) },
-            ...TRANSACTION_TYPES.map((t) => ({ id: t, label: t, onSelect: () => setType(t) })),
+            ...TRANSACTION_TYPES.map((t) => ({ id: t, label: statusLabel(t.toLowerCase()), onSelect: () => setType(t) })),
           ]}
         />
         <DateRangeControl value={range} onChange={setRange} />
@@ -122,9 +125,9 @@ export function AdminLedgerPage() {
               rows.map((row) => (
                 <tr key={row._id}>
                   <td>{formatFullDate(row.createdAt)}</td>
-                  <td className={shared.mono}>{row.organizationId}</td>
+                  <OrganizationCell id={row.organizationId} name={row.organizationName} />
                   <td>
-                    <Badge variant={TYPE_VARIANT[row.type] ?? 'neutral'}>{row.type}</Badge>
+                    <Badge variant={TYPE_VARIANT[row.type] ?? 'neutral'}>{statusLabel(row.type.toLowerCase())}</Badge>
                   </td>
                   <td>
                     {row.amountCredits > 0 ? '+' : ''}

@@ -99,6 +99,20 @@ const domainOf = (address: string) => address.trim().toLowerCase().split('@')[1]
 // a customer message with no reply after it, our own "I'll get back to you"
 // with nothing sent since, a reply the customer never answered — not from
 // whether a message is marked read.
+interface HistoryFetch<T> {
+  connected: boolean;
+  messages: T[];
+  /** The window held more than one answer carries. */
+  truncated: boolean;
+  /** How far back this answer reached. */
+  oldest?: string | null;
+  mailboxAddresses?: string[];
+}
+
+// How many answers (of up to 5,000 messages each) one import asks for. An
+// import that still has more says so, and loading a shorter or later window goes on.
+const MAX_HISTORY_PARTS = 10;
+
 @Injectable()
 export class EmailHistoryService {
   private readonly logger = new Logger(EmailHistoryService.name);
@@ -208,16 +222,32 @@ export class EmailHistoryService {
 
   // ---- history import ------------------------------------------------------------
 
-  private async fetchHistory<T>(
-    userId: string,
-    folder: 'inbox' | 'sent',
-    since: string,
-  ): Promise<{ connected: boolean; messages: T[]; truncated: boolean; mailboxAddresses?: string[] }> {
+  private async fetchHistory<T extends { id: string }>(userId: string, folder: 'inbox' | 'sent', since: string): Promise<HistoryFetch<T>> {
+    // One answer holds the newest few thousand messages of the window. While
+    // there are more, ask again for what came before the oldest of them (that
+    // second included: several messages can share it).
+    const all = await this.fetchHistoryPart<T>(userId, folder, since);
+    const seen = new Set(all.messages.map((m) => m.id));
+    for (let part = 1; all.truncated && all.oldest && part < MAX_HISTORY_PARTS; part += 1) {
+      const until = new Date(new Date(all.oldest).getTime() + 1000).toISOString();
+      const older = await this.fetchHistoryPart<T>(userId, folder, since, until);
+      if (!older.connected) break;
+      for (const message of older.messages) if (!seen.has(message.id)) all.messages.push(message);
+      for (const message of older.messages) seen.add(message.id);
+      const moved = !!older.oldest && older.oldest < all.oldest;
+      all.truncated = older.truncated;
+      if (!moved) break;
+      all.oldest = older.oldest;
+    }
+    return all;
+  }
+
+  private async fetchHistoryPart<T>(userId: string, folder: 'inbox' | 'sent', since: string, until?: string): Promise<HistoryFetch<T>> {
     const token = this.jwt.sign({ sub: userId }, { expiresIn: '10m' });
     try {
       const { data } = await firstValueFrom(
-        this.http.get<{ connected: boolean; messages: T[]; truncated: boolean; mailboxAddresses?: string[] }>(`${this.pythonAgentUrl}/outlook/history`, {
-          params: { folder, since },
+        this.http.get<HistoryFetch<T>>(`${this.pythonAgentUrl}/outlook/history`, {
+          params: { folder, since, ...(until ? { until } : {}) },
           headers: { Authorization: `Bearer ${token}` },
           timeout: 300_000,
         }),

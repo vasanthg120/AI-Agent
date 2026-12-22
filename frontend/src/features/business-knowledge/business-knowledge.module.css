@@ -325,7 +325,7 @@
   padding: var(--space-3) var(--space-3) var(--space-3) var(--space-5);
   border-radius: var(--radius-lg);
   background: var(--brand-bg-primary);
-  color: var(--color-text-inverse);
+  color: var(--brand-surface-light);
   box-shadow: var(--shadow-lg);
 }
 

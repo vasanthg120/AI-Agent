@@ -8,8 +8,10 @@ import {
   type UsageReport,
 } from '@/services/partnerAdminService';
 import { apiError, formatDate, isoDay, MoneyByCurrency } from './partnerShared';
+import { OrganizationCell } from '../components/OrganizationCell';
 import shared from '../adminShared.module.css';
 import styles from './partners.module.css';
+import { formatCurrency, statusLabel } from '@/utils/format';
 
 const daysAgo = (n: number) => isoDay(new Date(Date.now() - n * 86_400_000));
 
@@ -106,7 +108,7 @@ export function PartnerReportsTab({ partnerId, view }: { partnerId: string; view
                         <td>{o.name}</td>
                         <td>{o.creditsConsumed.toLocaleString()}</td>
                         <td>{o.requests.toLocaleString()}</td>
-                        <td>${o.providerCostUsd.toFixed(2)}</td>
+                        <td>{formatCurrency(o.providerCostUsd)}</td>
                       </tr>
                     ))}
                   </tbody>
@@ -179,7 +181,7 @@ export function PartnerReportsTab({ partnerId, view }: { partnerId: string; view
                         <td>{s.organizationName}</td>
                         <td>{s.planName ?? s.planId}</td>
                         <td>
-                          <Badge variant={s.status === 'active' ? 'success' : 'warning'}>{s.status}</Badge>
+                          <Badge variant={s.status === 'active' ? 'success' : 'warning'}>{statusLabel(s.status)}</Badge>
                         </td>
                         <td>{s.amount != null && s.currency ? <MoneyByCurrency values={{ [s.currency]: s.amount }} /> : '—'}</td>
                         <td>{formatDate(s.currentPeriodEnd)}</td>
@@ -212,13 +214,13 @@ export function PartnerReportsTab({ partnerId, view }: { partnerId: string; view
                     {revenue.payments.map((p) => (
                       <tr key={p.id}>
                         <td>{formatDate(p.createdAt)}</td>
-                        <td className={shared.mono}>{p.organizationId}</td>
+                        <OrganizationCell id={p.organizationId} name={p.organizationName} />
                         <td>
                           <MoneyByCurrency values={{ [p.currency]: p.amount }} />
                           {p.simulated && ' (simulated)'}
                         </td>
                         <td>{p.refundedAmount ? <MoneyByCurrency values={{ [p.currency]: p.refundedAmount }} /> : '—'}</td>
-                        <td>{p.status}</td>
+                        <td>{statusLabel(p.status)}</td>
                       </tr>
                     ))}
                   </tbody>

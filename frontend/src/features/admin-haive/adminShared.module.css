@@ -29,10 +29,19 @@
   align-items: center;
   gap: var(--space-3);
   flex-wrap: wrap;
+  min-width: 0;
 }
 
-.searchInput {
+/* Fields sit side by side in a toolbar; on their own they fill the row. */
+.toolbar > div {
+  width: auto;
+  min-width: 0;
+  max-width: 100%;
+}
+
+input.searchInput {
   width: 240px;
+  max-width: 100%;
 }
 
 .tableWrap {
@@ -60,6 +69,13 @@
   padding: 12px;
   border-bottom: 1px solid var(--color-border);
   vertical-align: middle;
+}
+
+/* On a phone the table scrolls sideways instead of breaking dates and IDs over several lines. */
+@media (max-width: 900px) {
+  .table td:not([colspan]) {
+    white-space: nowrap;
+  }
 }
 
 .tableRow {
@@ -91,15 +107,19 @@
   color: var(--color-text-muted);
 }
 
+.muted {
+  color: var(--color-text-muted);
+}
+
 .mono {
   font-family: var(--font-mono);
   font-size: var(--text-xs);
   color: var(--color-text-muted);
 }
 
+/* The line under the tabs is drawn by Tabs itself. */
 .tabsBar {
-  border-bottom: 1px solid var(--color-border);
-  padding-bottom: var(--space-1);
+  min-width: 0;
 }
 
 .backLink {

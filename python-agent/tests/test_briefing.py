@@ -9,7 +9,7 @@ class BriefingTest(unittest.TestCase):
     only from them, and keeps actual figures apart from forecasts and advice."""
 
     FACTS = {
-        "person": {"firstName": "Vasanth", "sees": "all_businesses"},
+        "person": {"fullName": "Vasanth G", "sees": "all_businesses"},
         "language": "ta-IN",
         "businesses": [{"name": "T.Nagar", "currency": "INR", "revenueThisMonth": {"actual": 226851, "projectedMonthEnd": 400000}}],
         "notTracked": ["payments"],
@@ -31,6 +31,7 @@ class BriefingTest(unittest.TestCase):
         self.assertIn("ONLY the facts", briefing.BRIEFING_SYSTEM_PROMPT)
         self.assertIn("forecast", briefing.BRIEFING_SYSTEM_PROMPT)
         self.assertIn("If 'focus' is given", briefing.BRIEFING_SYSTEM_PROMPT)
+        self.assertIn("If 'productName' is given", briefing.BRIEFING_SYSTEM_PROMPT)
 
     def test_sends_the_facts_and_the_language_in_one_traced_call(self):
         out, calls = self.run_with({"spoken": " Good morning, Vasanth. ", "headline": "h", "points": [], "nextAction": {"text": "x", "why": "y"}, "suggestedQuestions": ["a"]})

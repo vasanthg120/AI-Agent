@@ -1,5 +1,6 @@
 import { BusinessBrief, BusinessBriefSchema } from '../business-knowledge/schemas/business-brief.schema';
 import { Global, Module } from '@nestjs/common';
+import { APP_GUARD } from '@nestjs/core';
 import { MongooseModule } from '@nestjs/mongoose';
 import { AgentRolesModule } from '../agent-roles/agent-roles.module';
 import { AuditModule } from '../audit/audit.module';
@@ -25,6 +26,7 @@ import { BrandingEntitlementService } from './branding-entitlement.service';
 import { BrandingEntitlementsSeed } from './branding-entitlements.seed';
 import { BrandingAdminController, BrandingPublicController, BrandingSessionController } from './branding.controller';
 import { BrandingService } from './branding.service';
+import { AdminHostGuard } from './domains/admin-host.guard';
 import { AdminCustomDomainController, CustomDomainController } from './domains/custom-domain.controller';
 import { CustomDomainService, DNS_ADDRESS_RESOLVER, DNS_TXT_RESOLVER, TLS_PROBER, systemAddressResolver, systemDnsResolver, systemTlsProber } from './domains/custom-domain.service';
 import { CertificateMonitorService } from './domains/certificate-monitor.service';
@@ -104,6 +106,8 @@ import { TenantBrandingResolver } from './tenant-branding.resolver';
     { provide: TLS_PROBER, useFactory: () => systemTlsProber() },
     { provide: DNS_ADDRESS_RESOLVER, useFactory: systemAddressResolver },
     CertificateMonitorService,
+    // Global: HaiVE's admin APIs don't answer on customers' domains, whichever module they are in.
+    { provide: APP_GUARD, useClass: AdminHostGuard },
     { provide: EMAIL_BRAND_RESOLVER, useExisting: TenantBrandingResolver },
   ],
   exports: [TenantBrandingResolver, CustomDomainService, BrandingEntitlementService, BrandingService, BrandingAssetsService, BrandingAuditService, BrandingEmailPreviewService, EMAIL_BRAND_RESOLVER, MongooseModule],

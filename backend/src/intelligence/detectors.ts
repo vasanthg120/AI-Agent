@@ -653,3 +653,135 @@ export function detectOverdueFollowUps(business: BusinessRef, tasks: OverdueTask
       };
     });
 }
+
+// ---- finance: margins and vendor bills ----------------------------------------------------
+
+/**
+ * One agreed customer quotation whose vendor costs are all known (Vendor
+ * Profitability's countedInTotals row: approved quote, every linked vendor
+ * document counted, same currency). Rows with costs still missing never come
+ * here: a margin worked out from part of the cost is too high, not low.
+ */
+export interface QuoteMargin {
+  id: string;
+  dealId?: string;
+  label: string;
+  customer: string;
+  currency: string;
+  quoteAmount: number;
+  vendorCost: number;
+  profit: number;
+  marginPct: number;
+}
+
+/** A vendor bill still owed past its due date (finance-calculations effectiveStatus 'overdue'). */
+export interface OverdueBill {
+  id: string;
+  vendor: string;
+  invoiceNumber?: string;
+  currency: string;
+  outstanding: number;
+  // "YYYY-MM-DD"; missing when the bill only says "overdue" and has no due date.
+  dueDate?: string;
+  // Part-paid with no amount recorded: outstanding is the full amount, an upper bound.
+  paidAmountUnknown: boolean;
+}
+
+export const FINANCE_THRESHOLDS = {
+  // Below this margin (%) an agreed quotation is flagged; at a loss it is high priority.
+  lowMarginPct: 5,
+  // A bill this many days past due makes the finding high priority.
+  billLateDays: 30,
+} as const;
+
+const amountIn = (value: number, currency: string) => (currency === 'UNKNOWN' ? `${Math.round(value).toLocaleString('en-US')} (no currency)` : money(value, currency));
+
+/** Amounts in several currencies, never added across currencies: "₹12,000 and $300". */
+export function amountsByCurrency(items: { currency: string; value: number }[]): string {
+  const totals = new Map<string, number>();
+  for (const i of items) totals.set(i.currency, (totals.get(i.currency) ?? 0) + i.value);
+  return [...totals.entries()]
+    .sort((a, b) => b[1] - a[1])
+    .map(([currency, value]) => amountIn(value, currency))
+    .join(' and ');
+}
+
+/** Days from one "YYYY-MM-DD" to another. */
+function daysBetween(from: string, to: string): number {
+  return Math.round((Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / DAY);
+}
+
+export function detectLowMargins(business: BusinessRef, quotes: QuoteMargin[]): InsightDraft[] {
+  const low = quotes.filter((q) => q.quoteAmount > 0 && Number.isFinite(q.marginPct) && q.marginPct < FINANCE_THRESHOLDS.lowMarginPct);
+  if (low.length === 0) return [];
+  const losses = low.filter((q) => q.profit < 0);
+  const worst = [...low].sort((a, b) => a.marginPct - b.marginPct);
+  const lossNote = losses.length ? ` (${losses.length} at a loss)` : '';
+  return [
+    {
+      kind: 'low_margin_quotes',
+      agent: 'finance',
+      key: `low_margin_quotes:${business.id}`,
+      priority: losses.length ? 'high' : 'medium',
+      tone: 'risk',
+      confidence: 0.9,
+      title: `${plural(low.length, 'agreed quotation')} ${low.length === 1 ? 'earns' : 'earn'} less than ${FINANCE_THRESHOLDS.lowMarginPct}% after vendor costs${lossNote}`,
+      whyItMatters: `Worked out from the customer's agreed quotation and every vendor bill linked to it, as Vendor Profitability shows them; quotations with vendor costs still missing are left out. ${
+        losses.length ? `${losses.length === 1 ? 'One costs' : `${losses.length} cost`} more to deliver than the customer pays. ` : ''
+      }Check the vendor prices, or the pricing of similar quotations before the next one goes out.`,
+      evidence: worst.slice(0, THRESHOLDS.evidenceRows).map((q) => ({
+        label: `${q.customer} · ${q.label}`,
+        value: `${q.marginPct.toFixed(1)}% margin · quoted ${amountIn(q.quoteAmount, q.currency)}, vendor costs ${amountIn(q.vendorCost, q.currency)}`,
+        source: 'finance',
+        ref: q.id,
+        link: '/dashboard?tab=bi-vendor',
+      })),
+      entity: { type: 'business', id: business.id, name: business.name },
+      link: '/dashboard?tab=bi-vendor',
+      discussPrompt: `${plural(low.length, 'agreed quotation')} at ${business.name} earn less than ${FINANCE_THRESHOLDS.lowMarginPct}% after vendor costs${lossNote}. Which vendor costs drove this, and what should we change in pricing or vendors?`,
+      suggestedActions: [],
+      metrics: { count: low.length, lossCount: losses.length, lowestMarginPct: Math.round(worst[0].marginPct * 10) / 10 },
+      fingerprint: `${losses.length > 0 ? 'loss' : 'low'}:${low.map((q) => q.id).sort().join(',')}`,
+    },
+  ];
+}
+
+export function detectOverdueBills(business: BusinessRef, bills: OverdueBill[], today: string): InsightDraft[] {
+  const owed = bills.filter((b) => b.outstanding > 0);
+  if (owed.length === 0) return [];
+  const late = (b: OverdueBill) => (b.dueDate ? daysBetween(b.dueDate, today) : undefined);
+  const veryLate = owed.filter((b) => (late(b) ?? 0) >= FINANCE_THRESHOLDS.billLateDays);
+  const oldestFirst = [...owed].sort((a, b) => (late(b) ?? -1) - (late(a) ?? -1));
+  const total = amountsByCurrency(owed.map((b) => ({ currency: b.currency, value: b.outstanding })));
+  const unknownPaid = owed.filter((b) => b.paidAmountUnknown).length;
+  return [
+    {
+      kind: 'overdue_bills',
+      agent: 'finance',
+      key: `overdue_bills:${business.id}`,
+      priority: veryLate.length ? 'high' : 'medium',
+      tone: 'risk',
+      confidence: unknownPaid ? 0.75 : 0.9,
+      title: `${plural(owed.length, 'vendor bill')} ${owed.length === 1 ? 'is' : 'are'} overdue: ${total} still to pay`,
+      whyItMatters: `Past their due date with money still owed, counted on ${business.name}'s own calendar day (${today}).${
+        veryLate.length ? ` ${plural(veryLate.length, 'bill')} ${veryLate.length === 1 ? 'is' : 'are'} more than ${FINANCE_THRESHOLDS.billLateDays} days late.` : ''
+      }${unknownPaid ? ` ${plural(unknownPaid, 'bill')} ${unknownPaid === 1 ? 'is' : 'are'} part-paid with no amount recorded, so what is owed may be less.` : ''} Late payments can cost fees and the vendor's goodwill.`,
+      evidence: oldestFirst.slice(0, THRESHOLDS.evidenceRows).map((b) => {
+        const days = late(b);
+        return {
+          label: `${b.vendor}${b.invoiceNumber ? ` · ${b.invoiceNumber}` : ''}`,
+          value: `${amountIn(b.outstanding, b.currency)} owed · ${b.dueDate ? `due ${dayLabel(b.dueDate, business.timeZone)} (${plural(days ?? 0, 'day')} late)` : 'marked overdue, no due date'}`,
+          source: 'finance',
+          ref: b.id,
+          link: '/finance',
+        };
+      }),
+      entity: { type: 'business', id: business.id, name: business.name },
+      link: '/finance',
+      discussPrompt: `${plural(owed.length, 'vendor bill')} at ${business.name} are overdue, ${total} still to pay. Which should we pay first, and why?`,
+      suggestedActions: [],
+      metrics: { count: owed.length, veryLateCount: veryLate.length },
+      fingerprint: `${Math.ceil(owed.length / 5)}:${veryLate.length > 0 ? 'late' : 'due'}`,
+    },
+  ];
+}

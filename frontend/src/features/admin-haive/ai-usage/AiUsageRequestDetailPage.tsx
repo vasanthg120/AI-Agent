@@ -8,6 +8,7 @@ import { extractErrorMessage } from '@/utils/errors';
 import { formatFullDate } from '@/utils/date';
 import { ADMIN_ROUTES } from '@/constants/routes';
 import shared from '../adminShared.module.css';
+import { statusLabel } from '@/utils/format';
 
 export function AiUsageRequestDetailPage() {
   const { organizationId, userId, requestId } = useParams<{ organizationId: string; userId: string; requestId: string }>();
@@ -44,7 +45,7 @@ export function AiUsageRequestDetailPage() {
                 {detail.status && (
                   <>
                     {' '}
-                    <Badge variant={detail.status === 'success' ? 'success' : 'danger'}>{detail.status}</Badge>
+                    <Badge variant={detail.status === 'success' ? 'success' : 'danger'}>{statusLabel(detail.status)}</Badge>
                   </>
                 )}
               </p>
@@ -93,7 +94,7 @@ export function AiUsageRequestDetailPage() {
                       <td>{g.costUsd != null ? `$${g.costUsd.toFixed(4)}` : '—'}</td>
                       <td>{g.latencyMs != null ? `${Math.round(g.latencyMs)}ms` : '—'}</td>
                       <td>
-                        <Badge variant={g.success ? 'success' : 'danger'}>{g.success ? 'success' : 'failed'}</Badge>
+                        <Badge variant={g.success ? 'success' : 'danger'}>{g.success ? 'Success' : 'Failed'}</Badge>
                         {g.error && <div className={shared.mono}>{g.error}</div>}
                       </td>
                       <td>

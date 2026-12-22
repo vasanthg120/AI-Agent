@@ -87,6 +87,7 @@ describe('AI Email Inbox — "I already replied" and mailbox health (real Mongo)
       { post: jest.fn(), get: jest.fn() } as never,
       { sign: () => 'token' } as never,
       { get: () => undefined } as never,
+      { findOne: () => ({ lean: () => ({ exec: async () => null }) }) } as never, // checkpoints
     );
   });
 

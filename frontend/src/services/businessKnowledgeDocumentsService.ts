@@ -67,7 +67,16 @@ export function categoryLabel(type: string): string {
   return DOCUMENT_CATEGORIES.find((c) => c.value === type)?.label ?? type.replace(/_/g, ' ');
 }
 
-export type Audience = 'internal' | 'customer_facing';
+export type Audience = 'internal' | 'customer_facing' | 'public' | 'confidential' | 'department_restricted';
+
+/** Who a document may be given to. The AI follows these when it searches. */
+export const AUDIENCE_OPTIONS: { value: Audience; label: string; short: string }[] = [
+  { value: 'internal', label: 'Internal — employees only', short: 'Internal' },
+  { value: 'customer_facing', label: 'Customer-safe — may be shared with customers', short: 'Customer-safe' },
+  { value: 'public', label: 'Public — already published', short: 'Public' },
+  { value: 'department_restricted', label: 'One department — only the department above', short: 'One department' },
+  { value: 'confidential', label: 'Confidential — owners and admins only', short: 'Confidential' },
+];
 export type ProcessingStage = 'uploaded' | 'processing' | 'active' | 'failed';
 export type SourceKind = 'file' | 'link' | 'text';
 

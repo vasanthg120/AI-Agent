@@ -39,7 +39,7 @@ def ensure_collection() -> None:
     # keyword index simply never matches them on that field, which is
     # correct, since they were never org-scoped to begin with.
     indexed = set(client.get_collection(settings.qdrant_collection).payload_schema)
-    for field in ("user_id", "source_type", "document_id", "organization_id"):
+    for field in ("user_id", "source_type", "document_id", "organization_id", "audience", "department_key"):
         if field not in indexed:
             client.create_payload_index(
                 collection_name=settings.qdrant_collection,

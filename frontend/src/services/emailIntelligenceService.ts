@@ -147,6 +147,11 @@ export interface EmailIntelligenceItem {
   // AI-draft approval lifecycle, so an email answered directly in Outlook is
   // still status:'pending' but is 'responded' here.
   responseStatus: EmailResponseStatus;
+  // What has to happen next and who does it. An escalation stays one whether or not a draft exists.
+  actionStatus?: EmailActionStatus;
+  // Still unanswered after its response time ran out.
+  overdue?: boolean;
+  slaDueAt?: string;
   // Which inbox box it is in (derived on the server).
   inboxBox?: InboxBox;
   respondedAt?: string;
@@ -170,6 +175,14 @@ export interface EmailIntelligenceItem {
 }
 
 export type EmailResponseStatus = 'needs_response' | 'responded' | 'resolved';
+export type EmailActionStatus =
+  | 'NEEDS_RESPONSE'
+  | 'DRAFT_AVAILABLE'
+  | 'WAITING_FOR_APPROVAL'
+  | 'WAITING_FOR_CUSTOMER'
+  | 'ESCALATED'
+  | 'RESOLVED'
+  | 'NO_ACTION_REQUIRED';
 // 'manual': the person marked it replied themselves (answered by phone, from another mailbox…).
 export type EmailRespondedVia = 'app' | 'outlook' | 'thread' | 'manual';
 export type EmailCategory =
@@ -188,6 +201,8 @@ export type InboxBox = (typeof INBOX_BOXES)[number];
 export type EmailInboxCounts = Record<EmailResponseStatus, number> & {
   categories?: Record<EmailCategory, number>;
   boxes?: Record<InboxBox, number>;
+  actions?: Record<EmailActionStatus, number>;
+  overdue?: number;
 };
 
 export interface ReplyRefreshResult {
@@ -212,6 +227,10 @@ export interface EmailSyncState {
   /** The AI is reading newly fetched mail right now. */
   aiReading?: boolean;
   health?: MailboxHealth;
+  /** Set while older mail is still being read, a part at a time. */
+  catchingUp?: { readThrough: string; stored: number } | null;
+  /** Emails that were read but could not be saved; `givenUp` are no longer tried by themselves. */
+  unstored?: { count: number; givenUp: number; oldestAt: string | null; reason: string | null };
 }
 
 export interface EmailThreadSentMessage {
@@ -227,6 +246,8 @@ export interface EmailListParams {
   view?: EmailResponseStatus;
   // One of the inbox's boxes ("New enquiries", "Need to reply", …).
   box?: InboxBox;
+  action?: EmailActionStatus;
+  overdue?: boolean;
   // The AI-draft approval lifecycle, for callers that mean exactly that.
   status?: 'pending' | 'approved' | 'rejected';
   dateFrom?: string;
@@ -259,6 +280,7 @@ export interface EmailThread {
     | 'aiStatus'
     | 'sendError'
     | 'responseStatus'
+    | 'actionStatus'
     | 'respondedAt'
     | 'respondedVia'
   >[];
@@ -302,6 +324,9 @@ export interface SyncMailboxResult {
   deferredCount?: number;
   answeredCount?: number;
   alreadyRunning?: boolean;
+  // Older mail is still to be read; it continues by itself.
+  moreToRead?: boolean;
+  failedCount?: number;
 }
 
 // Phase 21 follow-up — genuinely richer than SyncMailboxResult now: breaks
@@ -311,6 +336,8 @@ export interface SyncMailboxResult {
 export interface SyncPreviewResult {
   connected: boolean;
   scannedCount: number;
+  // There is more mail than was counted here.
+  moreThanCounted?: boolean;
   alreadyAnalyzedCount: number;
   autoSkippedCount: number;
   willAnalyzeCount: number;
@@ -352,6 +379,8 @@ function toQueryParams(params: EmailListParams): Record<string, string | number>
   const query: Record<string, string | number> = {};
   if (params.view) query.view = params.view;
   if (params.box) query.box = params.box;
+  if (params.action) query.action = params.action;
+  if (params.overdue) query.overdue = 'true';
   if (params.status) query.status = params.status;
   if (params.dateFrom) query.from = params.dateFrom;
   if (params.dateTo) query.to = params.dateTo;
@@ -379,6 +408,12 @@ export const emailIntelligenceService = {
   // often — the backend rate-limits it per mailbox.
   async refreshReplies(): Promise<ReplyRefreshResult> {
     const { data } = await axiosClient.post<ReplyRefreshResult>('/email-intelligence/sync/replies');
+    return data;
+  },
+
+  /** Tries again to save the emails that could not be saved before. */
+  async retryUnstored(): Promise<SyncMailboxResult> {
+    const { data } = await axiosClient.post<SyncMailboxResult>('/email-intelligence/sync/retry-unstored', {}, { timeout: 180_000 });
     return data;
   },
 

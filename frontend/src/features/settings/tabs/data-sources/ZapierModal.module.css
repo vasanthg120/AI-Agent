@@ -22,7 +22,7 @@
   align-items: center;
   gap: var(--space-2);
   margin: 0;
-  font-size: var(--text-base);
+  font-size: var(--text-md);
   color: var(--color-text-primary);
 }
 
@@ -44,7 +44,7 @@
 .connected > svg {
   flex: none;
   margin-top: 3px;
-  color: var(--color-success);
+  color: var(--color-success-ink);
 }
 
 .connected div {
@@ -87,12 +87,12 @@
 .warning {
   padding: var(--space-3);
   border-radius: var(--radius-md);
-  background: rgba(251, 191, 36, 0.12);
+  background: var(--color-warning-soft);
   color: var(--color-text-secondary);
 }
 
 .warning svg {
-  color: var(--color-warning);
+  color: var(--color-warning-ink);
 }
 
 .steps {

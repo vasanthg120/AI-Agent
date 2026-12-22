@@ -31,6 +31,7 @@ describe('computeQuoteCosting', () => {
       profit: 157950,
       marginPct: 66.4,
       markupPct: 198,
+      costStatus: 'complete',
       includedCount: 2,
       excludedCount: 0,
     });
@@ -87,9 +88,9 @@ describe('computeQuoteCosting', () => {
     expect(lines.map((l) => l.excludedReason)).toEqual([undefined, 'duplicate', undefined]);
   });
 
-  it('a quote with no vendor costs yet: all profit, no markup', () => {
+  it('a quote with no vendor costs yet has no profit to state, not a 100% margin', () => {
     const { totals } = computeQuoteCosting({ quoteAmount: 5000, currency: 'AUD' }, []);
-    expect(totals).toMatchObject({ vendorCost: 0, profit: 5000, marginPct: 100, markupPct: null, includedCount: 0, currency: 'AUD' });
+    expect(totals).toMatchObject({ vendorCost: 0, profit: null, marginPct: null, markupPct: null, costStatus: 'none', includedCount: 0, currency: 'AUD' });
   });
 
   it('shows a loss as negative profit and margin, and no margin on a zero quote', () => {

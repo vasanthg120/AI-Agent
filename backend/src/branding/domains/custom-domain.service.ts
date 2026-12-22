@@ -145,6 +145,7 @@ const MAX_DOMAINS_PER_ORGANIZATION = 20;
 export class CustomDomainService {
   private readonly logger = new Logger(CustomDomainService.name);
   private readonly hostCache = new ShortCache<string | null>(30_000, 5000);
+  private readonly customerHostCache = new ShortCache<boolean>(30_000, 5000);
 
   constructor(
     @InjectModel(CustomDomain.name) private readonly domainModel: Model<CustomDomainDocument>,
@@ -257,7 +258,7 @@ export class CustomDomainService {
       }
       throw err;
     }
-    this.hostCache.clear();
+    this.forgetHosts();
     void this.audit.record(organizationId, userId, 'domain.verified', { domain: doc.domain });
     return this.checkSsl(organizationId, userId, id);
   }
@@ -280,7 +281,7 @@ export class CustomDomainService {
     if (doc.verificationStatus !== 'verified') throw new BadRequestException('Verify the domain first.');
     if (doc.suspended) throw new BadRequestException('Resume the domain first: a suspended domain gets no certificate.');
     doc.sslAttempts = 0;
-    this.hostCache.clear();
+    this.forgetHosts();
     await this.runCertificateCheck(doc);
     void this.audit.record(organizationId, userId, 'domain.ssl_retried', { domain: doc.domain, sslStatus: doc.sslStatus });
     return this.view(doc, await this.servingState(doc));
@@ -302,7 +303,7 @@ export class CustomDomainService {
     await doc.save();
     if (before !== doc.sslStatus) {
       // Email links switch to (or away from) this domain only with a working certificate.
-      this.hostCache.clear();
+      this.forgetHosts();
       this.logger.log(`Certificate for ${doc.domain}: ${before} → ${doc.sslStatus}${check.error ? ` (${check.error})` : ''}`);
     }
   }
@@ -383,7 +384,7 @@ export class CustomDomainService {
   async remove(organizationId: string, userId: string, id: string): Promise<void> {
     const doc = await this.owned(organizationId, id);
     await this.domainModel.deleteOne({ _id: doc._id, organizationId }).exec();
-    this.hostCache.clear();
+    this.forgetHosts();
     void this.audit.record(organizationId, userId, 'domain.removed', { domain: doc.domain });
   }
 
@@ -401,7 +402,7 @@ export class CustomDomainService {
 
   /** Forget which host belongs to whom (after any change to a domain, a partner or a grant). */
   clearCache(): void {
-    this.hostCache.clear();
+    this.forgetHosts();
   }
 
   /**
@@ -438,7 +439,7 @@ export class CustomDomainService {
     doc.routingCheckedAt = undefined;
     doc.routingError = undefined;
     await doc.save();
-    this.hostCache.clear();
+    this.forgetHosts();
     void this.audit.record(from, `platform:${adminId}`, 'domain.reassigned_away', { domain: doc.domain, to: targetOwner });
     void this.audit.record(targetOwner, `platform:${adminId}`, 'domain.reassigned', { domain: doc.domain, from: audit?.from ?? from });
     return this.view(doc);
@@ -449,7 +450,7 @@ export class CustomDomainService {
     const doc = await this.owned(ownerKey, id);
     doc.suspended = suspended;
     await doc.save();
-    this.hostCache.clear();
+    this.forgetHosts();
     void this.audit.record(ownerKey, `platform:${adminId}`, suspended ? 'domain.suspended' : 'domain.resumed', { domain: doc.domain });
     return this.view(doc, await this.servingState(doc));
   }
@@ -471,7 +472,7 @@ export class CustomDomainService {
     const doc = await this.domainModel.findById(id).exec();
     if (!doc) throw new NotFoundException();
     await this.domainModel.deleteOne({ _id: doc._id }).exec();
-    this.hostCache.clear();
+    this.forgetHosts();
     void this.audit.record(doc.organizationId, `platform:${adminId}`, 'domain.released_by_platform', { domain: doc.domain });
   }
 
@@ -494,6 +495,22 @@ export class CustomDomainService {
       const caps = await this.entitlements.capabilities(doc.organizationId);
       return caps.customDomains.allowed ? doc.organizationId : null;
     });
+  }
+
+  /**
+   * Whether a hostname (or origin) is a customer's or partner's verified domain, served
+   * right now or not: a suspended domain, or one whose plan lapsed, is still theirs.
+   * Unverified claims don't count, so listing a name one doesn't own changes nothing.
+   */
+  isCustomerDomain(host: string | null | undefined): Promise<boolean> {
+    const normalized = hostFromHeader(host ?? '');
+    if (!normalized || isPlatformDomain(normalized, this.platformHosts())) return Promise.resolve(false);
+    return this.customerHostCache.get(normalized, async () => (await this.domainModel.exists({ domain: normalized, verificationStatus: 'verified' })) !== null);
+  }
+
+  private forgetHosts(): void {
+    this.hostCache.clear();
+    this.customerHostCache.clear();
   }
 
   /**

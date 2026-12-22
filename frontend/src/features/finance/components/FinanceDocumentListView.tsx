@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Badge, Button, Skeleton } from '@/components/ui';
 import { FiArrowLeft } from 'react-icons/fi';
-import { formatINR as money } from '@/utils/currency';
+import { formatAmountIn } from '@/utils/currency';
 import { financeDocumentsService, type FinanceDocument, type FinanceFilters } from '@/services/financeDocumentsService';
 import styles from '../finance.module.css';
 
@@ -67,8 +67,18 @@ export function FinanceDocumentListView({
                   {d.expenseCategory ? ` · ${d.expenseCategory}` : ''}
                 </span>
               </div>
-              <Badge variant={STATUS_VARIANT[d.paymentStatus] ?? 'neutral'}>{d.paymentStatus.replace('_', ' ')}</Badge>
-              <span className={styles.rankValue}>{money(d.paymentAmount)}</span>
+              {d.possibleDuplicate && <Badge variant="warning">Uploaded twice</Badge>}
+              {d.documentKind === 'credit_note' ? (
+                <Badge variant="info">credit note</Badge>
+              ) : (
+                <Badge variant={STATUS_VARIANT[d.effectiveStatus ?? d.paymentStatus] ?? 'neutral'}>{(d.effectiveStatus ?? d.paymentStatus).replace('_', ' ')}</Badge>
+              )}
+              <span className={styles.rankValue}>
+                {formatAmountIn(d.paymentAmount, d.currency)}
+                {!!d.outstandingAmount && d.outstandingAmount !== d.paymentAmount && (
+                  <span className={styles.listItemMeta}> · {formatAmountIn(d.outstandingAmount, d.currency)} to pay</span>
+                )}
+              </span>
             </div>
           ))}
 

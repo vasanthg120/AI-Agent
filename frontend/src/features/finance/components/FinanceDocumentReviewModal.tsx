@@ -7,9 +7,12 @@ import {
   PAYMENT_STATUSES,
   financeDocumentsService,
   type CustomerQuoteMatch,
+  type QuoteSuggestion,
   type FinanceDocument,
   type UpdateFinanceDocumentPayload,
 } from '@/services/financeDocumentsService';
+import { formatAmountIn } from '@/utils/currency';
+import { FinancePaymentsSection } from './FinancePaymentsSection';
 import financeStyles from '../finance.module.css';
 import styles from './FinanceDocumentReviewModal.module.css';
 
@@ -27,7 +30,10 @@ export interface FinanceDocumentReviewModalProps {
 // Classification groups, since a finance document has far more correctable
 // fields than a deal. Browsing many records is a separate state-swap
 // FinanceDocumentListView.tsx, not this modal.
-export function FinanceDocumentReviewModal({ open, document, onClose, onSaved, onDeleted }: FinanceDocumentReviewModalProps) {
+export function FinanceDocumentReviewModal({ open, document: given, onClose, onSaved, onDeleted }: FinanceDocumentReviewModalProps) {
+  // The document as last saved from in here (a payment recorded, a link made), not as it was when opened.
+  const [latest, setLatest] = useState<FinanceDocument | null>(null);
+  const document = latest && latest._id === given?._id ? latest : given;
   const [form, setForm] = useState<UpdateFinanceDocumentPayload>({});
   const [saving, setSaving] = useState(false);
   const [viewingFile, setViewingFile] = useState(false);
@@ -44,9 +50,30 @@ export function FinanceDocumentReviewModal({ open, document, onClose, onSaved, o
   const [quoteMatches, setQuoteMatches] = useState<CustomerQuoteMatch[] | null>(null);
   const [selectedMatch, setSelectedMatch] = useState<CustomerQuoteMatch | null>(null);
   const [linkingQuote, setLinkingQuote] = useState(false);
+  // Quotations this bill is probably a cost of: shown to pick from, never linked on their own.
+  const [suggestions, setSuggestions] = useState<QuoteSuggestion[]>([]);
+  const lookingForQuote = open && !!given && given.extractionStatus === 'completed' && (!linkedQuoteNo || quoteSearchOpen);
 
   useEffect(() => {
+    if (!lookingForQuote || !given) {
+      setSuggestions([]);
+      return;
+    }
+    let current = true;
+    financeDocumentsService
+      .suggestQuotes(given._id)
+      .then((list) => current && setSuggestions(list))
+      // A suggestion is a convenience: searching by number still works without it.
+      .catch(() => current && setSuggestions([]));
+    return () => {
+      current = false;
+    };
+  }, [lookingForQuote, given]);
+
+  useEffect(() => {
+    const document = given;
     if (!open || !document) return;
+    setLatest(null);
     setLinkedQuoteNo(document.customerQuoteNo);
     setQuoteSearchOpen(false);
     setQuoteNumberInput('');
@@ -76,8 +103,9 @@ export function FinanceDocumentReviewModal({ open, document, onClose, onSaved, o
       costCenter: document.costCenter,
       paymentStatus: document.paymentStatus,
       expenseCategory: document.expenseCategory,
+      documentKind: document.documentKind ?? 'invoice',
     });
-  }, [open, document]);
+  }, [open, given]);
 
   if (!document) return null;
 
@@ -102,7 +130,26 @@ export function FinanceDocumentReviewModal({ open, document, onClose, onSaved, o
     }
   };
 
+  // A payment changes the status and date on the server: keep the form in step, or saving would put the old ones back.
+  const handlePaymentSaved = (saved: FinanceDocument) => {
+    setLatest(saved);
+    setForm((prev) => ({ ...prev, amountPaid: undefined, paymentStatus: saved.paymentStatus, paymentDate: saved.paymentDate }));
+    onSaved(saved);
+  };
+
+  const handleNotDuplicate = async () => {
+    try {
+      const saved = await financeDocumentsService.update(document._id, { duplicateDismissed: true });
+      setLatest(saved);
+      toast.success('Counted as a separate bill');
+      onSaved(saved);
+    } catch (err) {
+      toast.error(extractErrorMessage(err));
+    }
+  };
+
   const handleDelete = async () => {
+    if (!window.confirm(`Delete ${document.vendorName ?? document.originalFilename} and its file? This cannot be undone.`)) return;
     try {
       await financeDocumentsService.remove(document._id);
       toast.success('Document deleted');
@@ -171,6 +218,17 @@ export function FinanceDocumentReviewModal({ open, document, onClose, onSaved, o
           <div className={financeStyles.emptyState}>Extraction failed: {document.extractionError ?? 'Unknown error'}</div>
         )}
         {document.aiSummary && <div className={financeStyles.card}>{document.aiSummary}</div>}
+        {document.possibleDuplicate && (
+          <div className={financeStyles.flagList}>
+            <Badge variant="warning">Looks like the same bill uploaded twice</Badge>
+            <span>It isn’t counted in any total, and a payment can’t be recorded on it.</span>
+            <div>
+              <Button type="button" variant="secondary" size="sm" onClick={() => void handleNotDuplicate()}>
+                It’s a different bill — count it
+              </Button>
+            </div>
+          </div>
+        )}
         {(document.missingFields.length > 0 || document.inconsistencyNotes.length > 0) && (
           <div className={styles.row}>
             {document.missingFields.length > 0 && (
@@ -246,6 +304,21 @@ export function FinanceDocumentReviewModal({ open, document, onClose, onSaved, o
               </Button>
             </div>
 
+            {suggestions.length > 0 && !selectedMatch && !quoteMatches && (
+              <div className={styles.quoteMatchList}>
+                <span>Suggested from this bill — check before linking:</span>
+                {suggestions.map((s) => (
+                  <button key={s.quoteId} type="button" className={styles.quoteMatchItem} onClick={() => setSelectedMatch(s)}>
+                    <strong>{s.quoteNumber ?? 'Quotation'}</strong> — {s.customerName ?? 'Unknown customer'} — {formatAmountIn(s.quoteAmount, s.currency)}
+                    <div className={styles.suggestionReason}>
+                      {s.detail}
+                      {!s.currencyMatches && ' In another currency than this bill, so its costing won’t count the bill.'}
+                    </div>
+                  </button>
+                ))}
+              </div>
+            )}
+
             {quoteSearchError && <div className={financeStyles.emptyState}>{quoteSearchError}</div>}
 
             {quoteMatches && quoteMatches.length === 0 && (
@@ -257,7 +330,7 @@ export function FinanceDocumentReviewModal({ open, document, onClose, onSaved, o
                 <span>Multiple matches — select the correct one:</span>
                 {quoteMatches.map((m) => (
                   <button key={m.quoteId} type="button" className={styles.quoteMatchItem} onClick={() => setSelectedMatch(m)}>
-                    <strong>{m.quoteNumber}</strong> — {m.customerName ?? 'Unknown customer'} — {m.currency} {m.quoteAmount.toLocaleString()}
+                    <strong>{m.quoteNumber}</strong> — {m.customerName ?? 'Unknown customer'} — {formatAmountIn(m.quoteAmount, m.currency)}
                   </button>
                 ))}
               </div>
@@ -270,7 +343,7 @@ export function FinanceDocumentReviewModal({ open, document, onClose, onSaved, o
                 </div>
                 <div>Customer: {selectedMatch.customerName ?? '—'}</div>
                 <div>
-                  Customer Quote Amount: {selectedMatch.currency} {selectedMatch.quoteAmount.toLocaleString()}
+                  Customer Quote Amount: {formatAmountIn(selectedMatch.quoteAmount, selectedMatch.currency)}
                 </div>
                 <div>Approval Status: {selectedMatch.clientApprovalStatus}</div>
                 <div className={styles.row}>
@@ -324,6 +397,8 @@ export function FinanceDocumentReviewModal({ open, document, onClose, onSaved, o
           />
         </div>
 
+        <FinancePaymentsSection document={document} onSaved={handlePaymentSaved} />
+
         <span className={financeStyles.reviewSectionTitle}>Bank Details</span>
         <div className={styles.row}>
           <Input label="Bank Name" value={form.bankDetails?.bankName ?? ''} onChange={(e) => setBank('bankName', e.target.value || undefined)} />
@@ -336,7 +411,8 @@ export function FinanceDocumentReviewModal({ open, document, onClose, onSaved, o
           <label className={styles.label}>
             Payment Status
             <select className={styles.select} value={form.paymentStatus ?? 'pending'} onChange={(e) => set('paymentStatus', e.target.value as UpdateFinanceDocumentPayload['paymentStatus'])}>
-              {PAYMENT_STATUSES.map((s) => (
+              {/* Overdue is worked out from the due date, so it is only offered where somebody already chose it. */}
+              {PAYMENT_STATUSES.filter((s) => s !== 'overdue' || form.paymentStatus === 'overdue').map((s) => (
                 <option key={s} value={s}>
                   {s.replace('_', ' ')}
                 </option>
@@ -359,6 +435,22 @@ export function FinanceDocumentReviewModal({ open, document, onClose, onSaved, o
           <Input label="Department" value={form.department ?? ''} onChange={(e) => set('department', e.target.value || undefined)} />
           <Input label="Cost Center" value={form.costCenter ?? ''} onChange={(e) => set('costCenter', e.target.value || undefined)} />
         </div>
+        {form.paymentStatus === 'partially_paid' && !document.payments?.length && (
+          <Input
+            label={`Amount paid so far (${form.currency ?? document.currency})`}
+            type="number"
+            min={0}
+            value={form.amountPaid ?? document.amountPaid ?? ''}
+            onChange={(e) => set('amountPaid', e.target.value ? Number(e.target.value) : undefined)}
+          />
+        )}
+        <label className={styles.label}>
+          Document type
+          <select className={styles.select} value={form.documentKind ?? 'invoice'} onChange={(e) => set('documentKind', e.target.value as 'invoice' | 'credit_note')}>
+            <option value="invoice">Invoice, bill or receipt</option>
+            <option value="credit_note">Credit note (takes its amount off the totals)</option>
+          </select>
+        </label>
         <Input label="Expense Category" value={form.expenseCategory ?? ''} onChange={(e) => set('expenseCategory', e.target.value || undefined)} />
 
         <div className={styles.footer}>

@@ -1,3 +1,4 @@
+import { sendStoredFile } from '../common/stored-files';
 import { Body, Controller, Delete, Get, Param, Patch, Post, Query, Res, UploadedFile, UseGuards, UseInterceptors } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
 import type { Response } from 'express';
@@ -128,7 +129,6 @@ export class ProviderFinanceController {
   @Get('payments/:id/receipt')
   async downloadReceipt(@Param('id') id: string, @Res() res: Response) {
     const { fileId, filename, mimeType } = await this.service.getPaymentReceipt(id);
-    res.set({ 'Content-Type': mimeType, 'Content-Disposition': `inline; filename="${filename}"` });
-    this.gridFs.openDownloadStream(fileId).pipe(res);
+    sendStoredFile(res, { stream: this.gridFs.openDownloadStream(fileId), filename, mimeType }, true);
   }
 }

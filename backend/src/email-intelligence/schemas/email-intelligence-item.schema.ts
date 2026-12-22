@@ -1,6 +1,16 @@
 import { Prop, Schema, SchemaFactory } from '@nestjs/mongoose';
 import { Document, Types } from 'mongoose';
-import { deriveCategory, deriveRespondedInfo, deriveResponseStatus, EmailCategory, EmailRespondedVia, EmailResponseStatus } from '../email-response-state';
+import {
+  deriveActionStatus,
+  deriveCategory,
+  deriveRespondedInfo,
+  deriveResponseStatus,
+  EmailActionStatus,
+  EmailCategory,
+  EmailRespondedVia,
+  EmailResponseStatus,
+  isOverdue,
+} from '../email-response-state';
 import { inboxBoxOf } from '../email-inbox-boxes';
 
 export type EmailIntelligenceItemDocument = EmailIntelligenceItem & Document<Types.ObjectId>;
@@ -306,6 +316,14 @@ export class EmailIntelligenceItem {
   @Prop()
   rejectionReason?: string;
 
+  // Kept by email-sla (the owner of response times) so the inbox can show and
+  // filter on them: when an answer is due, and when a missed one was escalated.
+  @Prop()
+  slaDueAt?: Date;
+
+  @Prop()
+  slaEscalatedAt?: Date;
+
   @Prop({ default: 0 })
   regeneratedCount: number;
 
@@ -329,6 +347,10 @@ export class EmailIntelligenceItem {
   respondedAt?: Date;
   respondedVia?: EmailRespondedVia;
   category: EmailCategory;
+  /** What has to happen next and who does it, apart from whether a draft exists (see deriveActionStatus). */
+  actionStatus: EmailActionStatus;
+  /** Unanswered past its response time. */
+  overdue: boolean;
   /** False for mail the AI has not read: brought in from mailbox history, or it arrived while the AI was unavailable. */
   aiRead: boolean;
 }
@@ -350,6 +372,12 @@ EmailIntelligenceItemSchema.virtual('inboxBox').get(function (this: EmailIntelli
 });
 EmailIntelligenceItemSchema.virtual('category').get(function (this: EmailIntelligenceItemDocument) {
   return deriveCategory(this);
+});
+EmailIntelligenceItemSchema.virtual('actionStatus').get(function (this: EmailIntelligenceItemDocument) {
+  return deriveActionStatus(this);
+});
+EmailIntelligenceItemSchema.virtual('overdue').get(function (this: EmailIntelligenceItemDocument) {
+  return isOverdue(this);
 });
 EmailIntelligenceItemSchema.virtual('aiRead').get(function (this: EmailIntelligenceItemDocument) {
   return this.analysisState !== 'pending' && (this.deterministicInput as { skippedLlmCall?: boolean } | undefined)?.skippedLlmCall !== true;

@@ -130,6 +130,9 @@ export function describeCoachingFailure(err: unknown): ProcessingFailure {
     : err instanceof Error
       ? err.message
       : String(err);
+  if (err instanceof HttpException && err.getStatus() === HttpStatus.PAYMENT_REQUIRED) {
+    return { message: 'Your HaiVE credits ran out, so the AI Coach couldn’t review this call. Add credits, then try again.', technical };
+  }
   const detail = agentDetail(err);
   if (detail) return { message: sentence(detail), technical: `${technical}: ${detail}` };
   if (status === undefined && NETWORK_SLOW.has(code)) {

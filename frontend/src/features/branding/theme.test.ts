@@ -9,6 +9,7 @@ import {
   mixHex,
   previewTheme,
   readableTextOn,
+  readableTextOnGradient,
   themeVariables,
 } from './theme';
 import type { BrandTheme, EffectiveBranding } from './types';
@@ -165,7 +166,8 @@ describe('applyBranding', () => {
 
   it('never points the favicon at a private draft image', () => {
     applyBranding(branding({ assets: { faviconUrl: '/v1/branding/assets/abc/preview' } }));
-    expect(document.querySelector<HTMLLinkElement>('link[rel="icon"]')?.getAttribute('href')).toBe('/haive-logo.png');
+    // Its initial instead, in the brand's colour.
+    expect(document.querySelector<HTMLLinkElement>('link[rel="icon"]')?.getAttribute('href')).toMatch(/^data:image\/svg/);
   });
 });
 
@@ -194,5 +196,13 @@ describe('theme tokens beyond the palette', () => {
     const vars = themeVariables(ACME);
     expect(vars['--gradient-accent']).toContain(ACME.palette.accent);
     expect(vars['--color-bg-hover']).toContain(ACME.palette.accent);
+  });
+});
+
+describe('readableTextOnGradient', () => {
+  it('is white on mid and dark brand gradients, dark only where white would be lost', () => {
+    expect(readableTextOnGradient('#0d9488', '#134e4a')).toBe('#ffffff');
+    expect(readableTextOnGradient('#ed7e2c', '#a85a1e')).toBe('#ffffff');
+    expect(readableTextOnGradient('#fde047', '#facc15')).toBe('#070707');
   });
 });

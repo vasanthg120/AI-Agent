@@ -1,6 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { JwtPayload } from '../auth/jwt-payload.interface';
 import { TeamScopeService } from '../team-activity/team-scope.service';
+import { hiddenInsightKinds } from './insight-access';
 
 // Who sees which of Haive's findings. The same rule as every team view
 // (TeamScopeService, decided 2026-11-12):
@@ -8,6 +9,8 @@ import { TeamScopeService } from '../team-activity/team-scope.service';
 //    of it, and the Main Account owner every business;
 //  - a store manager: what is about the people of their store;
 //  - everyone else: only what is about them (their own calls, their own tasks).
+// Margins and vendor bills are left out for anyone Finance / Vendor
+// Profitability isn't open to (insight-access.ts), even with whole-business access.
 // The filter is applied in the query itself, so nothing outside it is ever read.
 
 export interface Viewer {
@@ -26,7 +29,15 @@ export class IntelligenceAccessService {
     const scope = await this.scopes.resolve(caller);
     const businessNames = new Map(scope.businesses.map((b) => [b.id, b.name]));
     const organizationIds = scope.businesses.map((b) => b.id);
-    if (scope.team && !scope.storeId) return { filter: { organizationId: { $in: organizationIds } }, wholeBusiness: true, organizationIds, businessNames };
+    if (scope.team && !scope.storeId) {
+      const hidden = hiddenInsightKinds(caller);
+      return {
+        filter: { organizationId: { $in: organizationIds }, ...(hidden.length ? { kind: { $nin: hidden } } : {}) },
+        wholeBusiness: true,
+        organizationIds,
+        businessNames,
+      };
+    }
     if (scope.team && scope.storeId) {
       const current = scope.businesses.find((b) => b.isCurrent) ?? scope.businesses[0];
       const people = await this.scopes.people(scope, current);

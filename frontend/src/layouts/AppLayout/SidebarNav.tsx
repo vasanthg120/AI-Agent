@@ -7,10 +7,9 @@ import clsx from 'clsx';
 import { FiChevronDown } from 'react-icons/fi';
 import { useUiStore } from '@/stores/uiStore';
 import { useAuthStore } from '@/stores/authStore';
-import { NAV_GROUPS } from '@/constants/navigation';
 import { canSeeNavItem } from '@/utils/access';
 import { useBranding } from '@/features/branding/BrandingProvider';
-import { brandText } from '@/features/branding/theme';
+import { brandedNavGroups } from '@/features/branding/navigation';
 import { authService } from '@/services/authService';
 import { INTELLIGENCE_QUERY, intelligenceService } from '@/services/intelligenceService';
 import type { NavItem } from '@/types';
@@ -77,15 +76,9 @@ export function SidebarNav({ onNavigate }: { onNavigate?: () => void }) {
   // product name in white-label mode. Hiding an item only tidies the menu:
   // what someone may open is still decided by their permissions, on the server.
   const { branding } = useBranding();
-  const labels = branding?.navigation.labels ?? {};
-  const hidden = new Set(branding?.navigation.hidden ?? []);
-  const groups = NAV_GROUPS.map((group) => ({
-    ...group,
-    label: labels[group.id] ?? (group.label ? brandText(group.label, branding) : group.label),
-    items: group.items
-      .filter((item) => canSeeNavItem(user, item) && !hidden.has(item.id))
-      .map((item) => ({ ...item, label: labels[item.id] ?? brandText(item.label, branding), hint: item.hint && brandText(item.hint, branding) })),
-  })).filter((group) => group.items.length > 0);
+  const groups = brandedNavGroups(branding, { withoutHidden: true })
+    .map((group) => ({ ...group, items: group.items.filter((item) => canSeeNavItem(user, item)) }))
+    .filter((group) => group.items.length > 0);
 
   // Navigating into a folded group (via a link, the command palette, the
   // browser's back button…) unfolds it, so the active page is never hidden.

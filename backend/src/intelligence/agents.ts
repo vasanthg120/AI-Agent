@@ -79,10 +79,14 @@ export const AGENTS: AgentDefinition[] = [
   {
     id: 'finance',
     name: 'Finance Intelligence',
-    role: 'Keeps the value of quotations awaiting the customer’s decision in view. Invoices and payments are not recorded in HaiVE yet, so it does not judge them.',
-    watches: ['Quotations sent and not yet accepted or rejected'],
-    finds: ['quotes_waiting'],
-    canDo: ['Explains which quotations are waiting, in chat'],
+    role: 'Keeps the value of quotations awaiting the customer’s decision in view, flags agreed quotations that earn little or lose money after vendor costs, and vendor bills past their due date. Seen only by people who may open Finance or Vendor Profitability.',
+    watches: [
+      'Quotations sent and not yet accepted or rejected',
+      'Agreed quotations with every linked vendor bill counted (Vendor Profitability, last 90 days)',
+      'Vendor bills in Finance AI: due date and what is still owed',
+    ],
+    finds: ['quotes_waiting', 'low_margin_quotes', 'overdue_bills'],
+    canDo: ['Explains which quotations are waiting, in chat', 'Explains which quotations earn too little and which bills to pay first, in chat'],
     usesAi: 'Never in the background.',
   },
   {

@@ -64,7 +64,7 @@
 }
 
 .itemDanger {
-  color: var(--color-danger);
+  color: var(--color-danger-ink);
 }
 
 .separator {

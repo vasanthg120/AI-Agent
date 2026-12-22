@@ -2,7 +2,8 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import type { ChangeEvent, ClipboardEvent, DragEvent, KeyboardEvent } from 'react';
 import clsx from 'clsx';
 import toast from 'react-hot-toast';
-import { FiAlertCircle, FiCloud, FiFileText, FiPaperclip, FiImage, FiMic, FiSend, FiSquare, FiX } from 'react-icons/fi';
+import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
+import { FiAlertCircle, FiCloud, FiFileText, FiPaperclip, FiImage, FiMic, FiPlus, FiSend, FiSquare, FiX } from 'react-icons/fi';
 import { CloudFilePickerModal } from '@/components/cloud-files';
 import { IconButton, Tooltip } from '@/components/ui';
 import { useAutosizeTextarea } from '@/hooks/useAutosizeTextarea';
@@ -28,7 +29,15 @@ interface PendingAttachment {
   error?: string;
   attachment?: MessageAttachment;
   abort?: AbortController;
+  /** A local thumbnail for a picked image (an object URL, released when the chip goes). */
+  previewUrl?: string;
 }
+
+const releasePreview = (a: PendingAttachment) => {
+  if (a.previewUrl) URL.revokeObjectURL(a.previewUrl);
+};
+
+const extensionOf = (name: string) => (name.includes('.') ? name.split('.').pop()!.toUpperCase().slice(0, 4) : 'FILE');
 
 const ATTACHMENT_ONLY_PROMPT = 'Please review the attached file(s).';
 const IMAGE_EXTENSIONS = ['.png', '.jpg', '.jpeg', '.webp'];
@@ -50,11 +59,44 @@ export function ChatInput({ prefillText, onPrefillConsumed }: ChatInputProps) {
   const [selectedAgentId, setSelectedAgentId] = useState<string | null>(null);
   const [attachments, setAttachments] = useState<PendingAttachment[]>([]);
   const [cloudOpen, setCloudOpen] = useState(false);
+  const [attachMenuOpen, setAttachMenuOpen] = useState(false);
+  const reduceMotion = useReducedMotion();
   const [limits, setLimits] = useState(DEFAULT_ATTACHMENT_LIMITS);
 
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const imageInputRef = useRef<HTMLInputElement>(null);
+  const attachMenuRef = useRef<HTMLDivElement>(null);
+  const attachTriggerRef = useRef<HTMLButtonElement>(null);
+  const attachmentsRef = useRef(attachments);
+  attachmentsRef.current = attachments;
+
+  // Thumbnails still showing when the composer goes are released with it.
+  useEffect(() => () => attachmentsRef.current.forEach(releasePreview), []);
+
+  // The attach menu closes on a click outside it or on Escape (focus goes back to its button).
+  useEffect(() => {
+    if (!attachMenuOpen) return;
+    const onPointer = (event: PointerEvent) => {
+      if (!attachMenuRef.current?.contains(event.target as Node)) setAttachMenuOpen(false);
+    };
+    const onKey = (event: globalThis.KeyboardEvent) => {
+      if (event.key !== 'Escape') return;
+      setAttachMenuOpen(false);
+      attachTriggerRef.current?.focus();
+    };
+    document.addEventListener('pointerdown', onPointer);
+    document.addEventListener('keydown', onKey);
+    return () => {
+      document.removeEventListener('pointerdown', onPointer);
+      document.removeEventListener('keydown', onKey);
+    };
+  }, [attachMenuOpen]);
+
+  const pickFrom = (action: () => void) => {
+    setAttachMenuOpen(false);
+    action();
+  };
 
   useAutosizeTextarea(textareaRef, text);
 
@@ -152,6 +194,7 @@ export function ChatInput({ prefillText, onPrefillConsumed }: ChatInputProps) {
     void sendMessage(trimmed, selectedAgentId ?? undefined, ready);
     setText('');
     setPopup(null);
+    attachments.forEach(releasePreview);
     setAttachments([]);
   };
 
@@ -224,6 +267,7 @@ export function ChatInput({ prefillText, onPrefillConsumed }: ChatInputProps) {
             status: 'uploading',
             progress: 0,
             abort: new AbortController(),
+            previewUrl: isImageName(file.name) ? URL.createObjectURL(file) : undefined,
           },
         });
       }
@@ -243,6 +287,7 @@ export function ChatInput({ prefillText, onPrefillConsumed }: ChatInputProps) {
 
   const removeAttachment = (target: PendingAttachment) => {
     target.abort?.abort();
+    releasePreview(target);
     setAttachments((list) => list.filter((a) => a.localId !== target.localId));
     // Best-effort: an unsent upload expires on the server by itself anyway.
     if (target.attachment) void chatService.deleteAttachment(target.attachment.id).catch(() => undefined);
@@ -261,6 +306,8 @@ export function ChatInput({ prefillText, onPrefillConsumed }: ChatInputProps) {
   };
 
   const tokenEstimate = Math.ceil(text.length / 4);
+  // Nothing typed or attached: the send button rests (still clickable, it just has nothing to do).
+  const hasSomethingToSend = text.trim().length > 0 || attachments.length > 0;
 
   return (
     <div
@@ -273,12 +320,15 @@ export function ChatInput({ prefillText, onPrefillConsumed }: ChatInputProps) {
       onDrop={handleDrop}
     >
       {popup && popupItemCount > 0 && (
-        <div className={styles.popup} role="listbox">
+        <div className={styles.popup} role="listbox" id="chat-composer-popup" aria-label={popup.type === 'slash' ? 'Commands' : 'Agents'}>
           {popup.type === 'slash' &&
             slashMatches.map((cmd, index) => (
               <button
                 key={cmd.id}
+                id={`chat-composer-option-${index}`}
                 type="button"
+                role="option"
+                aria-selected={index === activeIndex}
                 className={clsx(styles.popupItem, index === activeIndex && styles.popupItemActive)}
                 onClick={() => insertToken(cmd.command)}
                 onMouseEnter={() => setActiveIndex(index)}
@@ -294,7 +344,10 @@ export function ChatInput({ prefillText, onPrefillConsumed }: ChatInputProps) {
             mentionMatches.map((agent, index) => (
               <button
                 key={agent.id}
+                id={`chat-composer-option-${index}`}
                 type="button"
+                role="option"
+                aria-selected={index === activeIndex}
                 className={clsx(styles.popupItem, index === activeIndex && styles.popupItemActive)}
                 onClick={() => selectAgentMention(agent)}
                 onMouseEnter={() => setActiveIndex(index)}
@@ -311,15 +364,36 @@ export function ChatInput({ prefillText, onPrefillConsumed }: ChatInputProps) {
         </div>
       )}
 
+      {dragOver && (
+        <div className={styles.dropOverlay} aria-hidden>
+          <FiPaperclip /> Drop files to attach
+        </div>
+      )}
+
       {attachments.length > 0 && (
         <div className={styles.attachmentsRow} aria-label="Attached documents">
           {attachments.map((a) => (
             <div
               key={a.localId}
-              className={clsx(styles.attachmentChip, a.status === 'error' && styles.attachmentChipError)}
+              className={clsx(
+                styles.attachmentChip,
+                a.status === 'error' && styles.attachmentChipError,
+                a.status === 'uploading' && styles.attachmentChipUploading,
+              )}
               title={a.status === 'error' ? a.error : a.name}
             >
-              {a.status === 'error' ? <FiAlertCircle aria-hidden /> : isImageName(a.name) ? <FiImage aria-hidden /> : <FiFileText aria-hidden />}
+              {a.status === 'error' ? (
+                <span className={clsx(styles.attachmentThumb, styles.attachmentThumbError)} aria-hidden>
+                  <FiAlertCircle />
+                </span>
+              ) : a.previewUrl ? (
+                <img className={styles.attachmentThumb} src={a.previewUrl} alt="" />
+              ) : (
+                <span className={styles.attachmentThumb} aria-hidden>
+                  {isImageName(a.name) ? <FiImage /> : <FiFileText />}
+                  <span className={styles.attachmentExt}>{extensionOf(a.name)}</span>
+                </span>
+              )}
               <span className={styles.attachmentText}>
                 <span className={styles.attachmentName}>{a.name}</span>
                 <span className={styles.attachmentMeta} role={a.status === 'error' ? 'alert' : undefined}>
@@ -355,6 +429,10 @@ export function ChatInput({ prefillText, onPrefillConsumed }: ChatInputProps) {
           ref={textareaRef}
           className={styles.textarea}
           placeholder="Message HaiVE AI... use / for commands or @ to mention an agent"
+          aria-label="Message"
+          aria-autocomplete="list"
+          aria-controls={popup && popupItemCount > 0 ? 'chat-composer-popup' : undefined}
+          aria-activedescendant={popup && popupItemCount > 0 ? `chat-composer-option-${Math.min(activeIndex, popupItemCount - 1)}` : undefined}
           rows={1}
           value={text}
           onChange={handleChange}
@@ -367,17 +445,61 @@ export function ChatInput({ prefillText, onPrefillConsumed }: ChatInputProps) {
 
       <div className={styles.toolbarRow}>
         <div className={styles.toolbarLeft}>
-          <Tooltip content="Attach files">
-            <IconButton icon={<FiPaperclip />} label="Attach files" size="sm" onClick={() => fileInputRef.current?.click()} />
-          </Tooltip>
-          <Tooltip content="Attach from Google Drive or OneDrive">
-            <IconButton icon={<FiCloud />} label="Attach from Google Drive or OneDrive" size="sm" onClick={() => setCloudOpen(true)} />
-          </Tooltip>
-          <Tooltip content="Attach images">
-            <IconButton icon={<FiImage />} label="Attach images" size="sm" onClick={() => imageInputRef.current?.click()} />
-          </Tooltip>
-          <Tooltip content="Voice input">
-            <IconButton icon={<FiMic />} label="Voice input" size="sm" onClick={() => setVoiceModalOpen(true)} />
+          <div className={styles.attachWrap} ref={attachMenuRef}>
+            <Tooltip content="Attach">
+              <button
+                ref={attachTriggerRef}
+                type="button"
+                className={clsx(styles.toolButton, attachMenuOpen && styles.toolButtonOpen)}
+                aria-label="Attach"
+                aria-haspopup="menu"
+                aria-expanded={attachMenuOpen}
+                onClick={() => setAttachMenuOpen((open) => !open)}
+              >
+                <FiPlus className={styles.plusIcon} aria-hidden />
+              </button>
+            </Tooltip>
+            <AnimatePresence>
+              {attachMenuOpen && (
+                <motion.div
+                  className={styles.attachMenu}
+                  role="menu"
+                  aria-label="Attach"
+                  initial={reduceMotion ? false : { opacity: 0, y: 6, scale: 0.97 }}
+                  animate={{ opacity: 1, y: 0, scale: 1 }}
+                  exit={reduceMotion ? { opacity: 0 } : { opacity: 0, y: 4, scale: 0.98 }}
+                  transition={{ duration: 0.16, ease: [0.2, 0.9, 0.3, 1] }}
+                >
+                  <button type="button" role="menuitem" className={styles.attachItem} autoFocus onClick={() => pickFrom(() => fileInputRef.current?.click())}>
+                    <span className={styles.attachItemIcon}><FiPaperclip aria-hidden /></span>
+                    <span>
+                      <span className={styles.attachItemLabel}>Attach files</span>
+                      <span className={styles.attachItemHint}>PDF, Word, Excel, PowerPoint, CSV, text</span>
+                    </span>
+                  </button>
+                  <button type="button" role="menuitem" className={styles.attachItem} onClick={() => pickFrom(() => imageInputRef.current?.click())}>
+                    <span className={styles.attachItemIcon}><FiImage aria-hidden /></span>
+                    <span>
+                      <span className={styles.attachItemLabel}>Attach images</span>
+                      <span className={styles.attachItemHint}>PNG, JPG or WebP — or paste one</span>
+                    </span>
+                  </button>
+                  <button type="button" role="menuitem" className={styles.attachItem} onClick={() => pickFrom(() => setCloudOpen(true))}>
+                    <span className={styles.attachItemIcon}><FiCloud aria-hidden /></span>
+                    <span>
+                      <span className={styles.attachItemLabel}>Google Drive or OneDrive</span>
+                      <span className={styles.attachItemHint}>A copy is attached; the original stays put</span>
+                    </span>
+                  </button>
+                </motion.div>
+              )}
+            </AnimatePresence>
+          </div>
+          <Tooltip content="Talk to the assistant">
+            <button type="button" className={styles.voiceButton} aria-label="Voice input" onClick={() => setVoiceModalOpen(true)}>
+              <FiMic aria-hidden />
+              <span className={styles.voiceLabel}>Voice</span>
+            </button>
           </Tooltip>
           <input
             ref={fileInputRef}
@@ -404,15 +526,19 @@ export function ChatInput({ prefillText, onPrefillConsumed }: ChatInputProps) {
           />
         </div>
         <div className={styles.toolbarRight}>
+          <span className={clsx(styles.keyHint, focused && text.length > 0 && styles.keyHintShown)} aria-hidden>
+            <kbd>Enter</kbd> to send · <kbd>Shift</kbd>+<kbd>Enter</kbd> new line
+          </span>
           <span className={styles.tokenCounter}>~{tokenEstimate} tokens</span>
           {isStreamingCurrent ? (
-            <IconButton icon={<FiSquare />} label="Stop generating" onClick={stopGeneration} style={{ background: 'var(--color-danger)', color: '#fff' }} />
+            <IconButton key="stop" icon={<FiSquare />} label="Stop generating" onClick={stopGeneration} className={styles.stopButton} />
           ) : (
             <IconButton
+              key="send"
               icon={<FiSend />}
               label="Send message"
               onClick={handleSubmit}
-              style={{ background: 'var(--gradient-accent)', color: '#fff' }}
+              className={clsx(styles.sendButton, !hasSomethingToSend && styles.sendIdle)}
             />
           )}
         </div>

@@ -164,7 +164,7 @@
 }
 
 .previewError {
-  color: var(--color-danger);
+  color: var(--color-danger-ink);
 }
 
 .summary {

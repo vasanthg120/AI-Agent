@@ -160,7 +160,7 @@
   justify-content: center;
   border-radius: var(--radius-sm);
   background: var(--gradient-accent);
-  color: var(--color-text-inverse);
+  color: var(--color-gradient-contrast);
   font-weight: 800;
   font-size: 15px;
 }

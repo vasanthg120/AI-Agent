@@ -1,9 +1,9 @@
 import { HttpService } from '@nestjs/axios';
-import { Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { JwtService } from '@nestjs/jwt';
 import { InjectModel } from '@nestjs/mongoose';
-import { FilterQuery, Model } from 'mongoose';
+import { FilterQuery, isValidObjectId, Model } from 'mongoose';
 import { firstValueFrom } from 'rxjs';
 import { JwtPayload } from '../auth/jwt-payload.interface';
 import { Deal, DealDocument } from '../crm/schemas/deal.schema';
@@ -11,11 +11,37 @@ import { Quote, QuoteDocument } from '../crm/schemas/quote.schema';
 import { QuotePaymentsService } from '../crm/quote-payments.service';
 import { QuotePaymentDocument } from '../crm/schemas/quote-payment.schema';
 import { FinanceDocument, FinanceDocumentDocument } from '../finance/schemas/finance-document.schema';
-import { computeQuoteCosting, costingInputFrom, type CostingExclusion } from '../finance/quote-costing';
+import { ReservationService } from '../billing/reservation.service';
+import { balanceOf, currencyOf, effectiveStatus, primaryCurrency } from '../finance/finance-calculations';
+import { financeContext } from '../finance/finance-context';
+import { computeQuoteCosting, costingInputFrom, selectCountedQuotes, type CostingExclusion, type CostStatus, type QuoteExclusion } from '../finance/quote-costing';
 import { Vendor, VendorDocument } from '../vendors/schemas/vendor.schema';
 import { VendorQuote, VendorQuoteDocument } from '../vendors/schemas/vendor-quote.schema';
 
 const round2 = (n: number) => Math.round(n * 100) / 100;
+const pct = (part: number, whole: number) => (whole > 0 ? Math.round((part / whole) * 1000) / 10 : null);
+
+/**
+ * Vendor documents that belong to a period: by the date on the invoice, which
+ * is when the cost arose, not by the day somebody uploaded it. A document with
+ * no date on it falls back to its upload day (counted in coverage.undated).
+ */
+function inPeriod(start: Date, end: Date): FilterQuery<FinanceDocument> {
+  const from = start.toISOString().slice(0, 10);
+  const until = end.toISOString().slice(0, 10);
+  return { $or: [{ invoiceDate: { $gte: from, $lt: until } }, { invoiceDate: { $in: [null, ''] }, createdAt: { $gte: start, $lt: end } }] } as FilterQuery<FinanceDocument>;
+}
+
+const LINKED = { $nin: [null, ''] };
+
+/** How much of the period's vendor spending these figures actually cover. */
+export interface ProfitabilityCoverage {
+  invoices: number;
+  // Linked to a customer quote or deal. The rest is spending no quote's profit includes.
+  linked: number;
+  unlinked: number;
+  undated: number;
+}
 
 // "A, B" from a list with repeats (any letter case) and blanks, first
 // spelling kept; undefined when nothing is left.
@@ -85,9 +111,28 @@ export interface VendorProfitabilityTransactionRow {
   // No invoice could be counted because every one is in another currency
   // than the quote: no profit, and the row stays out of the totals.
   currencyMismatch: boolean;
+  // null when there is no honest figure: no usable vendor cost yet, a currency
+  // mismatch, or a quote the customer hasn't agreed to.
   profitAmount: number | null;
   profitMarginPct: number | null;
+  // 'incomplete': some vendor documents couldn't be counted yet, so the profit
+  // is provisional (too high) and the row stays out of the totals.
+  costStatus: CostStatus;
+  // Set when the quote isn't revenue (not approved, rejected, archived): the
+  // row is shown, without a profit and outside the totals.
+  quoteExcludedReason?: QuoteExclusion;
+  // Whether the row is part of the totals.
+  countedInTotals: boolean;
   invoices: VendorProfitabilityInvoice[];
+}
+
+export interface TransactionTotals {
+  currency: string;
+  quoteCount: number;
+  customerQuoteAmount: number;
+  vendorInvoiceAmount: number;
+  profitAmount: number;
+  profitMarginPct: number | null;
 }
 
 export interface VendorProfitabilityRow {
@@ -113,7 +158,10 @@ export interface VendorProfitabilityRow {
   // (Gross Profit / Customer Revenue x 100). Never confuse the two.
   markupPct: number | null;
   currencyMismatch: boolean;
+  costStatus: CostStatus;
+  countedInTotals: boolean;
   vendorQuoteCount: number;
+  // Quotes whose amount is revenue: agreed ones, latest revision only.
   quoteCount: number;
   // Collapsed 3-way summary across every linked FinanceDocument for this
   // deal — 'paid' only if ALL are paid, 'pending' only if NONE have any
@@ -125,6 +173,17 @@ export interface VendorProfitabilityRow {
   customerPaymentStatus: 'paid' | 'partially_paid' | 'pending';
   vendorQuoteNumbers: string[];
   customerQuoteNo?: string;
+}
+
+export interface DealTotals {
+  currency: string;
+  dealCount: number;
+  customerRevenue: number;
+  vendorCost: number;
+  actualVendorCostPaid: number;
+  grossProfit: number;
+  grossMarginPct: number | null;
+  markupPct: number | null;
 }
 
 // Section 5 — Accounts Receivable & Vendor Profitability Analysis. Per-
@@ -165,37 +224,63 @@ export class VendorProfitabilityService {
     private http: HttpService,
     private jwt: JwtService,
     private config: ConfigService,
+    private reservations: ReservationService,
   ) {
     this.pythonAgentUrl = this.config.get<string>('pythonAgentUrl') ?? 'http://localhost:8000';
   }
 
   // Stateless, on-demand only — no cache (unlike AiFollowupSummaryService's
-  // daily snapshot), scoped to whatever filtered rows the caller is
-  // currently viewing. Takes the already-computed rows directly (never
-  // recomputes them) so the AI commentary can never disagree with the
-  // deterministic numbers already on screen.
-  async requestAiComparison(caller: JwtPayload, rows: VendorProfitabilityRow[]): Promise<Record<string, unknown>> {
+  // daily snapshot). Reads the same rows as the table (getTransactions), and only
+  // the ones its totals count, so the commentary can never disagree with the
+  // figures on screen. `dealId` is each row's transactionId: the python-agent
+  // contract only ever echoes it back.
+  async requestAiComparison(caller: JwtPayload, rows: VendorProfitabilityTransactionRow[]): Promise<Record<string, unknown>> {
+    const transactions = rows
+      .filter((r) => r.countedInTotals)
+      .map((r) => ({
+        dealId: r.transactionId,
+        dealName: [r.customerName, r.customerQuoteNo && `quote ${r.customerQuoteNo}`].filter(Boolean).join(', ') || undefined,
+        currency: r.quoteCurrency,
+        vendorNames: r.vendorName,
+        vendorCost: r.vendorInvoiceAmount,
+        customerRevenue: r.customerQuoteAmount,
+        grossProfit: r.profitAmount,
+        grossMarginPct: r.profitMarginPct,
+      }));
+    if (transactions.length === 0) throw new BadRequestException('There is no approved quote with complete vendor costs in this period to compare.');
+
     const token = this.jwt.sign({ sub: caller.sub, organizationId: caller.organizationId }, { expiresIn: '5m' });
-    const payload = {
-      transactions: rows
-        .filter((r) => !r.currencyMismatch)
-        .map((r) => ({
-          dealId: r.dealId,
-          dealName: r.dealName,
-          vendorCost: r.vendorCost,
-          customerRevenue: r.customerRevenue,
-          grossProfit: r.grossProfit,
-          grossMarginPct: r.grossMarginPct,
-        })),
-    };
-    const { data } = await firstValueFrom(
-      this.http.post<Record<string, unknown>>(`${this.pythonAgentUrl}/business-intelligence/vendor-profitability/compare`, payload, {
-        headers: { Authorization: `Bearer ${token}` },
-      }),
-    );
-    return data;
+    return this.reservations.metered(caller.organizationId, caller.sub, 'vendor-profitability-compare', async (requestId) => {
+      const { data } = await firstValueFrom(
+        this.http.post<Record<string, unknown>>(
+          `${this.pythonAgentUrl}/business-intelligence/vendor-profitability/compare`,
+          { transactions, request_id: requestId },
+          { headers: { Authorization: `Bearer ${token}` } },
+        ),
+      );
+      return data;
+    });
   }
 
+  private async coverage(organizationId: string, start: Date, end: Date, filters: VendorProfitabilityFilters): Promise<ProfitabilityCoverage> {
+    const base: FilterQuery<FinanceDocument> = {
+      organizationId,
+      paymentStatus: { $ne: 'cancelled' },
+      documentKind: { $ne: 'credit_note' },
+      $and: [inPeriod(start, end)],
+      ...(filters.vendorId?.length ? { vendorRef: { $in: filters.vendorId } } : {}),
+    };
+    const [invoices, linked, undated] = await Promise.all([
+      this.financeDocumentModel.countDocuments(base).exec(),
+      this.financeDocumentModel.countDocuments({ ...base, $or: [{ quoteId: LINKED }, { dealId: LINKED }] } as FilterQuery<FinanceDocument>).exec(),
+      this.financeDocumentModel.countDocuments({ ...base, invoiceDate: { $in: [null, ''] } } as FilterQuery<FinanceDocument>).exec(),
+    ]);
+    return { invoices, linked, unlinked: invoices - linked, undated };
+  }
+
+  // Per deal. A deal is listed when any of its vendor documents belongs to the
+  // period; its cost is then all of them, exactly as in getTransactions and
+  // getDealDetail, because a profit worked out from part of the cost is wrong.
   async getOverview(
     organizationId: string,
     start: Date,
@@ -203,58 +288,31 @@ export class VendorProfitabilityService {
     filters: VendorProfitabilityFilters,
   ): Promise<{
     rows: VendorProfitabilityRow[];
-    totals: {
-      customerRevenue: number;
-      vendorCost: number;
-      actualVendorCostPaid: number;
-      grossProfit: number;
-      grossMarginPct: number | null;
-      markupPct: number | null;
-    };
+    // In one currency (see `currency`); totalsByCurrency has them all.
+    totals: DealTotals;
+    totalsByCurrency: DealTotals[];
+    coverage: ProfitabilityCoverage;
     coveragePct: number | null;
     currencyMismatchCount: number;
+    incompleteCount: number;
   }> {
-    // A deal's cost basis includes every non-cancelled linked vendor
-    // invoice, regardless of paymentStatus (pending/overdue/partially_paid/
-    // paid all represent a real, agreed cost) — only 'cancelled' genuinely
-    // never happened. Payment-status-specific cash figures are still
-    // available per row/total as actualVendorCostPaid.
-    const financeMatch: FilterQuery<FinanceDocument> = {
-      organizationId,
-      dealId: { $exists: true, $ne: null },
-      paymentStatus: { $ne: 'cancelled' },
-      createdAt: { $gte: start, $lt: end },
-    };
-    if (filters.vendorId?.length) financeMatch.vendorRef = { $in: filters.vendorId };
+    const match: FilterQuery<FinanceDocument> = { organizationId, dealId: LINKED, paymentStatus: { $ne: 'cancelled' }, ...inPeriod(start, end) };
+    if (filters.vendorId?.length) match.vendorRef = { $in: filters.vendorId };
 
-    const [financeDocs, allFinanceDocsInRange] = await Promise.all([
-      this.financeDocumentModel.find(financeMatch).exec(),
-      this.financeDocumentModel
-        .find({ organizationId, dealId: { $exists: true, $ne: null }, createdAt: { $gte: start, $lt: end } })
-        .select({ dealId: 1 })
-        .exec(),
+    const [dealIds, coverage, context] = await Promise.all([
+      this.financeDocumentModel.distinct('dealId', match).exec() as Promise<string[]>,
+      this.coverage(organizationId, start, end, filters),
+      financeContext(this.quoteModel.db, organizationId),
     ]);
-
-    const dealIds = [...new Set(financeDocs.map((d) => d.dealId!))];
-    // Deal-count-based, not document-count-based — a deal with several
-    // vendor invoices (some pending, one paid) must not silently deflate
-    // this percentage just because it has more raw documents than deals.
-    const totalDealsAnyStatus = new Set(allFinanceDocsInRange.map((d) => d.dealId!)).size;
-    if (dealIds.length === 0) {
-      return {
-        rows: [],
-        totals: { customerRevenue: 0, vendorCost: 0, actualVendorCostPaid: 0, grossProfit: 0, grossMarginPct: null, markupPct: null },
-        coveragePct: totalDealsAnyStatus > 0 ? 0 : null,
-        currencyMismatchCount: 0,
-      };
-    }
-
-    const [quotes, vendorQuotes, vendors, deals] = await Promise.all([
-      this.quoteModel.find({ organizationId, dealId: { $in: dealIds } }).exec(),
-      this.vendorQuoteModel.find({ organizationId, dealId: { $in: dealIds } }).exec(),
-      this.vendorModel.find({ organizationId }).exec(),
-      this.dealModel.find({ organizationId, _id: { $in: dealIds } }).select({ name: 1 }).exec(),
-    ]);
+    const [financeDocs, quotes, vendorQuotes, vendors, deals] = dealIds.length
+      ? await Promise.all([
+          this.financeDocumentModel.find({ organizationId, dealId: { $in: dealIds }, paymentStatus: { $ne: 'cancelled' } }).sort({ createdAt: 1 }).exec(),
+          this.quoteModel.find({ organizationId, dealId: { $in: dealIds } }).exec(),
+          this.vendorQuoteModel.find({ organizationId, dealId: { $in: dealIds } }).exec(),
+          this.vendorModel.find({ organizationId }).exec(),
+          this.dealModel.find({ organizationId, _id: { $in: dealIds } }).select({ name: 1 }).exec(),
+        ])
+      : [[], [], [], [], []];
 
     const vendorNameById = new Map(vendors.map((v) => [v._id.toString(), v.name]));
     const dealNameById = new Map(deals.map((d) => [d._id.toString(), d.name]));
@@ -262,55 +320,57 @@ export class VendorProfitabilityService {
       organizationId,
       quotes.map((q) => q._id.toString()),
     );
-
     const financeByDeal = this.groupBy(financeDocs, (f) => f.dealId!);
     const quotesByDeal = this.groupBy(quotes, (q) => q.dealId!);
     const vendorQuotesByDeal = this.groupBy(vendorQuotes, (vq) => vq.dealId!);
 
-    let currencyMismatchCount = 0;
-    const rows: VendorProfitabilityRow[] = dealIds.map((dealId) => {
-      const financeForDeal = financeByDeal.get(dealId) ?? [];
-      const quotesForDeal = quotesByDeal.get(dealId) ?? [];
-      const vendorQuotesForDeal = vendorQuotesByDeal.get(dealId) ?? [];
-      const computed = this.computeDealProfitability(financeForDeal, quotesForDeal, vendorQuotesForDeal, vendorNameById, paymentsByQuote);
-      if (computed.currencyMismatch) currencyMismatchCount += 1;
+    const rows: VendorProfitabilityRow[] = dealIds.map((dealId) => ({
+      dealId,
+      dealName: dealNameById.get(dealId),
+      ...this.computeDealProfitability(financeByDeal.get(dealId) ?? [], quotesByDeal.get(dealId) ?? [], vendorQuotesByDeal.get(dealId) ?? [], vendorNameById, paymentsByQuote, context.today),
+    }));
 
+    const counted = rows.filter((r) => r.countedInTotals);
+    const primary = primaryCurrency(counted.map((r) => r.customerRevenueCurrency), context.reportingCurrency);
+    const byCurrency = [...this.groupBy(counted, (r) => currencyOf(r.customerRevenueCurrency)).entries()].map(([currency, list]): DealTotals => {
+      const customerRevenue = round2(list.reduce((sum, r) => sum + r.customerRevenue, 0));
+      const vendorCost = round2(list.reduce((sum, r) => sum + r.vendorCost, 0));
+      const grossProfit = round2(customerRevenue - vendorCost);
       return {
-        dealId,
-        dealName: dealNameById.get(dealId),
-        customerQuoteNo: quotesForDeal[0]?.quoteNumber,
-        ...computed,
+        currency,
+        dealCount: list.length,
+        customerRevenue,
+        vendorCost,
+        actualVendorCostPaid: round2(list.reduce((sum, r) => sum + r.actualVendorCostPaid, 0)),
+        grossProfit,
+        grossMarginPct: pct(grossProfit, customerRevenue),
+        markupPct: pct(grossProfit, vendorCost),
       };
     });
 
-    // Only rows with both a real linked vendor cost and a real customer
-    // quote count toward aggregate totals — a deal with vendor cost but no
-    // quote yet is real data (shown in the row list) but can't honestly
-    // contribute to a profit total with no revenue side.
-    const countable = rows.filter((r) => !r.currencyMismatch && r.quoteCount > 0);
-    const totalRevenue = countable.reduce((sum, r) => sum + r.customerRevenue, 0);
-    const totalVendorCost = countable.reduce((sum, r) => sum + r.vendorCost, 0);
-    const totalActualPaid = countable.reduce((sum, r) => sum + r.actualVendorCostPaid, 0);
-    const totalGrossProfit = totalRevenue - totalVendorCost;
-
     return {
       rows: rows.sort((a, b) => (b.grossProfit ?? 0) - (a.grossProfit ?? 0)),
-      totals: {
-        customerRevenue: totalRevenue,
-        vendorCost: totalVendorCost,
-        actualVendorCostPaid: totalActualPaid,
-        grossProfit: totalGrossProfit,
-        grossMarginPct: totalRevenue > 0 ? Math.round((totalGrossProfit / totalRevenue) * 1000) / 10 : null,
-        markupPct: totalVendorCost > 0 ? Math.round((totalGrossProfit / totalVendorCost) * 1000) / 10 : null,
+      totals: byCurrency.find((t) => t.currency === primary) ?? {
+        currency: primary,
+        dealCount: 0,
+        customerRevenue: 0,
+        vendorCost: 0,
+        actualVendorCostPaid: 0,
+        grossProfit: 0,
+        grossMarginPct: null,
+        markupPct: null,
       },
-      coveragePct: totalDealsAnyStatus > 0 ? Math.round((dealIds.length / totalDealsAnyStatus) * 1000) / 10 : null,
-      currencyMismatchCount,
+      totalsByCurrency: byCurrency.sort((a, b) => Number(b.currency === primary) - Number(a.currency === primary) || a.currency.localeCompare(b.currency)),
+      coverage,
+      coveragePct: pct(coverage.linked, coverage.invoices),
+      currencyMismatchCount: rows.filter((r) => r.currencyMismatch).length,
+      incompleteCount: rows.filter((r) => r.costStatus !== 'complete' && !r.currencyMismatch).length,
     };
   }
 
   // "How much we quoted the customer, how much we paid the vendors, and the
   // resulting profit — for each customer quote." A quote is listed when any
-  // of its linked vendor documents was uploaded in the period (or, with a
+  // of its linked vendor documents belongs to the period (by invoice date) (or, with a
   // vendor filter, is from one of those vendors); its cost is then ALL of its
   // linked documents, because a profit worked out from part of a quote's cost
   // would be wrong. quoteId is the only precondition — see
@@ -322,42 +382,52 @@ export class VendorProfitabilityService {
     filters: VendorProfitabilityFilters,
   ): Promise<{
     rows: VendorProfitabilityTransactionRow[];
-    totals: {
-      customerQuoteAmount: number;
-      vendorInvoiceAmount: number;
-      profitAmount: number;
-      profitMarginPct: number | null;
-    };
+    // In one currency (see `currency`); totalsByCurrency has them all.
+    totals: TransactionTotals;
+    totalsByCurrency: TransactionTotals[];
+    coverage: ProfitabilityCoverage;
     currencyMismatchCount: number;
+    // Rows left out of the totals because some vendor cost isn't known yet, or
+    // because the customer hasn't agreed to the quote.
+    incompleteCount: number;
+    notApprovedCount: number;
   }> {
-    const inPeriod: FilterQuery<FinanceDocument> = {
-      organizationId,
-      quoteId: { $exists: true, $nin: [null, ''] },
-      paymentStatus: { $ne: 'cancelled' },
-      createdAt: { $gte: start, $lt: end },
-    };
-    if (filters.vendorId?.length) inPeriod.vendorRef = { $in: filters.vendorId };
+    const match: FilterQuery<FinanceDocument> = { organizationId, quoteId: LINKED, paymentStatus: { $ne: 'cancelled' }, ...inPeriod(start, end) };
+    if (filters.vendorId?.length) match.vendorRef = { $in: filters.vendorId };
 
-    const quoteIds = (await this.financeDocumentModel.distinct('quoteId', inPeriod).exec()) as string[];
-    if (quoteIds.length === 0) {
-      return {
-        rows: [],
-        totals: { customerQuoteAmount: 0, vendorInvoiceAmount: 0, profitAmount: 0, profitMarginPct: null },
-        currencyMismatchCount: 0,
-      };
-    }
-
-    const [financeDocs, quotes] = await Promise.all([
-      this.financeDocumentModel
-        .find({ organizationId, quoteId: { $in: quoteIds }, paymentStatus: { $ne: 'cancelled' } })
-        .sort({ createdAt: 1 })
-        .exec(),
-      this.quoteModel.find({ organizationId, _id: { $in: quoteIds } }).exec(),
+    const [linkedIds, coverage, context] = await Promise.all([
+      this.financeDocumentModel.distinct('quoteId', match).exec() as Promise<string[]>,
+      this.coverage(organizationId, start, end, filters),
+      financeContext(this.quoteModel.db, organizationId),
     ]);
+    const linked = linkedIds.length ? await this.quoteModel.find({ organizationId, _id: { $in: linkedIds } }).exec() : [];
+    // The other quotes of the same deals say which revision is the one that counts.
+    const dealIds = [...new Set(linked.map((q) => q.dealId).filter((d): d is string => !!d))];
+    const siblings = dealIds.length ? await this.quoteModel.find({ organizationId, dealId: { $in: dealIds } }).exec() : [];
+    const quoteById = new Map([...linked, ...siblings].map((q) => [q._id.toString(), q]));
+
+    const exclusionById = new Map<string, QuoteExclusion>();
+    // An invoice linked to revision 1 is a cost of revision 2, once that is the agreed one.
+    const currentIdOf = new Map<string, string>();
+    for (const group of this.groupBy([...quoteById.values()], (q) => q.dealId || q._id.toString()).values()) {
+      for (const { quote, reason, supersededBy } of selectCountedQuotes(group).excluded) {
+        if (supersededBy) currentIdOf.set(quote._id.toString(), supersededBy._id.toString());
+        else exclusionById.set(quote._id.toString(), reason);
+      }
+    }
+    const currentId = (id: string) => currentIdOf.get(id) ?? id;
+    const shownIds = new Set(linked.map((q) => currentId(q._id.toString())));
+    const quotes = [...shownIds].map((id) => quoteById.get(id)!);
+    const financeDocs = quotes.length
+      ? await this.financeDocumentModel
+          .find({ organizationId, quoteId: { $in: [...quoteById.keys()].filter((id) => shownIds.has(currentId(id))) }, paymentStatus: { $ne: 'cancelled' } })
+          .sort({ createdAt: 1 })
+          .exec()
+      : [];
     const vendorRefs = [...new Set(financeDocs.map((d) => d.vendorRef).filter((v): v is string => !!v))];
     const vendors = vendorRefs.length ? await this.vendorModel.find({ organizationId, _id: { $in: vendorRefs } }).exec() : [];
     const vendorNameById = new Map(vendors.map((v) => [v._id.toString(), v.name]));
-    const docsByQuote = this.groupBy(financeDocs, (d) => d.quoteId!);
+    const docsByQuote = this.groupBy(financeDocs, (d) => currentId(d.quoteId!));
 
     let currencyMismatchCount = 0;
     const rows: { row: VendorProfitabilityTransactionRow; lastUpload: number }[] = [];
@@ -375,13 +445,15 @@ export class VendorProfitabilityService {
         vendorInvoiceAmount: doc.paymentAmount,
         vendorCurrency: doc.currency,
         invoiceDate: doc.invoiceDate,
-        status: doc.paymentStatus,
+        status: effectiveStatus(doc, context.today),
         included: lines[i].included,
         ...(lines[i].excludedReason ? { excludedReason: lines[i].excludedReason } : {}),
       }));
       const mismatched = invoices.filter((inv) => inv.excludedReason === 'currency_mismatch').length;
       currencyMismatchCount += mismatched;
       const currencyMismatch = totals.includedCount === 0 && mismatched > 0;
+      const quoteExcludedReason = exclusionById.get(quote._id.toString());
+      const noProfit = currencyMismatch || !!quoteExcludedReason;
       const statuses = [...new Set(invoices.map((inv) => inv.status))];
       const invoiceDates = invoices.map((inv) => inv.invoiceDate).filter((d): d is string => !!d).sort();
       const lastDoc = docs[docs.length - 1] as unknown as { createdAt?: Date };
@@ -404,28 +476,35 @@ export class VendorProfitabilityService {
           invoiceDate: invoiceDates[invoiceDates.length - 1],
           status: statuses.length === 1 ? statuses[0] : 'mixed',
           currencyMismatch,
-          profitAmount: currencyMismatch ? null : totals.profit,
-          profitMarginPct: currencyMismatch ? null : totals.marginPct,
+          profitAmount: noProfit ? null : totals.profit,
+          profitMarginPct: noProfit ? null : totals.marginPct,
+          costStatus: totals.costStatus,
+          ...(quoteExcludedReason ? { quoteExcludedReason } : {}),
+          countedInTotals: !noProfit && totals.costStatus === 'complete',
           invoices,
         },
       });
     }
     rows.sort((a, b) => b.lastUpload - a.lastUpload);
 
-    const countable = rows.map((r) => r.row).filter((r) => !r.currencyMismatch);
-    const totalQuoteAmount = round2(countable.reduce((sum, r) => sum + r.customerQuoteAmount, 0));
-    const totalInvoiceAmount = round2(countable.reduce((sum, r) => sum + r.vendorInvoiceAmount, 0));
-    const totalProfit = round2(totalQuoteAmount - totalInvoiceAmount);
+    const all = rows.map((r) => r.row);
+    const counted = all.filter((r) => r.countedInTotals);
+    const primary = primaryCurrency(counted.map((r) => r.quoteCurrency), context.reportingCurrency);
+    const byCurrency = [...this.groupBy(counted, (r) => currencyOf(r.quoteCurrency)).entries()].map(([currency, list]): TransactionTotals => {
+      const customerQuoteAmount = round2(list.reduce((sum, r) => sum + r.customerQuoteAmount, 0));
+      const vendorInvoiceAmount = round2(list.reduce((sum, r) => sum + r.vendorInvoiceAmount, 0));
+      const profitAmount = round2(customerQuoteAmount - vendorInvoiceAmount);
+      return { currency, quoteCount: list.length, customerQuoteAmount, vendorInvoiceAmount, profitAmount, profitMarginPct: pct(profitAmount, customerQuoteAmount) };
+    });
 
     return {
-      rows: rows.map((r) => r.row),
-      totals: {
-        customerQuoteAmount: totalQuoteAmount,
-        vendorInvoiceAmount: totalInvoiceAmount,
-        profitAmount: totalProfit,
-        profitMarginPct: totalQuoteAmount > 0 ? Math.round((totalProfit / totalQuoteAmount) * 1000) / 10 : null,
-      },
+      rows: all,
+      totals: byCurrency.find((t) => t.currency === primary) ?? { currency: primary, quoteCount: 0, customerQuoteAmount: 0, vendorInvoiceAmount: 0, profitAmount: 0, profitMarginPct: null },
+      totalsByCurrency: byCurrency.sort((a, b) => Number(b.currency === primary) - Number(a.currency === primary) || a.currency.localeCompare(b.currency)),
+      coverage,
       currencyMismatchCount,
+      incompleteCount: all.filter((r) => r.costStatus !== 'complete' && !r.currencyMismatch && !r.quoteExcludedReason).length,
+      notApprovedCount: all.filter((r) => !!r.quoteExcludedReason).length,
     };
   }
 
@@ -437,7 +516,7 @@ export class VendorProfitabilityService {
   // line items — reusing the exact same computation getOverview() uses, so
   // the two views can never disagree on a shared deal's numbers.
   async getDealDetail(organizationId: string, dealId: string) {
-    const deal = await this.dealModel.findOne({ _id: dealId, organizationId }).select({ name: 1 }).exec();
+    const deal = isValidObjectId(dealId) ? await this.dealModel.findOne({ _id: dealId, organizationId }).select({ name: 1 }).exec() : null;
     if (!deal) throw new NotFoundException('Deal not found');
 
     const [financeDocs, quotes, vendorQuotes, vendors] = await Promise.all([
@@ -449,12 +528,13 @@ export class VendorProfitabilityService {
 
     const vendorNameById = new Map(vendors.map((v) => [v._id.toString(), v.name]));
     const paymentsByQuote = await this.quotePaymentsService.listPaymentsForQuotes(organizationId, quotes.map((q) => q._id.toString()));
-    const computed = this.computeDealProfitability(financeDocs, quotes, vendorQuotes, vendorNameById, paymentsByQuote);
+    const { today } = await financeContext(this.quoteModel.db, organizationId);
+    const computed = this.computeDealProfitability(financeDocs, quotes, vendorQuotes, vendorNameById, paymentsByQuote, today);
+    const excludedQuotes = new Map(selectCountedQuotes(quotes).excluded.map((e) => [e.quote._id.toString(), e.reason]));
 
     return {
       dealId,
       dealName: deal.name,
-      customerQuoteNo: quotes[0]?.quoteNumber,
       ...computed,
       financeDocuments: financeDocs.map((f) => ({
         id: f._id.toString(),
@@ -463,7 +543,8 @@ export class VendorProfitabilityService {
         vendorName: f.vendorName,
         paymentAmount: f.paymentAmount,
         currency: f.currency,
-        paymentStatus: f.paymentStatus,
+        paymentStatus: effectiveStatus(f, today),
+        outstandingAmount: balanceOf(f).outstanding,
         dueDate: f.dueDate,
         paymentDate: f.paymentDate,
         aiSummary: f.aiSummary,
@@ -477,50 +558,52 @@ export class VendorProfitabilityService {
         currency: q.currency,
         clientApprovalStatus: q.clientApprovalStatus,
         paidAmount: q.paidAmount,
+        // Why its amount isn't part of the revenue above, when it isn't.
+        excludedReason: excludedQuotes.get(q._id.toString()),
         items: q.items,
       })),
     };
   }
 
-  // Shared by getOverview() (per deal in range) and getDealDetail() (one
-  // deal, no date window) so the two views can never compute a shared deal's
-  // numbers differently.
+  // Shared by getOverview() and getDealDetail(), and built on the same two
+  // functions as getTransactions() and Finance AI's quote costing: which quotes
+  // are revenue (selectCountedQuotes) and which documents are cost
+  // (computeQuoteCosting). No view has a formula of its own.
   private computeDealProfitability(
     financeForDeal: FinanceDocumentDocument[],
     quotesForDeal: QuoteDocument[],
     vendorQuotesForDeal: VendorQuoteDocument[],
     vendorNameById: Map<string, string>,
     paymentsByQuote: Map<string, QuotePaymentDocument[]>,
-  ): Omit<VendorProfitabilityRow, 'dealId' | 'dealName' | 'customerQuoteNo'> {
-    const vendorCost = financeForDeal.reduce((sum, f) => sum + f.paymentAmount, 0);
-    const vendorCostCurrency = financeForDeal[0]?.currency ?? 'INR';
-    const vendorCurrenciesMatch = financeForDeal.every((f) => f.currency === vendorCostCurrency);
+    today: string,
+  ): Omit<VendorProfitabilityRow, 'dealId' | 'dealName'> {
+    const { counted } = selectCountedQuotes(quotesForDeal);
+    const currency = counted[0]?.currency ?? financeForDeal[0]?.currency ?? 'INR';
+    const quotesShareCurrency = counted.every((q) => currencyOf(q.currency) === currencyOf(currency));
+    const customerRevenue = quotesShareCurrency ? round2(counted.reduce((sum, q) => sum + (q.quoteAmount ?? 0), 0)) : 0;
 
-    const paidDocs = financeForDeal.filter((f) => f.paymentStatus === 'paid' || f.paymentStatus === 'partially_paid');
-    const actualVendorCostPaid = paidDocs.reduce((sum, f) => sum + f.paymentAmount, 0);
+    const { lines, totals } = computeQuoteCosting({ quoteAmount: customerRevenue, currency }, financeForDeal.map(costingInputFrom));
+    const included = financeForDeal.filter((_, i) => lines[i].included);
+    const currencyMismatch = !quotesShareCurrency || (totals.includedCount === 0 && lines.some((l) => l.excludedReason === 'currency_mismatch'));
+
+    const actualVendorCostPaid = round2(included.reduce((sum, f) => sum + balanceOf(f).paid, 0));
     const vendorPaymentStatus: 'paid' | 'partially_paid' | 'pending' =
-      financeForDeal.length > 0 && financeForDeal.every((f) => f.paymentStatus === 'paid')
-        ? 'paid'
-        : paidDocs.length > 0
-          ? 'partially_paid'
-          : 'pending';
+      included.length > 0 && included.every((f) => effectiveStatus(f, today) === 'paid') ? 'paid' : actualVendorCostPaid > 0 ? 'partially_paid' : 'pending';
 
-    const customerRevenue = quotesForDeal.reduce((sum, q) => sum + q.quoteAmount, 0);
-    const customerRevenueCurrency = quotesForDeal[0]?.currency ?? vendorCostCurrency;
-    const revenueCurrenciesMatch = quotesForDeal.every((q) => q.currency === customerRevenueCurrency);
-
-    const customerPaid = quotesForDeal.reduce((sum, q) => {
-      const payments = paymentsByQuote.get(q._id.toString()) ?? [];
-      return sum + payments.filter((p) => !p.voided).reduce((s, p) => s + p.amount, 0);
-    }, 0);
+    const customerPaid = round2(
+      counted.reduce((sum, q) => {
+        const payments = paymentsByQuote.get(q._id.toString()) ?? [];
+        return sum + payments.filter((p) => !p.voided).reduce((paid, p) => paid + p.amount, 0);
+      }, 0),
+    );
     const customerPaymentStatus: 'paid' | 'partially_paid' | 'pending' =
       customerRevenue > 0 && customerPaid >= customerRevenue ? 'paid' : customerPaid > 0 ? 'partially_paid' : 'pending';
 
-    const currencyMismatch = !vendorCurrenciesMatch || !revenueCurrenciesMatch || (quotesForDeal.length > 0 && vendorCostCurrency !== customerRevenueCurrency);
-
-    const grossProfit = currencyMismatch ? null : customerRevenue - vendorCost;
-    const grossMarginPct = grossProfit !== null && customerRevenue > 0 ? Math.round((grossProfit / customerRevenue) * 1000) / 10 : null;
-    const markupPct = grossProfit !== null && vendorCost > 0 ? Math.round((grossProfit / vendorCost) * 1000) / 10 : null;
+    // No agreed quote, no revenue, so no profit to state (not a loss of the whole cost).
+    const known = !currencyMismatch && counted.length > 0;
+    const grossProfit = known ? totals.profit : null;
+    const grossMarginPct = known ? totals.marginPct : null;
+    const markupPct = known ? totals.markupPct : null;
 
     const vendorNames = [...new Set(vendorQuotesForDeal.map((vq) => vendorNameById.get(vq.vendorId) ?? 'Unknown vendor'))];
     if (vendorNames.length === 0 && financeForDeal.some((f) => f.vendorRef)) {
@@ -533,18 +616,21 @@ export class VendorProfitabilityService {
 
     return {
       vendorNames: [...new Set(vendorNames)],
-      vendorCost,
+      vendorCost: totals.vendorCost,
       actualVendorCostPaid,
-      vendorCostCurrency,
+      vendorCostCurrency: currency,
       customerRevenue,
-      customerRevenueCurrency,
+      customerRevenueCurrency: currency,
       customerPaid,
       grossProfit,
       grossMarginPct,
       markupPct,
       currencyMismatch,
+      costStatus: totals.costStatus,
+      countedInTotals: known && totals.costStatus === 'complete',
       vendorQuoteCount: vendorQuotesForDeal.length,
-      quoteCount: quotesForDeal.length,
+      quoteCount: counted.length,
+      customerQuoteNo: (counted[0] ?? quotesForDeal[0])?.quoteNumber,
       vendorPaymentStatus,
       customerPaymentStatus,
       vendorQuoteNumbers,

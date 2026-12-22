@@ -456,10 +456,11 @@ export class BillingSubscriptionsService {
    * self-scoped and stays that way; this is a separate method, not a widened
    * version of it, gated by billing-admin-subscriptions.controller.ts's
    * @Roles('platform_admin'). */
-  async adminList(filters: { organizationId?: string; status?: string; page?: number; limit?: number }) {
+  async adminList(filters: { organizationId?: string; organizationIds?: string[]; status?: string; page?: number; limit?: number }) {
     const page = filters.page ?? 1;
     const limit = filters.limit ?? 25;
     const query: Record<string, unknown> = {};
+    if (filters.organizationIds) query.organizationId = { $in: filters.organizationIds };
     if (filters.organizationId) query.organizationId = filters.organizationId;
     if (filters.status) query.status = filters.status;
     const [rows, total] = await Promise.all([
