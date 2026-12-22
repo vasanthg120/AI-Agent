@@ -4,7 +4,7 @@ import {
   type CallController,
   type CallEvent,
   type CallRecommendation,
-  type CallSummaryResult,
+  type LiveCallSummary,
   type CoachingReport,
   type StartCallParams,
 } from '@/services/callCopilotService';
@@ -21,12 +21,16 @@ interface CallSessionState {
   sessionStartedAt: string | null;
   contextBlob: string;
   transcript: string;
+  // The transcript by part: answers can arrive out of order, the call's words must not.
+  lines: Record<number, string>;
+  // False while the connection is down; recording goes on and is sent afterwards.
+  online: boolean;
   events: CallEvent[];
   recommendations: CallRecommendation[];
   sentiment: string | null;
   warning: string | null;
   error: string | null;
-  summary: CallSummaryResult | null;
+  summary: LiveCallSummary | null;
   // AI Sales Coach — arrives a few seconds after `summary` (fire-and-forget
   // server-side, see call-copilot.gateway.ts's onEnd), null until then.
   coaching: CoachingReport | null;
@@ -45,15 +49,26 @@ const initialState = {
   sessionStartedAt: null as string | null,
   contextBlob: '',
   transcript: '',
+  lines: {} as Record<number, string>,
+  online: true,
   events: [] as CallEvent[],
   recommendations: [] as CallRecommendation[],
   sentiment: null as string | null,
   warning: null as string | null,
   error: null as string | null,
-  summary: null as CallSummaryResult | null,
+  summary: null as LiveCallSummary | null,
   coaching: null as CoachingReport | null,
   controller: null as CallController | null,
 };
+
+/** Number keys are walked in ascending order, which is the order of the call. */
+function transcriptOf(lines: Record<number, string>): string {
+  return Object.keys(lines)
+    .map(Number)
+    .sort((a, b) => a - b)
+    .map((n) => lines[n])
+    .join(' ');
+}
 
 // Mirrors chatStore.ts's shape: plain state fields for a live session, a
 // controller stashed after the service call returns, callbacks doing
@@ -71,10 +86,14 @@ export const useCallSessionStore = create<CallSessionState>((set, get) => ({
     const controller = callCopilotService.startCall(params, {
       onStarted: (sessionId) => set({ sessionId, sessionStartedAt: new Date().toISOString(), status: 'recording' }),
       onContextReady: (contextBlob) => set({ contextBlob }),
-      onTranscript: (_sequence, text) => {
+      onTranscript: (sequence, text) => {
         if (!text) return;
-        set((state) => ({ transcript: state.transcript ? `${state.transcript} ${text}` : text }));
+        set((state) => {
+          const lines = { ...state.lines, [sequence]: text };
+          return { lines, transcript: transcriptOf(lines) };
+        });
       },
+      onConnection: (online) => set({ online }),
       onAnalysis: (result) => {
         set((state) => ({
           sentiment: result.sentiment ?? state.sentiment,
@@ -103,7 +122,7 @@ export const useCallSessionStore = create<CallSessionState>((set, get) => ({
     const { controller, status } = get();
     if (!controller || (status !== 'recording' && status !== 'starting')) return;
     set({ status: 'ending' });
-    // "End" goes after the last part (the socket keeps the order), so no audio is cut off.
+    // "End" goes after the last part is handed over; the call then waits until all of them are saved.
     await lastPart;
     await sending;
     controller.end();

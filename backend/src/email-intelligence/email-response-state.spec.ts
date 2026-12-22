@@ -35,6 +35,10 @@ const CASES: { name: string; item: Record<string, unknown>; expected: EmailRespo
   { name: 'we are waiting on the customer', item: { status: 'pending', shouldDraft: false, expectedNextAction: 'awaiting_customer', aiStatus: 'awaiting_customer_response' }, expected: 'resolved' },
   { name: 'rejected by the user', item: { status: 'rejected', shouldDraft: true, expectedNextAction: 'company_reply' }, expected: 'resolved' },
   { name: 'approved as "no reply needed"', item: { status: 'approved', shouldDraft: false, expectedNextAction: 'no_action_required', aiStatus: 'validation_failed' }, expected: 'resolved' },
+  { name: 'escalation the AI wrote no draft for', item: { status: 'pending', intent: 'escalation', shouldDraft: false, expectedNextAction: 'company_reply' }, expected: 'needs_response' },
+  { name: 'escalation stored before the verdict was separate from the draft', item: { status: 'pending', intent: 'escalation', shouldDraft: false, expectedNextAction: 'no_action_required', aiStatus: 'no_reply_needed' }, expected: 'needs_response' },
+  { name: 'escalation somebody answered', item: { status: 'pending', intent: 'escalation', shouldDraft: false, expectedNextAction: 'company_reply', externalReplyDetectedAt: NOW }, expected: 'responded' },
+  { name: 'escalation a person closed', item: { status: 'rejected', intent: 'escalation', shouldDraft: false, expectedNextAction: 'company_reply' }, expected: 'resolved' },
   { name: 'older email with no draft wanted', item: { status: 'pending', shouldDraft: false }, expected: 'resolved' },
 ];
 

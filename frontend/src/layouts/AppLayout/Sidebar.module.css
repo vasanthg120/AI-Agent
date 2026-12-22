@@ -240,7 +240,7 @@
 .navItemActive .navIconTile,
 .navItemActive:hover .navIconTile {
   background: var(--gradient-accent);
-  color: var(--color-text-inverse);
+  color: var(--color-gradient-contrast);
   box-shadow: 0 4px 14px color-mix(in srgb, var(--brand-accent-primary) 35%, transparent);
 }
 
@@ -422,4 +422,9 @@
     padding-left: var(--space-2);
     padding-right: var(--space-2);
   }
+}
+
+/* Danger text: the pale red reads on a dark sidebar, the usual ink on a light one. */
+:global(html:not([data-sidebar-style='light'])) .sidebar {
+  --color-danger-ink: var(--color-danger);
 }

@@ -93,7 +93,7 @@
 
 .urgentValue {
   font-weight: 700;
-  color: var(--color-danger);
+  color: var(--color-danger-ink);
 }
 
 /* ---------- Interaction polish ---------- */

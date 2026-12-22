@@ -28,6 +28,14 @@ export interface ProviderCapabilities {
   resources: CapabilityResource[];
 }
 
+/** A built-in connector's own read-only resources (see syncProviderResources). */
+export interface ProviderResourceDefinition {
+  key: string;
+  name: string;
+  description?: string;
+  endpoints: { key: string; name: string; path: string; description?: string; queryParams?: string[] }[];
+}
+
 // CRUD for the resource/endpoint metadata the Dynamic Executor
 // (dynamic-executor.service.ts) runs against, plus the read-only
 // capabilities listing the AI's integration_capabilities tool consumes.
@@ -162,6 +170,40 @@ export class IntegrationResourcesService {
     }
 
     return { resourcesCreated, endpointsCreated };
+  }
+
+  /** Registers a built-in connector's own GET endpoints, so connecting it is all the AI agent needs to read from it.
+   * Safe to repeat on every reconnect; resources an admin added by hand are left alone. */
+  async syncProviderResources(organizationId: string, provider: string, definitions: ProviderResourceDefinition[]): Promise<void> {
+    const { integrationId } = await this.requireIntegration(organizationId, provider);
+    for (const { endpoints, key, name, description } of definitions) {
+      const resource = await this.resourceModel.findOneAndUpdate({ integrationId, key }, { $set: { organizationId, name, description } }, { upsert: true, new: true });
+      for (const endpoint of endpoints) {
+        await this.endpointModel.updateOne(
+          { resourceId: resource._id, key: endpoint.key },
+          {
+            $set: {
+              organizationId,
+              integrationId,
+              name: endpoint.name,
+              method: 'GET',
+              path: endpoint.path,
+              description: endpoint.description,
+              queryParams: (endpoint.queryParams ?? []).map((param) => ({ name: param, required: false })),
+            },
+          },
+          { upsert: true },
+        );
+      }
+    }
+  }
+
+  /** Removes everything configured for a provider. Call before the credential itself is deleted: its id is the key. */
+  async removeProviderResources(organizationId: string, provider: string): Promise<void> {
+    const connected = (await this.integrationsService.listConnected(organizationId)).find((c) => c.provider === provider);
+    if (!connected) return;
+    await this.endpointModel.deleteMany({ organizationId, integrationId: connected.integrationId });
+    await this.resourceModel.deleteMany({ organizationId, integrationId: connected.integrationId });
   }
 
   private isDuplicateKeyError(err: unknown): boolean {

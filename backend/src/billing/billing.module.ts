@@ -21,6 +21,7 @@ import { BillingAdminEntitlementsService } from './billing-admin-entitlements.se
 import { BillingAdminGatewaysController } from './billing-admin-gateways.controller';
 import { BillingAdminGatewaysService } from './billing-admin-gateways.service';
 import { BillingAdminInvoicesController } from './billing-admin-invoices.controller';
+import { OrganizationNamesService } from './organization-names.service';
 import { BillingAdminInvoicesService } from './billing-admin-invoices.service';
 import { BillingAdminMigrationController } from './billing-admin-migration.controller';
 import { BillingAdminPackagesController } from './billing-admin-packages.controller';
@@ -180,6 +181,7 @@ import { WebhookEvent, WebhookEventSchema } from './schemas/webhook-event.schema
     BillingInvoiceService,
     BillingInvoicePdfService,
     BillingAdminInvoicesService,
+    OrganizationNamesService,
     BillingAdminTemplatesService,
     BillingAdminSettingsService,
     BillingAdminProviderPricingService,

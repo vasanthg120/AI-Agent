@@ -1,6 +1,6 @@
 import requests
 
-from app.integrations import prospectconnect
+from app.integrations import pantheras_crm
 
 SPEC = {
     "name": "crm_quote",
@@ -43,7 +43,7 @@ def _trim(quote: dict) -> dict:
 def _fetch_raw_quotes(*, limit=25, search="", start_after=0, deal_id=None, organization_id=None, credentials=None) -> dict:
     """Parsed, trimmed {"count", "quotes"} — used by run() and by the RAG
     business sync job."""
-    base_url, api_key = credentials or prospectconnect.resolve_credentials(organization_id)
+    base_url, api_key = credentials or pantheras_crm.resolve_credentials(organization_id)
     if not base_url or not api_key:
         return {"count": 0, "quotes": []}
 
@@ -51,7 +51,7 @@ def _fetch_raw_quotes(*, limit=25, search="", start_after=0, deal_id=None, organ
     if deal_id:
         payload["deal_id"] = deal_id
 
-    body = prospectconnect.post_json(base_url, api_key, "/quotes/getQuotes", payload)
+    body = pantheras_crm.post_json(base_url, api_key, "/quotes/getQuotes", payload)
     quotes = [_trim(q) for q in body.get("quotes", []) if isinstance(q, dict)]
     return {"count": body.get("count"), "quotes": quotes}
 
@@ -60,7 +60,7 @@ def run(tool_input: dict, context: dict) -> str:
     organization_id = context.get("organization_id")
     if not organization_id:
         return "No organization context available."
-    base_url, api_key = prospectconnect.resolve_credentials(organization_id, context.get("user_id", ""))
+    base_url, api_key = pantheras_crm.resolve_credentials(organization_id, context.get("user_id", ""))
     if not base_url or not api_key:
         return "No CRM is connected yet. Ask the user to connect one via the Integrations page."
 

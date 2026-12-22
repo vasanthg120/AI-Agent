@@ -4,9 +4,19 @@
 
 export const GOVERNANCE_CATALOG = {
   "tools": {
+    "business_insights": {
+      "integration": "internal",
+      "dataCategory": "business_data",
+      "approvalCategory": "integration"
+    },
     "calendar_tool": {
       "integration": "outlook",
       "dataCategory": "calendar",
+      "approvalCategory": "integration"
+    },
+    "call_reviews": {
+      "integration": "internal",
+      "dataCategory": "employees",
       "approvalCategory": "integration"
     },
     "crm_account": {
@@ -30,6 +40,11 @@ export const GOVERNANCE_CATALOG = {
       "approvalCategory": "crm_write"
     },
     "crm_note": {
+      "integration": "crm",
+      "dataCategory": "crm",
+      "approvalCategory": "crm_write"
+    },
+    "crm_pipeline_summary": {
       "integration": "crm",
       "dataCategory": "crm",
       "approvalCategory": "crm_write"

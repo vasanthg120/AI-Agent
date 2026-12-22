@@ -30,7 +30,7 @@ export class FinanceDashboardController {
   async overview(@CurrentUser() user: JwtPayload, @Query() query: FinanceOverviewQueryDto) {
     const [overview, aiGeneratedSummary] = await Promise.all([
       this.financeDashboardService.getOverview(user.organizationId, query),
-      this.financeSummaryService.getCachedSummary(user.organizationId, new Date().toISOString().slice(0, 10)),
+      this.financeSummaryService.getCachedSummary(user.organizationId),
     ]);
     // Named distinctly from overview's own `summary` field (the aggregate
     // stats block) — spreading overview first then adding a same-named key

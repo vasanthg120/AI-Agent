@@ -4,6 +4,7 @@ import { ConfigService } from '@nestjs/config';
 import { HttpService } from '@nestjs/axios';
 import { JwtService } from '@nestjs/jwt';
 import { NotFoundException } from '@nestjs/common';
+import { ReservationService } from '../billing/reservation.service';
 import { Connection, Model } from 'mongoose';
 import { GridFsService } from '../common/gridfs/gridfs.service';
 import { Deal, DealDocument, DealSchema } from '../crm/schemas/deal.schema';
@@ -71,6 +72,7 @@ describe('Finance AI <-> Customer Quote linking (real Mongo)', () => {
         { provide: JwtService, useValue: { sign: () => 'fake-token' } },
         { provide: ConfigService, useValue: { get: () => undefined } },
         { provide: UsersService, useValue: { findAll: async () => [] } },
+        { provide: ReservationService, useValue: { metered: (_o: string, _u: string, _l: string, op: (id: string) => unknown) => op('req') } },
         { provide: NotificationsService, useValue: { create: async () => undefined } },
       ],
     }).compile();
@@ -180,5 +182,37 @@ describe('Finance AI <-> Customer Quote linking (real Mongo)', () => {
     const matches = await financeDocumentsService.searchCustomerQuotes(organizationId, 'DUP-1');
     expect(matches).toHaveLength(2);
     expect(matches.map((m) => m.quoteId).sort()).toEqual([q1._id.toString(), q2._id.toString()].sort());
+  });
+
+  describe('quote suggestions', () => {
+    const q = (organizationId: string, quoteNumber: string, extra: Record<string, unknown> = {}) =>
+      quoteModel.create({ organizationId, quoteNumber, quoteAmount: 1000, currency: 'INR', quoteStatus: 'sent', clientApprovalStatus: 'approved', ...extra });
+
+    it('suggests by PO number, by a number the bill mentions and by the vendor’s other bills, and links nothing', async () => {
+      const organizationId = `${TEST_PREFIX}-suggest`;
+      const byPo = await q(organizationId, 'QS-100');
+      const mentioned = await q(organizationId, 'QS-200');
+      const usual = await q(organizationId, 'QS-300');
+      await createFinanceDoc(organizationId, { quoteId: usual._id.toString(), invoiceNumber: 'INV-OLD' });
+      const doc = await createFinanceDoc(organizationId, { poNumber: 'qs-100', aiSummary: 'Screen printing for QS-200.', invoiceNumber: 'INV-NEW' });
+
+      const out = await financeDocumentsService.suggestQuotes(doc._id.toString(), organizationId);
+      expect(out.map((s) => [s.quoteId, s.reason])).toEqual([
+        [byPo._id.toString(), 'po_number'],
+        [mentioned._id.toString(), 'mentioned'],
+        [usual._id.toString(), 'same_vendor'],
+      ]);
+      expect((await financeModel.findById(doc._id).lean())!.quoteId).toBeUndefined();
+    });
+
+    it('never suggests another organization’s quotation or bill history', async () => {
+      const orgA = `${TEST_PREFIX}-suggest-a`;
+      const orgB = `${TEST_PREFIX}-suggest-b`;
+      const theirs = await q(orgA, 'QS-900');
+      await createFinanceDoc(orgA, { quoteId: theirs._id.toString() });
+      const doc = await createFinanceDoc(orgB, { poNumber: 'QS-900' });
+      expect(await financeDocumentsService.suggestQuotes(doc._id.toString(), orgB)).toEqual([]);
+      await expect(financeDocumentsService.suggestQuotes(doc._id.toString(), orgA)).rejects.toThrow(NotFoundException);
+    });
   });
 });

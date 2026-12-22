@@ -1,0 +1,142 @@
+.footer {
+  position: relative;
+  background: var(--mk-dark);
+  color: var(--mk-on-dark-2);
+  border-top: 1px solid var(--mk-line-dark);
+}
+
+.top {
+  display: grid;
+  grid-template-columns: minmax(0, 1.6fr) repeat(3, minmax(0, 1fr));
+  gap: 48px;
+  padding-top: 72px;
+  padding-bottom: 56px;
+}
+
+.brandCol {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  max-width: 360px;
+}
+
+.brand {
+  display: inline-flex;
+  align-self: flex-start;
+  color: var(--mk-on-dark);
+  text-decoration: none;
+}
+
+.blurb {
+  margin: 0;
+  font-size: 14.5px;
+  line-height: 1.65;
+  color: var(--mk-on-dark-muted);
+}
+
+.colTitle {
+  margin: 4px 0 16px;
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--mk-on-dark);
+}
+
+.links {
+  display: grid;
+  gap: 10px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.link {
+  font-size: 14.5px;
+  color: var(--mk-on-dark-muted);
+  text-decoration: none;
+  transition: color 0.2s var(--mk-ease);
+}
+
+.link:hover {
+  color: var(--mk-on-dark);
+}
+
+.bottom {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding-top: 24px;
+  padding-bottom: 32px;
+  border-top: 1px solid var(--mk-line-dark);
+  font-size: 13.5px;
+  color: var(--mk-on-dark-muted);
+}
+
+.bottom p {
+  margin: 0;
+}
+
+.bottomLinks {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 20px;
+}
+
+.bottomLinks a {
+  color: var(--mk-on-dark-muted);
+  text-decoration: none;
+}
+
+.bottomLinks a:hover {
+  color: var(--mk-on-dark);
+}
+
+.socials {
+  display: flex;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.social {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  height: 36px;
+  border-radius: 10px;
+  border: 1px solid var(--mk-line-dark-strong);
+  color: var(--mk-on-dark-2);
+}
+
+.social:hover {
+  color: var(--mk-on-dark);
+  border-color: rgba(255, 255, 255, 0.3);
+}
+
+@media (max-width: 900px) {
+  .top {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+  .brandCol {
+    grid-column: 1 / -1;
+    max-width: none;
+  }
+}
+
+@media (max-width: 560px) {
+  .top {
+    grid-template-columns: 1fr 1fr;
+    gap: 36px 24px;
+    padding-top: 56px;
+  }
+  .bottom {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+}

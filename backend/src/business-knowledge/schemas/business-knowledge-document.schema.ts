@@ -28,9 +28,67 @@ export const ASSET_TYPES = [
   // singleton-per-org by convention in the frontend's TermsAndConditionsPolicy
   // component, "latest wins" via Replace Document deleting the old one first).
   'terms_and_conditions',
+  'privacy_policy',
+  // SOP & Documents categories.
+  'sop',
+  'employee_handbook',
+  'hr_policy',
+  'sales_process',
+  'support_procedure',
+  'product_documentation',
+  'refund_cancellation_policy',
+  'onboarding_procedure',
+  'internal_workflow',
+  'escalation_procedure',
+  'department_guideline',
+  // Pages read from a website link.
+  'website',
   'other',
 ] as const;
 export type BusinessKnowledgeAssetType = (typeof ASSET_TYPES)[number];
+
+/** The two policies managed on their own tabs: one active document each per organization. */
+export const POLICY_TYPES = ['privacy_policy', 'terms_and_conditions'] as const;
+export type BusinessPolicyType = (typeof POLICY_TYPES)[number];
+
+/** Where a document's content came from. */
+export const SOURCE_KINDS = ['file', 'link', 'text'] as const;
+export type BusinessKnowledgeSourceKind = (typeof SOURCE_KINDS)[number];
+
+/**
+ * Who the content is for, enforced when the AI searches (python-agent app/rag/knowledge_access.py):
+ *  - internal: employees only (the default). Never used to write to a customer.
+ *  - customer_facing: checked, may be quoted to customers.
+ *  - public: already published.
+ *  - confidential: owners and administrators only.
+ *  - department_restricted: the document's own department, owners and administrators.
+ */
+export const AUDIENCES = ['internal', 'customer_facing', 'public', 'confidential', 'department_restricted'] as const;
+export type BusinessKnowledgeAudience = (typeof AUDIENCES)[number];
+
+/**
+ * Where a document is in the pipeline: uploaded (stored, queued) → processing
+ * (text extraction, chunking, embedding, indexing — one python-agent call) →
+ * active (searchable by the AI) or failed (retryable). Archived documents keep
+ * their stage but have no vectors: they are never retrieved.
+ */
+export const PROCESSING_STAGES = ['uploaded', 'processing', 'active', 'failed'] as const;
+export type BusinessKnowledgeProcessingStage = (typeof PROCESSING_STAGES)[number];
+
+/** A superseded version, kept for history (its file stays in GridFS; its vectors are removed). */
+export interface BusinessKnowledgeDocumentVersion {
+  version: number;
+  sourceKind: BusinessKnowledgeSourceKind;
+  originalFilename: string;
+  mimeType: string;
+  fileSizeBytes: number;
+  gridFsFileId: string;
+  sourceUrl?: string;
+  uploadedBy?: string;
+  uploadedAt: Date;
+  replacedBy?: string;
+  replacedAt: Date;
+}
 
 @Schema({ timestamps: true, collection: 'business_knowledge_documents' })
 export class BusinessKnowledgeDocument {
@@ -53,6 +111,55 @@ export class BusinessKnowledgeDocument {
   @Prop({ required: true })
   gridFsFileId: string;
 
+  // ---- source ----
+  // file: an upload; link: text read from a website (stored in GridFS as .md, so
+  // reprocessing never needs the site); text: typed in directly (stored as .md).
+  @Prop({ enum: SOURCE_KINDS, default: 'file', index: true })
+  sourceKind: BusinessKnowledgeSourceKind;
+
+  @Prop()
+  sourceUrl?: string;
+
+  @Prop()
+  lastFetchedAt?: Date;
+
+  @Prop()
+  pagesFetched?: number;
+
+  // sha256 of the readable text last read from the link (date line excluded):
+  // a scheduled re-read only makes a new version when the website changed.
+  @Prop()
+  contentHash?: string;
+
+  // ---- management metadata ----
+  @Prop()
+  description?: string;
+
+  @Prop({ index: true })
+  department?: string;
+
+  @Prop({ enum: AUDIENCES, default: 'internal' })
+  audience: BusinessKnowledgeAudience;
+
+  @Prop({ enum: ['active', 'archived'], default: 'active', index: true })
+  status: 'active' | 'archived';
+
+  @Prop()
+  archivedAt?: Date;
+
+  @Prop()
+  archivedBy?: string;
+
+  @Prop({ default: 1 })
+  version: number;
+
+  @Prop({ type: [Object], default: [] })
+  versions: BusinessKnowledgeDocumentVersion[];
+
+  // A date by which the document should be checked again (future reminders).
+  @Prop()
+  reviewDueAt?: Date;
+
   @Prop({ enum: ['pdf', 'docx', 'pptx', 'xlsx', 'xls', 'csv', 'image', 'html', 'txt', 'md'], required: true })
   fileFormat: 'pdf' | 'docx' | 'pptx' | 'xlsx' | 'xls' | 'csv' | 'image' | 'html' | 'txt' | 'md';
 
@@ -72,6 +179,19 @@ export class BusinessKnowledgeDocument {
 
   @Prop()
   extractionError?: string;
+
+  @Prop({ enum: PROCESSING_STAGES, default: 'uploaded', index: true })
+  processingStage: BusinessKnowledgeProcessingStage;
+
+  @Prop({ default: 0 })
+  processingAttempts: number;
+
+  @Prop()
+  processingStartedAt?: Date;
+
+  // When its vectors were last written (it became searchable).
+  @Prop()
+  lastIndexedAt?: Date;
 
   // Never a gate on retrievability — a document counts (is embedded and
   // chat-reachable) the instant extraction completes, regardless of human
@@ -121,3 +241,4 @@ export class BusinessKnowledgeDocument {
 export const BusinessKnowledgeDocumentSchema = SchemaFactory.createForClass(BusinessKnowledgeDocument);
 BusinessKnowledgeDocumentSchema.index({ organizationId: 1, createdAt: -1 });
 BusinessKnowledgeDocumentSchema.index({ organizationId: 1, assetType: 1 });
+BusinessKnowledgeDocumentSchema.index({ organizationId: 1, status: 1, processingStage: 1 });

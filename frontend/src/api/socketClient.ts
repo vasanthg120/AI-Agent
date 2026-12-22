@@ -1,5 +1,6 @@
 import { io, type Socket } from 'socket.io-client';
 import { env } from '@/config/env';
+import { useAuthStore } from '@/stores/authStore';
 
 let socket: Socket | null = null;
 
@@ -29,7 +30,12 @@ let callCopilotSocket: Socket | null = null;
 
 export function getCallCopilotSocket(token: string): Socket {
   if (callCopilotSocket) return callCopilotSocket;
-  callCopilotSocket = io(`${env.socketUrl}/call-copilot`, { auth: { token }, autoConnect: false });
+  // Asked for at every connection, not fixed now: a call can outlast the sign-in it began with,
+  // and reconnecting with the old one would be refused.
+  callCopilotSocket = io(`${env.socketUrl}/call-copilot`, {
+    auth: (send) => send({ token: useAuthStore.getState().accessToken ?? token }),
+    autoConnect: false,
+  });
   return callCopilotSocket;
 }
 

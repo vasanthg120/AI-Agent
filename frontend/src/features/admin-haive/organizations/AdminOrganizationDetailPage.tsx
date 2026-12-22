@@ -14,6 +14,7 @@ import { extractErrorMessage } from '@/utils/errors';
 import { formatFullDate } from '@/utils/date';
 import { ADMIN_ROUTES } from '@/constants/routes';
 import shared from '../adminShared.module.css';
+import { formatCurrency, statusLabel } from '@/utils/format';
 
 type TabId = 'overview' | 'users' | 'wallet' | 'ledger' | 'usage' | 'subscriptions' | 'payments' | 'invoices';
 
@@ -123,7 +124,7 @@ export function AdminOrganizationDetailPage() {
           </p>
         </div>
         <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-3)' }}>
-          <Badge variant={detail.status === 'active' ? 'success' : 'danger'}>{detail.status}</Badge>
+          <Badge variant={detail.status === 'active' ? 'success' : 'danger'}>{statusLabel(detail.status)}</Badge>
           <Button size="sm" variant={detail.status === 'active' ? 'danger' : 'secondary'} loading={savingStatus} onClick={toggleStatus}>
             {detail.status === 'active' ? 'Suspend' : 'Reactivate'}
           </Button>
@@ -140,8 +141,8 @@ export function AdminOrganizationDetailPage() {
             <StatTile value={detail.userCount} label="Users" />
             <StatTile value={`${detail.wallet.availableCredits.toLocaleString()} cr`} label="Wallet Balance" />
             <StatTile value={`${detail.lifetimeCreditsUsed.toLocaleString()} cr`} label="Credits Used" />
-            <StatTile value={`$${detail.lifetimeRevenueUsd.toFixed(2)}`} label="Lifetime Revenue" />
-            <StatTile value={detail.subscription?.status ?? 'None'} label="Subscription" />
+            <StatTile value={formatCurrency(detail.lifetimeRevenueUsd)} label="Lifetime Revenue" />
+            <StatTile value={detail.subscription ? statusLabel(detail.subscription.status) : 'None'} label="Subscription" />
           </div>
           <SectionCard title="Plan">
             {detail.subscription ? (
@@ -194,7 +195,7 @@ export function AdminOrganizationDetailPage() {
                     <td>{u.email}</td>
                     <td>{u.roles.join(', ')}</td>
                     <td>
-                      <Badge variant={u.active ? 'success' : 'neutral'}>{u.active ? 'active' : 'inactive'}</Badge>
+                      <Badge variant={u.active ? 'success' : 'neutral'}>{u.active ? 'Active' : 'Inactive'}</Badge>
                     </td>
                   </tr>
                 ))}
@@ -245,7 +246,7 @@ export function AdminOrganizationDetailPage() {
                 (tab === 'ledger' ? ledger : usage)?.map((row) => (
                   <tr key={row._id}>
                     <td>{formatFullDate(row.createdAt)}</td>
-                    <td>{row.type}</td>
+                    <td>{statusLabel(row.type)}</td>
                     <td>{row.amountCredits.toLocaleString()} cr</td>
                     <td>{row.balanceAfterCredits.toLocaleString()} cr</td>
                     <td>{row.createdBy}</td>
@@ -264,7 +265,7 @@ export function AdminOrganizationDetailPage() {
                 Plan: <strong>{detail.subscription.plan?.name ?? 'Unknown'}</strong>
               </div>
               <div>
-                Status: <Badge variant={detail.subscription.status === 'active' ? 'success' : 'neutral'}>{detail.subscription.status}</Badge>
+                Status: <Badge variant={detail.subscription.status === 'active' ? 'success' : 'neutral'}>{statusLabel(detail.subscription.status)}</Badge>
               </div>
               <div>Period: {formatFullDate(detail.subscription.currentPeriodStart)} – {formatFullDate(detail.subscription.currentPeriodEnd)}</div>
               <div>Cancel at period end: {detail.subscription.cancelAtPeriodEnd ? 'Yes' : 'No'}</div>
@@ -307,14 +308,14 @@ export function AdminOrganizationDetailPage() {
                 (payments ?? []).map((p) => (
                   <tr key={p._id}>
                     <td>{formatFullDate(p.createdAt)}</td>
-                    <td>{p.type}</td>
-                    <td>{p.provider}</td>
+                    <td>{statusLabel(p.type)}</td>
+                    <td>{statusLabel(p.provider)}</td>
                     <td>
                       {p.amount} {p.currency}
                     </td>
                     <td>{p.creditsGranted.toLocaleString()}</td>
                     <td>
-                      <Badge variant={p.status === 'captured' ? 'success' : p.status === 'failed' ? 'danger' : 'neutral'}>{p.status}</Badge>
+                      <Badge variant={p.status === 'captured' ? 'success' : p.status === 'failed' ? 'danger' : 'neutral'}>{statusLabel(p.status)}</Badge>
                     </td>
                   </tr>
                 ))}
@@ -358,7 +359,7 @@ export function AdminOrganizationDetailPage() {
                       {inv.total} {inv.currencyCode}
                     </td>
                     <td>
-                      <Badge variant={inv.status === 'paid' ? 'success' : 'neutral'}>{inv.status}</Badge>
+                      <Badge variant={inv.status === 'paid' ? 'success' : 'neutral'}>{statusLabel(inv.status)}</Badge>
                     </td>
                   </tr>
                 ))}

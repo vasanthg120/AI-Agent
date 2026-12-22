@@ -101,6 +101,7 @@ export class CallCopilotUploadService {
   ): Promise<CallSessionDocument> {
     let buffer: Buffer;
     try {
+      await this.callCopilotService.assertContext(organizationId, dto);
       buffer = await fs.readFile(file.path);
     } finally {
       // Multer's disk storage does NOT clean up after itself — this temp
@@ -225,7 +226,7 @@ export class CallCopilotUploadService {
             keyTakeaways: [],
             followUpActions: [],
           },
-          $unset: { errorMessage: '', retryable: '', endedAt: '', sentiment: '', headline: '', outcome: '' },
+          $unset: { errorMessage: '', contextError: '', summaryError: '', finalizingAt: '', retryable: '', endedAt: '', sentiment: '', headline: '', outcome: '' },
         },
         { new: true },
       )
@@ -253,16 +254,8 @@ export class CallCopilotUploadService {
 
     if (session.dealId || session.contactId) {
       try {
-        const token = this.bridgeToken(userId, session.organizationId);
-        const { data } = await firstValueFrom(
-          this.http.post<{ contextBlob: string }>(
-            `${this.pythonAgentUrl}/call-copilot/context`,
-            { sessionId, query: 'uploaded sales call', dealId: session.dealId, contactId: session.contactId },
-            { headers: { Authorization: `Bearer ${token}` } },
-          ),
-        );
-        session.contextBlob = data.contextBlob;
-        await session.save();
+        await this.callCopilotService.loadContext(session);
+        if (session.contextError) emit('call:warning', { message: session.contextError });
       } catch (err) {
         // Degrades the copilot's analysis/summary, but must never block
         // processing — same reasoning as the live path's identical case.
@@ -301,6 +294,7 @@ export class CallCopilotUploadService {
 
     const ended = await this.callCopilotService.endSession(session);
     emit('call:summary', {
+      summaryError: ended.summaryError,
       headline: ended.headline,
       outcome: ended.outcome,
       summaryPoints: ended.summaryPoints,

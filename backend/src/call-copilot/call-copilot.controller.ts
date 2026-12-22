@@ -272,6 +272,14 @@ export class CallCopilotController {
     return { sessionId: session._id.toString(), status: session.status };
   }
 
+  // "Try again" on a call that ended without its summary (the AI service was down).
+  @Post('sessions/:id/summary')
+  async retrySummary(@CurrentUser() user: JwtPayload, @Param('id') id: string) {
+    const session = await this.callCopilotService.getSession(user.organizationId, user.sub, id);
+    if (!session) throw new NotFoundException('Call session not found');
+    return this.callCopilotService.retrySummary(session);
+  }
+
   // "Generate coaching report" — for a call with no report (it ended before
   // the AI Coach existed, or the automatic review failed). Answers 202 at once
   // and reviews in the background: a long call takes over a minute, which a

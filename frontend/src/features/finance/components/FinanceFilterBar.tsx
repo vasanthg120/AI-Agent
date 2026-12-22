@@ -7,6 +7,8 @@ import styles from '../finance.module.css';
 const STATUS_OPTIONS: MultiSelectOption[] = PAYMENT_STATUSES.map((v) => ({ value: v, label: v.replace('_', ' ') }));
 const METHOD_OPTIONS: MultiSelectOption[] = PAYMENT_METHODS.map((v) => ({ value: v, label: v.replace('_', ' ') }));
 
+const CURRENCY_OPTIONS: MultiSelectOption[] = ['INR', 'AUD', 'NZD', 'USD', 'GBP', 'EUR', 'AED', 'SGD'].map((v) => ({ value: v, label: v }));
+
 function parseCsvInput(value: string): string[] | undefined {
   if (!value.trim()) return undefined;
   return value
@@ -16,7 +18,7 @@ function parseCsvInput(value: string): string[] | undefined {
 }
 
 function countAdvancedActive(filters: FinanceFilters): number {
-  return [filters.amountMin, filters.amountMax, filters.paymentMethod, filters.department, filters.costCenter, filters.expenseCategory].filter(
+  return [filters.amountMin, filters.amountMax, filters.paymentMethod, filters.department, filters.costCenter, filters.expenseCategory, filters.currency].filter(
     (v) => v !== undefined,
   ).length;
 }
@@ -84,6 +86,7 @@ export function FinanceFilterBar({ filters, onChange }: FinanceFilterBarProps) {
               />
             </div>
             <MultiSelectDropdown label="Payment Method" options={METHOD_OPTIONS} selected={filters.paymentMethod ?? []} onChange={(v) => set('paymentMethod', v.length ? v : undefined)} />
+            <MultiSelectDropdown label="Currency" options={CURRENCY_OPTIONS} selected={filters.currency ?? []} onChange={(v) => set('currency', v.length ? v : undefined)} />
           </div>
 
           <div className={styles.filterRow}>

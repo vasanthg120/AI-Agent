@@ -1,4 +1,4 @@
-from app.integrations import prospectconnect
+from app.integrations import pantheras_crm
 
 SPEC = {
     "name": "crm_deal",
@@ -32,7 +32,7 @@ _LIST_DEFAULT_FIELDS = [
     "name",
     "stage_id",
     "deal_status",
-    # ProspectConnect quirk, confirmed empirically: requesting the field by
+    # Pantheras CRM quirk, confirmed empirically: requesting the field by
     # its own response key ("monetary_value") returns nothing whenever any
     # other field is requested alongside it; requesting "value" instead
     # reliably returns the same data under the "monetary_value" key in the
@@ -46,7 +46,7 @@ _LIST_DEFAULT_FIELDS = [
 def _fetch_raw_deals(*, page=1, offset=0, page_limit=25, search="", pipeline_id=None, fields=None, organization_id=None, credentials=None) -> dict:
     """Parsed {"total", "deal"} from /deal/getDealsByBusinessId — used by
     run() and by the RAG business sync job."""
-    base_url, api_key = credentials or prospectconnect.resolve_credentials(organization_id)
+    base_url, api_key = credentials or pantheras_crm.resolve_credentials(organization_id)
     if not base_url or not api_key:
         return {"total": 0, "deal": []}
     payload = {
@@ -58,14 +58,14 @@ def _fetch_raw_deals(*, page=1, offset=0, page_limit=25, search="", pipeline_id=
     }
     if pipeline_id:
         payload["pipelineId"] = pipeline_id
-    return prospectconnect.post_json(base_url, api_key, "/deal/getDealsByBusinessId", payload)
+    return pantheras_crm.post_json(base_url, api_key, "/deal/getDealsByBusinessId", payload)
 
 
 def run(tool_input: dict, context: dict) -> str:
     organization_id = context.get("organization_id")
     if not organization_id:
         return "No organization context available."
-    base_url, api_key = prospectconnect.resolve_credentials(organization_id, context.get("user_id", ""))
+    base_url, api_key = pantheras_crm.resolve_credentials(organization_id, context.get("user_id", ""))
     if not base_url or not api_key:
         return "No CRM is connected yet. Ask the user to connect one via the Integrations page."
 

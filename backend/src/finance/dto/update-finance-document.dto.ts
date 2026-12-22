@@ -1,5 +1,5 @@
 import { Type } from 'class-transformer';
-import { IsIn, IsNumber, IsObject, IsOptional, IsString, Matches, Min, ValidateNested } from 'class-validator';
+import { IsBoolean, IsIn, IsNumber, IsObject, IsOptional, IsString, Matches, Min, ValidateNested } from 'class-validator';
 import { PAYMENT_METHODS, PAYMENT_STATUSES } from './finance-filter-query.dto';
 
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
@@ -55,4 +55,9 @@ export class UpdateFinanceDocumentDto {
   @IsOptional() @IsString() costCenter?: string;
   @IsOptional() @IsIn(PAYMENT_STATUSES) paymentStatus?: (typeof PAYMENT_STATUSES)[number];
   @IsOptional() @IsString() expenseCategory?: string;
+  // How much has been paid so far. Not for a document with a payment history: its entries say that.
+  @IsOptional() @IsNumber() @Min(0) amountPaid?: number;
+  @IsOptional() @IsIn(['invoice', 'credit_note']) documentKind?: 'invoice' | 'credit_note';
+  // "This is a different bill": the document counts although it looks like a repeat.
+  @IsOptional() @IsBoolean() duplicateDismissed?: boolean;
 }

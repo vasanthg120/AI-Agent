@@ -743,6 +743,7 @@ describe('Partners, branding and domains (whole app, real HTTP, real Mongo)', ()
       expect(net.status).toBe(200);
       expect(net.body.revenueByCurrency.USD).toMatchObject({ gross: 1000, refunded: 200, tax: 100, net: 720, payments: 1, simulatedExcluded: 1 });
       expect(net.body.commissionByCurrency.USD).toBe(72);
+      expect(net.body.payments[0].organizationName).toBe(`${PREFIX}-a1`);
       expect(net.body.outstanding.pendingPayments).toBe(1);
       expect(JSON.stringify(net.body)).not.toContain('9999');
 

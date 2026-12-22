@@ -3,7 +3,7 @@ import { FiExternalLink } from 'react-icons/fi';
 import { Badge, Button, Modal } from '@/components/ui';
 import type { GatewayPaymentRecord, SquarePaymentDetails } from '@/services/customersService';
 import { squareService } from '@/services/squareService';
-import { isSafeReceiptUrl, minorToMajor, netReceived, SOURCE_LABEL } from './gatewayPayments';
+import { isSafeReceiptUrl, minorToMajor, netReceived, providerLabel, SOURCE_LABEL } from './gatewayPayments';
 import { formatMoney } from './format';
 import { GATEWAY_TRANSACTION_VARIANT } from './status';
 import detailStyles from './customer-detail.module.css';
@@ -92,6 +92,7 @@ export function GatewayPaymentDetailModal({ payment, onClose }: { payment: Gatew
           title="General"
           rows={[
             ['Payment ID', payment.id],
+            ['Received through', providerLabel(payment.provider)],
             ['Created', dateTime(payment.date)],
             ['Updated', dateTime(d?.updatedAt)],
             ['Amount', money(payment.amount)],
@@ -126,7 +127,7 @@ export function GatewayPaymentDetailModal({ payment, onClose }: { payment: Gatew
         <Section
           title="References"
           rows={[
-            ['Square order ID', d?.orderId ?? payment.orderReference],
+            [payment.provider === 'square' ? 'Square order ID' : 'Order ID', d?.orderId ?? payment.orderReference],
             ['Customer ID', d?.customerId],
             ['Location ID', d?.locationId],
             ['Reference ID', d?.referenceId ?? payment.transactionReference],
@@ -138,7 +139,7 @@ export function GatewayPaymentDetailModal({ payment, onClose }: { payment: Gatew
           title="Additional information"
           rows={[
             ['Note', d?.note],
-            ['Square product', d?.productName?.replace(/_/g, ' ').toLowerCase()],
+            [payment.provider === 'square' ? 'Square product' : 'Product', d?.productName?.replace(/_/g, ' ').toLowerCase()],
             ['Authorized', dateTime(d?.authorizedAt)],
             ['Captured', dateTime(d?.capturedAt)],
             ['Refunds', d?.refundIds?.length ? `${d.refundIds.length} refund${d.refundIds.length === 1 ? '' : 's'} on record` : undefined],

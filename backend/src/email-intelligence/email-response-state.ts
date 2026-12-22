@@ -47,6 +47,28 @@ export type EmailCategory =
   | 'informational' // no reply was ever needed
   | 'completed'; // closed by a person: dismissed, or the email was deleted in Outlook
 
+/**
+ * What has to happen with a conversation, and who has to do it — decided from
+ * whether somebody owes a reply, never from whether the AI wrote one.
+ */
+export const EMAIL_ACTION_STATUSES = [
+  'NEEDS_RESPONSE', // a person has to answer, and nothing is drafted (or sending failed)
+  'DRAFT_AVAILABLE', // …and the AI has written a reply nobody has approved yet
+  'WAITING_FOR_APPROVAL', // …and the approved reply is waiting for somebody to confirm sending it
+  'WAITING_FOR_CUSTOMER', // we answered (or asked), and the customer has to write next
+  'ESCALATED', // a person has to decide, whatever else is true of the email
+  'RESOLVED', // answered, or closed by a person
+  'NO_ACTION_REQUIRED', // nobody ever owed a reply
+] as const;
+export type EmailActionStatus = (typeof EMAIL_ACTION_STATUSES)[number];
+
+/**
+ * Mail of these types always needs a person until it is answered or closed. The
+ * AI writes no draft for an escalation on purpose ("a human decides first"), and
+ * "no draft" must never read as "nothing to do".
+ */
+export const HUMAN_DECISION_INTENTS = ['escalation'];
+
 /** replyMatchedVia of a reply the person marked themselves (EmailIntelligenceService.markReplied). */
 export const MANUAL_REPLY = 'manual';
 
@@ -58,6 +80,7 @@ export interface ResponseStateFields {
   shouldDraft?: boolean;
   expectedNextAction?: string;
   aiStatus?: string;
+  fromRole?: string;
   sentAt?: Date;
   externalReplyDetectedAt?: Date;
   threadRespondedAt?: Date;
@@ -69,6 +92,13 @@ export interface ResponseStateFields {
   mailboxRemovedAt?: Date;
   priority?: string;
   urgency?: string;
+  intent?: string;
+  draftReply?: string;
+  finalDraftReply?: string;
+  sendError?: string;
+  // Response-time target, when the organization uses them (see email-sla).
+  slaDueAt?: Date;
+  slaEscalatedAt?: Date;
   // Our reply asked the customer for something (see replyAwaitsCustomer).
   replyAwaitsCustomer?: boolean;
   // How the reply was found; 'manual' when the person marked it replied themselves.
@@ -96,7 +126,9 @@ export const ANSWERED_MATCH: Record<string, unknown> = {
  * `validation_failed` means the AI's draft was discarded and a person has to
  * write it, so it is owed too; items from before the AI recorded a verdict
  * fall back to whether it wanted to draft. Rejected items and approved-as-
- * "no reply needed" items are closed by the user.
+ * "no reply needed" items are closed by the user. An escalation is owed
+ * whatever the AI said about drafting: emails stored before `humanActionRequired`
+ * existed were recorded as "no action required" only because nothing was drafted.
  */
 export const REPLY_OWED_MATCH: Record<string, unknown> = {
   status: { $ne: 'rejected' },
@@ -109,6 +141,7 @@ export const REPLY_OWED_MATCH: Record<string, unknown> = {
       $or: [
         { expectedNextAction: 'company_reply' },
         { aiStatus: 'validation_failed' },
+        { intent: { $in: HUMAN_DECISION_INTENTS }, expectedNextAction: { $ne: 'awaiting_customer' }, fromRole: { $ne: 'internal' } },
         { expectedNextAction: { $exists: false }, aiStatus: { $exists: false }, shouldDraft: true },
       ],
     },
@@ -149,6 +182,7 @@ function isReplyOwed(item: ResponseStateFields): boolean {
   return (
     item.expectedNextAction === 'company_reply' ||
     item.aiStatus === 'validation_failed' ||
+    (HUMAN_DECISION_INTENTS.includes(item.intent ?? '') && item.expectedNextAction !== 'awaiting_customer' && item.fromRole !== 'internal') ||
     (item.expectedNextAction === undefined && item.aiStatus === undefined && item.shouldDraft === true)
   );
 }
@@ -178,4 +212,71 @@ export function deriveCategory(item: ResponseStateFields, now: Date = new Date()
   }
   const closedByPerson = item.status === 'rejected' || (item.status === 'approved' && item.shouldDraft === false) || !!item.mailboxRemovedAt;
   return closedByPerson ? 'completed' : 'informational';
+}
+
+/** A person has to decide about this email: it is an escalation, or it went past its response time and was escalated. */
+export function isEscalated(item: ResponseStateFields): boolean {
+  return deriveResponseStatus(item) === 'needs_response' && (HUMAN_DECISION_INTENTS.includes(item.intent ?? '') || !!item.slaEscalatedAt);
+}
+
+/** Still unanswered after its response time ran out. False when no response time applies. */
+export function isOverdue(item: ResponseStateFields, now: Date = new Date()): boolean {
+  return !!item.slaDueAt && deriveResponseStatus(item) === 'needs_response' && new Date(item.slaDueAt).getTime() < now.getTime();
+}
+
+/** The one action status of an email (see EMAIL_ACTION_STATUSES). Escalation comes before any draft. */
+export function deriveActionStatus(item: ResponseStateFields): EmailActionStatus {
+  const status = deriveResponseStatus(item);
+  if (status === 'needs_response') {
+    if (isEscalated(item)) return 'ESCALATED';
+    if (item.status === 'approved') return item.sendError || !item.finalDraftReply ? 'NEEDS_RESPONSE' : 'WAITING_FOR_APPROVAL';
+    return item.draftReply?.trim() ? 'DRAFT_AVAILABLE' : 'NEEDS_RESPONSE';
+  }
+  if (status === 'responded') return item.replyAwaitsCustomer ? 'WAITING_FOR_CUSTOMER' : 'RESOLVED';
+  if (item.status === 'rejected' || (item.status === 'approved' && item.shouldDraft === false) || item.mailboxRemovedAt) return 'RESOLVED';
+  if (item.expectedNextAction === 'awaiting_customer' && item.fromRole !== 'internal') return 'WAITING_FOR_CUSTOMER';
+  return 'NO_ACTION_REQUIRED';
+}
+
+const HAS_TEXT = (field: string) => ({ [field]: { $exists: true, $regex: /\S/ } });
+const ESCALATED_MATCH: Record<string, unknown> = { $or: [{ intent: { $in: HUMAN_DECISION_INTENTS } }, { slaEscalatedAt: { $exists: true, $ne: null } }] };
+const READY_TO_SEND_MATCH: Record<string, unknown> = {
+  $and: [{ status: 'approved' }, HAS_TEXT('finalDraftReply'), { $or: [{ sendError: { $exists: false } }, { sendError: { $in: [null, ''] } }] }],
+};
+const CLOSED_BY_PERSON_MATCH: Record<string, unknown> = {
+  $or: [{ status: 'rejected' }, { status: 'approved', shouldDraft: false }, { mailboxRemovedAt: { $exists: true, $ne: null } }],
+};
+const AWAITING_CUSTOMER_MATCH: Record<string, unknown> = { expectedNextAction: 'awaiting_customer', fromRole: { $ne: 'internal' } };
+
+/** Mongo: the emails with one action status — the same rules as deriveActionStatus. */
+export function actionStatusMatch(action: EmailActionStatus): Record<string, unknown> {
+  const owed = needsResponseMatch();
+  const notEscalated = { $nor: [ESCALATED_MATCH] };
+  const pendingDraft = { $and: [{ status: { $ne: 'approved' } }, HAS_TEXT('draftReply')] };
+  switch (action) {
+    case 'ESCALATED':
+      return { $and: [owed, ESCALATED_MATCH] };
+    case 'WAITING_FOR_APPROVAL':
+      return { $and: [owed, notEscalated, READY_TO_SEND_MATCH] };
+    case 'DRAFT_AVAILABLE':
+      return { $and: [owed, notEscalated, pendingDraft] };
+    case 'NEEDS_RESPONSE':
+      return { $and: [owed, notEscalated, { $nor: [READY_TO_SEND_MATCH, pendingDraft] }] };
+    case 'WAITING_FOR_CUSTOMER':
+      return {
+        $or: [
+          { $and: [ANSWERED_MATCH, { replyAwaitsCustomer: true }] },
+          { $and: [responseStatusMatch('resolved'), { $nor: [CLOSED_BY_PERSON_MATCH] }, AWAITING_CUSTOMER_MATCH] },
+        ],
+      };
+    case 'RESOLVED':
+      return {
+        $or: [
+          { $and: [ANSWERED_MATCH, { replyAwaitsCustomer: { $ne: true } }] },
+          { $and: [responseStatusMatch('resolved'), CLOSED_BY_PERSON_MATCH] },
+        ],
+      };
+    case 'NO_ACTION_REQUIRED':
+      return { $and: [responseStatusMatch('resolved'), { $nor: [CLOSED_BY_PERSON_MATCH, AWAITING_CUSTOMER_MATCH] }] };
+  }
 }

@@ -42,6 +42,8 @@
   --color-accent-hover: #c25f16;
   --color-accent-muted: #f3d9c2;
   --color-accent-contrast: #ffffff;
+  /* Text on --gradient-accent: main buttons, avatars, sent messages. */
+  --color-gradient-contrast: #ffffff;
 
   --color-success: #4ade80;
   --color-warning: #fbbf24;

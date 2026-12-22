@@ -1,0 +1,54 @@
+.band {
+  overflow: hidden;
+}
+
+.inner {
+  position: relative;
+}
+
+.card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 22px;
+  padding: clamp(48px, 8vw, 96px) clamp(24px, 5vw, 64px);
+  border-radius: 32px;
+  text-align: center;
+  overflow: hidden;
+  background:
+    radial-gradient(120% 140% at 50% 0%, rgba(217, 111, 31, 0.22) 0%, rgba(120, 85, 18, 0.18) 38%, transparent 70%),
+    linear-gradient(180deg, #171717, #0e0e0e);
+  border: 1px solid var(--mk-line-dark-strong);
+}
+
+.ring {
+  position: absolute;
+  left: 50%;
+  top: 100%;
+  width: 900px;
+  height: 900px;
+  translate: -50% -38%;
+  border-radius: 50%;
+  border: 1px solid rgba(236, 194, 99, 0.16);
+  box-shadow:
+    0 0 0 60px rgba(236, 194, 99, 0.025),
+    0 0 0 140px rgba(236, 194, 99, 0.02);
+  pointer-events: none;
+}
+
+.title {
+  position: relative;
+  max-width: 18ch;
+}
+
+.lead {
+  position: relative;
+  max-width: 52ch;
+}
+
+.ctas {
+  position: relative;
+  justify-content: center;
+  margin-top: 8px;
+}

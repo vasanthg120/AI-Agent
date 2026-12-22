@@ -184,7 +184,7 @@
 }
 
 .action_overdue svg {
-  color: var(--color-danger);
+  color: var(--color-danger-ink);
 }
 
 .action_today {
@@ -192,7 +192,7 @@
 }
 
 .action_today svg {
-  color: var(--color-warning);
+  color: var(--color-warning-ink);
 }
 
 .action_soon {
@@ -208,7 +208,7 @@
 }
 
 .action_none svg {
-  color: var(--color-success);
+  color: var(--color-success-ink);
 }
 
 .insightList {
@@ -308,7 +308,7 @@
 
 .timelineAttention .timelineIcon {
   border-color: var(--color-warning);
-  color: var(--color-warning);
+  color: var(--color-warning-ink);
 }
 
 .timelineBody {

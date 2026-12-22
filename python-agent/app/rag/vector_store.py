@@ -39,7 +39,7 @@ def ensure_collection() -> None:
     # keyword index simply never matches them on that field, which is
     # correct, since they were never org-scoped to begin with.
     indexed = set(client.get_collection(settings.qdrant_collection).payload_schema)
-    for field in ("user_id", "source_type", "document_id", "organization_id"):
+    for field in ("user_id", "source_type", "document_id", "organization_id", "audience", "department_key"):
         if field not in indexed:
             client.create_payload_index(
                 collection_name=settings.qdrant_collection,
@@ -55,6 +55,9 @@ def upsert_points(points: list[qmodels.PointStruct]) -> None:
     get_client().upsert(collection_name=settings.qdrant_collection, points=points)
 
 
+_RESERVED_PAYLOAD_KEYS = frozenset({"source_type", "document_id", "user_id", "filename", "chunk_index", "text", "organization_id"})
+
+
 def upsert_chunks(
     document_id: str,
     user_id: str,
@@ -64,6 +67,7 @@ def upsert_chunks(
     *,
     source_type: str = "document",
     organization_id: str | None = None,
+    metadata: dict | None = None,
 ) -> None:
     # source_type/organization_id both default to today's exact behavior —
     # every existing caller (roles.py, documents.py) is byte-for-byte
@@ -82,6 +86,9 @@ def upsert_chunks(
                 "filename": filename,
                 "chunk_index": i,
                 "text": chunk,
+                # Descriptive labels only (title, category, department, audience, version):
+                # they can never replace the fields above that scope a search.
+                **{k: v for k, v in (metadata or {}).items() if k not in _RESERVED_PAYLOAD_KEYS and v not in (None, "")},
                 **({"organization_id": organization_id} if organization_id else {}),
             },
         )
@@ -159,3 +166,21 @@ def search(
         query_filter=query_filter,
     ).points
     return [{"score": r.score, **r.payload} for r in results]
+
+
+def relabel_document(document_id: str, organization_id: str, metadata: dict) -> None:
+    """Rewrites the descriptive labels (title, category, department, audience, version) of one
+    organization's document points, without re-embedding. Scoping fields can't be changed here."""
+    labels = {k: v for k, v in metadata.items() if k not in _RESERVED_PAYLOAD_KEYS}
+    if not labels:
+        return
+    get_client().set_payload(
+        collection_name=settings.qdrant_collection,
+        payload=labels,
+        points=qmodels.Filter(
+            must=[
+                qmodels.FieldCondition(key="document_id", match=qmodels.MatchValue(value=document_id)),
+                qmodels.FieldCondition(key="organization_id", match=qmodels.MatchValue(value=organization_id)),
+            ]
+        ),
+    )

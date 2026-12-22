@@ -1,12 +1,13 @@
 import { createHash, randomUUID } from 'crypto';
 import { HttpService } from '@nestjs/axios';
-import { ConflictException, ForbiddenException, HttpException, Injectable, Logger, NotFoundException, OnModuleInit, ServiceUnavailableException } from '@nestjs/common';
+import { ConflictException, ForbiddenException, HttpException, Injectable, Logger, NotFoundException, OnModuleInit, Optional, ServiceUnavailableException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { JwtService } from '@nestjs/jwt';
 import { InjectConnection } from '@nestjs/mongoose';
 import { Connection, Types, isValidObjectId } from 'mongoose';
 import { firstValueFrom } from 'rxjs';
 import { JwtPayload } from '../auth/jwt-payload.interface';
+import { TenantBrandingResolver } from '../branding/tenant-branding.resolver';
 import { ReservationService } from '../billing/reservation.service';
 import { ChatService } from '../chat/chat.service';
 import { TeamActivityService } from '../team-activity/team-activity.service';
@@ -92,6 +93,8 @@ export class AssistantService implements OnModuleInit {
     private http: HttpService,
     private jwt: JwtService,
     config: ConfigService,
+    // The organization's own product name in white label. Optional: without it, the assistant is Haive.
+    @Optional() private branding?: TenantBrandingResolver,
   ) {
     this.pythonAgentUrl = config.get<string>('pythonAgentUrl') ?? 'http://localhost:8000';
   }
@@ -149,6 +152,7 @@ export class AssistantService implements OnModuleInit {
   ): Promise<BriefingView> {
     const requestId = randomUUID();
     await this.reservations.reserve(this.reservations.resolveTenantKey(caller.organizationId, caller.sub), caller.sub, requestId, 'assistant-briefing');
+    const product = await this.branding?.productIdentity(caller.organizationId);
     let briefing: Briefing;
     try {
       const token = this.jwt.sign({ sub: caller.sub, organizationId: caller.organizationId }, { expiresIn: '5m' });
@@ -156,7 +160,7 @@ export class AssistantService implements OnModuleInit {
         this.http.post<Briefing>(
           `${this.pythonAgentUrl}/assistant/briefing`,
           // What the refs stand for stays here.
-          { facts: { ...facts, actionTargets: undefined }, style: settings.style, request_id: requestId },
+          { facts: { ...facts, actionTargets: undefined, productName: product?.whiteLabel ? product.name : undefined }, style: settings.style, request_id: requestId },
           { headers: { Authorization: `Bearer ${token}` }, timeout: 60_000 },
         ),
       );
@@ -172,7 +176,7 @@ export class AssistantService implements OnModuleInit {
       caller.sub,
       caller.organizationId,
       undefined,
-      `${label ?? 'Haive briefing'} · ${facts.now.weekday} ${facts.now.date}`,
+      `${label ?? `${product?.name ?? 'Haive'} briefing`} · ${facts.now.weekday} ${facts.now.date}`,
       'Brief me on my business.',
       briefing.spoken,
     );

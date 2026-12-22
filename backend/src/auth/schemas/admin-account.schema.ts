@@ -26,6 +26,14 @@ export class AdminAccount {
   // 'super_admin' (see adminRoleOf) — no existing admin gains or loses access.
   @Prop({ enum: ['super_admin', 'support_admin'] })
   role?: AdminRole;
+
+  // Every admin token carries the version it was issued under (`tv`);
+  // AdminJwtStrategy refuses any other. Raising it signs the account out
+  // everywhere at once: logout, deactivation, a role change. Absent (accounts
+  // and tokens from before this existed) reads as 0 on both sides, so no one
+  // was signed out by its introduction.
+  @Prop({ default: 0 })
+  tokenVersion?: number;
 }
 
 export type AdminRole = 'super_admin' | 'support_admin';

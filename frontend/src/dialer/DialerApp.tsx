@@ -4,6 +4,8 @@ import { domAnimation, LazyMotion, MotionConfig } from 'framer-motion';
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
 import { Toaster } from 'react-hot-toast';
 import { queryClient } from '@/config/queryClient';
+import { BrandingProvider } from '@/features/branding/BrandingProvider';
+import { applyDialerBranding } from './lib/brand';
 import { DialerLayout, ScreenLoading } from './layout/DialerLayout';
 import { Gate } from './layout/Gate';
 import { KeypadScreen } from './screens/KeypadScreen';
@@ -30,22 +32,24 @@ export function DialerApp() {
       <LazyMotion features={domAnimation}>
         <MotionConfig reducedMotion="user">
           <BrowserRouter basename="/dialer">
-            <Gate>
-              <Suspense fallback={<ScreenLoading />}>
-                <Routes>
-                  <Route element={<DialerLayout />}>
-                    <Route index element={<KeypadScreen />} />
-                    <Route path="recents" element={<RecentsScreen />} />
-                    <Route path="contacts" element={<ContactsScreen />} />
-                    <Route path="scores" element={<ScoresScreen />} />
-                  </Route>
-                  <Route path="call/:provider/:id" element={<CallScreen />} />
-                  <Route path="report/session/:sessionId" element={<ReportScreen />} />
-                  <Route path="report/:provider/:id" element={<ReportScreen />} />
-                  <Route path="*" element={<Navigate to="/" replace />} />
-                </Routes>
-              </Suspense>
-            </Gate>
+            <BrandingProvider apply={applyDialerBranding}>
+              <Gate>
+                <Suspense fallback={<ScreenLoading />}>
+                  <Routes>
+                    <Route element={<DialerLayout />}>
+                      <Route index element={<KeypadScreen />} />
+                      <Route path="recents" element={<RecentsScreen />} />
+                      <Route path="contacts" element={<ContactsScreen />} />
+                      <Route path="scores" element={<ScoresScreen />} />
+                    </Route>
+                    <Route path="call/:provider/:id" element={<CallScreen />} />
+                    <Route path="report/session/:sessionId" element={<ReportScreen />} />
+                    <Route path="report/:provider/:id" element={<ReportScreen />} />
+                    <Route path="*" element={<Navigate to="/" replace />} />
+                  </Routes>
+                </Suspense>
+              </Gate>
+            </BrandingProvider>
           </BrowserRouter>
           <Toaster
             position="top-center"

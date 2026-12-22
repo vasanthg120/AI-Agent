@@ -59,7 +59,7 @@ describe('LiveDataService', () => {
     });
     rows = [
       source('gd', 'main', 'gorilladash', { lastStatus: 'ok', lastSyncAt: minutesAgo(5) }),
-      source('pc', 'main', 'prospectconnect', { lastStatus: 'running', runningSince: minutesAgo(1), lastSyncAt: minutesAgo(30) }),
+      source('pc', 'main', 'pantheras', { lastStatus: 'running', runningSince: minutesAgo(1), lastSyncAt: minutesAgo(30) }),
       source('hp', 'main', 'hoops', { lastStatus: 'ok', lastSyncAt: minutesAgo(600), window: HOOPS_WINDOW }),
       source('native', 'main', 'haive_native', { lastStatus: 'never' }),
       source('old', 'main', 'hubspot', { lastStatus: 'ok' }, 'disconnected'),

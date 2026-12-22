@@ -83,7 +83,7 @@
   padding: 0 4px;
   border-radius: var(--radius-full);
   background: var(--color-accent);
-  color: #fff;
+  color: var(--color-accent-contrast);
   font-size: 10px;
   font-weight: 700;
 }

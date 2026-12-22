@@ -1,0 +1,450 @@
+/* ==========================================================================
+   The public website's design system. Scoped to .root, so nothing here
+   reaches the signed-in app. Brand palette: black, white and brand orange
+   #d96f1f. Text on orange is always black for contrast.
+   ========================================================================== */
+
+.root {
+  --mk-primary: #0a0a0a;
+  --mk-secondary: #d96f1f;
+  --mk-dark: #0a0a0a;
+  --mk-light: #f7f7f5;
+  --mk-accent: #a94f10;
+
+  /* Derived: text-safe tints of the secondary for dark and light grounds. */
+  --mk-lilac: #f0a062;
+  --mk-violet-ink: #8a420c;
+  --mk-surface: #ffffff;
+  --mk-surface-dark: #111111;
+  --mk-surface-dark-2: #1a1a1a;
+
+  --mk-ink: #0a0a0a;
+  --mk-ink-2: #4a4a4a;
+  --mk-muted: #737373;
+  --mk-line: rgba(10, 10, 10, 0.1);
+  --mk-line-strong: rgba(10, 10, 10, 0.18);
+
+  --mk-on-dark: #f7f7f5;
+  --mk-on-dark-2: rgba(255, 255, 255, 0.74);
+  --mk-on-dark-muted: rgba(255, 255, 255, 0.52);
+  --mk-line-dark: rgba(255, 255, 255, 0.09);
+  --mk-line-dark-strong: rgba(255, 255, 255, 0.16);
+
+  --mk-cta: linear-gradient(135deg, #e8833a 0%, #c45f17 100%);
+  --mk-glass: rgba(20, 20, 20, 0.62);
+  --mk-radius: 18px;
+  --mk-radius-lg: 26px;
+  --mk-shadow: 0 1px 2px rgba(0, 0, 0, 0.05), 0 12px 32px -12px rgba(10, 10, 10, 0.18);
+  --mk-shadow-dark: 0 30px 80px -30px rgba(0, 0, 0, 0.7);
+  --mk-ease: cubic-bezier(0.16, 1, 0.3, 1);
+  --mk-container: 1200px;
+  --mk-gutter: clamp(20px, 4vw, 40px);
+  --mk-section: clamp(72px, 10vw, 128px);
+  --mk-header-h: 72px;
+
+  /* The app's own tokens, re-pointed so shared components (Button, Input,
+     Spinner) take the website's palette inside it. */
+  --color-accent: var(--mk-secondary);
+  --color-accent-hover: #c2601a;
+  --color-accent-muted: rgba(217, 111, 31, 0.22);
+  --color-accent-contrast: #0a0a0a;
+  --gradient-accent: var(--mk-cta);
+  --color-text-primary: var(--mk-ink);
+  --color-text-secondary: var(--mk-ink-2);
+  --color-text-muted: var(--mk-muted);
+  --color-border-strong: var(--mk-line-strong);
+  --color-bg-input: #ffffff;
+  --color-danger: #c2412f;
+  --button-radius: 999px;
+
+  min-height: 100%;
+  display: flex;
+  flex-direction: column;
+  background: var(--mk-light);
+  color: var(--mk-ink);
+  font-family: var(--font-sans);
+  font-size: 16px;
+  line-height: 1.6;
+  overflow-x: clip;
+}
+
+.root ::selection {
+  background: var(--mk-secondary);
+  color: #0a0a0a;
+}
+
+.main {
+  flex: 1;
+}
+
+.skip {
+  position: absolute;
+  left: 16px;
+  top: -60px;
+  z-index: 100;
+  padding: 10px 16px;
+  border-radius: 999px;
+  background: #ffffff;
+  color: var(--mk-ink);
+  font-weight: 600;
+  text-decoration: none;
+  transition: top 0.2s var(--mk-ease);
+}
+
+.skip:focus {
+  top: 12px;
+}
+
+/* ---- layout ------------------------------------------------------------ */
+
+.container {
+  width: 100%;
+  max-width: calc(var(--mk-container) + var(--mk-gutter) * 2);
+  margin: 0 auto;
+  padding: 0 var(--mk-gutter);
+}
+
+.section {
+  position: relative;
+  padding: var(--mk-section) 0;
+  scroll-margin-top: calc(var(--mk-header-h) + var(--mk-subnav, 0px));
+}
+
+.sectionDark {
+  background: var(--mk-dark);
+  color: var(--mk-on-dark);
+}
+
+.sectionPrimary {
+  background: #121212;
+  color: var(--mk-on-dark);
+}
+
+.sectionLight {
+  background: var(--mk-light);
+}
+
+.sectionWhite {
+  background: #ffffff;
+}
+
+/* ---- type -------------------------------------------------------------- */
+
+.eyebrow {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 18px;
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--mk-violet-ink);
+}
+
+.eyebrow::before {
+  content: '';
+  width: 18px;
+  height: 1.5px;
+  border-radius: 2px;
+  background: currentColor;
+  opacity: 0.7;
+}
+
+.sectionDark .eyebrow,
+.sectionPrimary .eyebrow,
+.pageHero .eyebrow {
+  color: var(--mk-lilac);
+}
+
+.h1,
+.h2,
+.h3 {
+  margin: 0;
+  font-family: var(--font-heading, var(--font-sans));
+  font-weight: 650;
+  letter-spacing: -0.03em;
+  text-wrap: balance;
+  color: inherit;
+}
+
+.h1 {
+  font-size: clamp(40px, 6.2vw, 76px);
+  line-height: 1.02;
+}
+
+.h2 {
+  font-size: clamp(32px, 4.4vw, 52px);
+  line-height: 1.08;
+}
+
+.h3 {
+  font-size: clamp(20px, 2vw, 24px);
+  line-height: 1.25;
+  letter-spacing: -0.015em;
+}
+
+.lead {
+  margin: 0;
+  max-width: 62ch;
+  font-size: clamp(17px, 1.5vw, 20px);
+  line-height: 1.6;
+  color: var(--mk-ink-2);
+  text-wrap: pretty;
+}
+
+.sectionDark .lead,
+.sectionPrimary .lead,
+.pageHero .lead {
+  color: var(--mk-on-dark-2);
+}
+
+.headingBlock {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+  max-width: 760px;
+  margin-bottom: clamp(40px, 6vw, 72px);
+}
+
+.headingCenter {
+  align-items: center;
+  text-align: center;
+  margin-left: auto;
+  margin-right: auto;
+}
+
+.headingCenter .eyebrow::after {
+  content: '';
+  width: 18px;
+  height: 1.5px;
+  border-radius: 2px;
+  background: currentColor;
+  opacity: 0.7;
+}
+
+.gradientText {
+  background: linear-gradient(100deg, #f8d2b0 0%, var(--mk-lilac) 45%, #d0681c 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+
+/* ---- calls to action ----------------------------------------------------- */
+
+.ctaRow {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+
+.btn {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 48px;
+  padding: 0 24px;
+  border-radius: 999px;
+  border: 1px solid transparent;
+  font-size: 15px;
+  font-weight: 600;
+  letter-spacing: -0.005em;
+  text-decoration: none;
+  white-space: nowrap;
+  cursor: pointer;
+  transition:
+    transform 0.25s var(--mk-ease),
+    box-shadow 0.25s var(--mk-ease),
+    background-color 0.25s var(--mk-ease),
+    border-color 0.25s var(--mk-ease),
+    color 0.25s var(--mk-ease);
+}
+
+.btn svg {
+  transition: transform 0.25s var(--mk-ease);
+}
+
+.btn:hover svg:last-child {
+  transform: translateX(3px);
+}
+
+.btn:active {
+  transform: translateY(1px) scale(0.985);
+}
+
+.btnPrimary {
+  background: var(--mk-cta);
+  color: #0a0a0a;
+  box-shadow: 0 1px 0 rgba(255, 255, 255, 0.18) inset, 0 10px 24px -10px rgba(160, 72, 14, 0.7);
+}
+
+.btnPrimary:hover {
+  box-shadow: 0 1px 0 rgba(255, 255, 255, 0.22) inset, 0 16px 34px -12px rgba(217, 111, 31, 0.75);
+  transform: translateY(-1px);
+}
+
+.btnGhostDark {
+  background: rgba(255, 255, 255, 0.06);
+  border-color: var(--mk-line-dark-strong);
+  color: var(--mk-on-dark);
+}
+
+.btnGhostDark:hover {
+  background: rgba(255, 255, 255, 0.11);
+  border-color: rgba(255, 255, 255, 0.28);
+}
+
+.btnGhostLight {
+  background: transparent;
+  border-color: var(--mk-line-strong);
+  color: var(--mk-ink);
+}
+
+.btnGhostLight:hover {
+  background: rgba(10, 10, 10, 0.05);
+  border-color: rgba(10, 10, 10, 0.3);
+}
+
+.btnSm {
+  min-height: 40px;
+  padding: 0 18px;
+  font-size: 14px;
+}
+
+.textLink {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-weight: 600;
+  font-size: 15px;
+  color: var(--mk-violet-ink);
+  text-decoration: none;
+}
+
+.textLink svg {
+  transition: transform 0.25s var(--mk-ease);
+}
+
+.textLink:hover svg {
+  transform: translateX(3px);
+}
+
+.sectionDark .textLink,
+.sectionPrimary .textLink {
+  color: var(--mk-lilac);
+}
+
+/* ---- surfaces ------------------------------------------------------------ */
+
+.card {
+  position: relative;
+  border-radius: var(--mk-radius);
+  background: #ffffff;
+  border: 1px solid var(--mk-line);
+  box-shadow: var(--mk-shadow);
+}
+
+.cardDark {
+  position: relative;
+  border-radius: var(--mk-radius);
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.045), rgba(255, 255, 255, 0.015));
+  border: 1px solid var(--mk-line-dark);
+}
+
+.iconTile {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  width: 44px;
+  height: 44px;
+  border-radius: 12px;
+  font-size: 20px;
+  color: var(--mk-violet-ink);
+  background: linear-gradient(135deg, rgba(217, 111, 31, 0.16), rgba(120, 85, 18, 0.08));
+  border: 1px solid rgba(217, 111, 31, 0.22);
+}
+
+.sectionDark .iconTile,
+.sectionPrimary .iconTile,
+.cardDark .iconTile {
+  color: var(--mk-lilac);
+  background: linear-gradient(135deg, rgba(217, 111, 31, 0.2), rgba(217, 111, 31, 0.05));
+  border-color: rgba(217, 111, 31, 0.28);
+}
+
+/* A faint grid and a single soft light, for the dark hero bands. */
+.backdrop {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.backdrop::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background-image:
+    linear-gradient(to right, rgba(255, 255, 255, 0.04) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(255, 255, 255, 0.04) 1px, transparent 1px);
+  background-size: 64px 64px;
+  mask-image: radial-gradient(ellipse 70% 60% at 50% 0%, #000 30%, transparent 75%);
+  -webkit-mask-image: radial-gradient(ellipse 70% 60% at 50% 0%, #000 30%, transparent 75%);
+}
+
+.backdrop::after {
+  content: '';
+  position: absolute;
+  left: 50%;
+  top: -30%;
+  width: min(1100px, 140vw);
+  aspect-ratio: 1.6;
+  transform: translateX(-50%);
+  background: radial-gradient(closest-side, rgba(217, 111, 31, 0.22), rgba(120, 85, 18, 0.1) 55%, transparent);
+  filter: blur(10px);
+  animation: mkDrift 18s ease-in-out infinite alternate;
+}
+
+@keyframes mkDrift {
+  from {
+    transform: translateX(-52%) translateY(0);
+  }
+  to {
+    transform: translateX(-48%) translateY(24px);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .backdrop::after {
+    animation: none;
+  }
+  .btn,
+  .btn svg,
+  .textLink svg {
+    transition: none;
+  }
+}
+
+/* Page heads for inner pages (product, contact, legal). */
+.pageHero {
+  position: relative;
+  padding: calc(var(--mk-header-h) + clamp(56px, 9vw, 112px)) 0 clamp(56px, 8vw, 96px);
+  background: var(--mk-dark);
+  color: var(--mk-on-dark);
+  overflow: hidden;
+}
+
+.pageHeroInner {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 22px;
+}
+
+.pageHeroInner > * {
+  max-width: 860px;
+}

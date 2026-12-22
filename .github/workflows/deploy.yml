@@ -1,14 +1,15 @@
 # Push to main → test → build images → deploy to the EC2 server.
 #
 # Nothing reaches the server unless the backend's typecheck and full test suite,
-# the frontend build, the AI service's syntax check and a build of all three Docker
+# the frontend unit tests and build, the AI service's syntax check and a build of all three Docker
 # images pass. The server then builds that same commit (deploy.sh), tags the images with
 # it, checks they are healthy and rolls back by itself if they are not.
 #
 # Repository settings this needs (docs/deployment/AWS-EC2.md, "GitHub Actions"):
 #   Secrets:   EC2_HOST, EC2_USER, EC2_SSH_KEY  (EC2_PORT optional, default 22)
 #   Variables: VITE_API_URL, VITE_SOCKET_URL    (e.g. https://app.example.com/api and https://app.example.com —
-#              the same values as in the server's /var/www/AI-Agent/.env)
+#              the same values as in the server's /var/www/AI-Agent/.env); optional VITE_SITE_URL,
+#              the public website's address (canonical links, sitemap.xml)
 #   Optional:  AWS_DEPLOY_ROLE_ARN, AWS_REGION, EC2_SECURITY_GROUP_ID — then port 22 can stay closed to
 #              the world: the workflow opens it for this runner's IP only, for the length of the deploy.
 name: Deploy to AWS
@@ -91,11 +92,14 @@ jobs:
           cache: npm
           cache-dependency-path: frontend/package-lock.json
       - run: npm ci
+      - name: Unit tests
+        run: npx vitest run
       - name: Typecheck and build
         run: npm run build
         env:
           VITE_API_URL: ${{ vars.VITE_API_URL }}
           VITE_SOCKET_URL: ${{ vars.VITE_SOCKET_URL }}
+          VITE_SITE_URL: ${{ vars.VITE_SITE_URL }}
 
   python-agent:
     name: AI service · syntax check
@@ -130,6 +134,7 @@ jobs:
           build-args: |
             VITE_API_URL=${{ vars.VITE_API_URL }}
             VITE_SOCKET_URL=${{ vars.VITE_SOCKET_URL }}
+            VITE_SITE_URL=${{ vars.VITE_SITE_URL }}
           cache-from: type=gha,scope=${{ matrix.service }}
           cache-to: type=gha,mode=max,scope=${{ matrix.service }}
 

@@ -1,3 +1,4 @@
+import { BillingModule } from '../billing/billing.module';
 import { HttpModule } from '@nestjs/axios';
 import { Module } from '@nestjs/common';
 import { MongooseModule } from '@nestjs/mongoose';
@@ -54,6 +55,8 @@ import { BiFollowupSummary, BiFollowupSummarySchema } from './schemas/bi-followu
       { name: VendorQuote.name, schema: VendorQuoteSchema },
     ]),
     AuthModule,
+    // ReservationService: the AI comparison and the follow-up summary are charged.
+    BillingModule,
     UsersModule,
     OrganizationsModule,
     DashboardModule,
@@ -89,5 +92,7 @@ import { BiFollowupSummary, BiFollowupSummarySchema } from './schemas/bi-followu
     VendorProfitabilityService,
     AiFollowupSummaryService,
   ],
+  // Haive's finance agent (IntelligenceModule) reads margins through the same calculation as the page.
+  exports: [VendorProfitabilityService],
 })
 export class BusinessIntelligenceModule {}

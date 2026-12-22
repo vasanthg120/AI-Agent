@@ -3,6 +3,7 @@ import { Test } from '@nestjs/testing';
 import { ConfigService } from '@nestjs/config';
 import { HttpService } from '@nestjs/axios';
 import { JwtService } from '@nestjs/jwt';
+import { ReservationService } from '../billing/reservation.service';
 import { Connection, Model } from 'mongoose';
 import { GridFsService } from '../common/gridfs/gridfs.service';
 import { Deal, DealDocument, DealSchema } from '../crm/schemas/deal.schema';
@@ -66,6 +67,7 @@ describe('Vendor Profitability — expected vs. actual vendor cost (real Mongo)'
         VendorsService,
         GridFsService,
         QuoteGridFsService,
+        { provide: ReservationService, useValue: { metered: (_o: string, _u: string, _l: string, op: (id: string) => unknown) => op('req') } },
         { provide: HttpService, useValue: {} },
         { provide: JwtService, useValue: { sign: () => 'fake-token' } },
         { provide: ConfigService, useValue: { get: () => undefined } },
@@ -121,6 +123,7 @@ describe('Vendor Profitability — expected vs. actual vendor cost (real Mongo)'
       fileSizeBytes: 100,
       gridFsFileId: 'fake-file-1',
       documentFormat: 'pdf',
+      extractionStatus: 'completed',
       dealId: deal._id.toString(),
       vendorName: 'XYZ Supplier',
       invoiceNumber: 'INV011',
@@ -174,6 +177,7 @@ describe('Vendor Profitability — expected vs. actual vendor cost (real Mongo)'
       fileSizeBytes: 100,
       gridFsFileId: 'fake-file-2',
       documentFormat: 'pdf',
+      extractionStatus: 'completed',
       dealId: deal._id.toString(),
       vendorName: 'XYZ Supplier',
       invoiceNumber: 'INV012',
@@ -219,6 +223,7 @@ describe('Vendor Profitability — expected vs. actual vendor cost (real Mongo)'
       fileSizeBytes: 100,
       gridFsFileId: 'fake-file-3',
       documentFormat: 'pdf',
+      extractionStatus: 'completed',
       dealId: deal._id.toString(),
       invoiceNumber: 'INV013',
       paymentAmount: 500,
@@ -256,6 +261,7 @@ describe('Vendor Profitability — expected vs. actual vendor cost (real Mongo)'
       fileSizeBytes: 100,
       gridFsFileId: 'fake-file-4',
       documentFormat: 'pdf',
+      extractionStatus: 'completed',
       dealId: deal._id.toString(),
       invoiceNumber: 'INV-CANCELLED',
       paymentAmount: 9999,
@@ -270,6 +276,7 @@ describe('Vendor Profitability — expected vs. actual vendor cost (real Mongo)'
       fileSizeBytes: 100,
       gridFsFileId: 'fake-file-5',
       documentFormat: 'pdf',
+      extractionStatus: 'completed',
       dealId: deal._id.toString(),
       invoiceNumber: 'INV014',
       paymentAmount: 3000,
@@ -303,6 +310,7 @@ describe('Vendor Profitability — expected vs. actual vendor cost (real Mongo)'
       fileSizeBytes: 100,
       gridFsFileId: 'real-gridfs-id',
       documentFormat: 'pdf',
+      extractionStatus: 'completed',
       dealId: deal._id.toString(),
       vendorName: 'XYZ Supplier',
       invoiceNumber: 'INV015',

@@ -283,7 +283,7 @@
 .routeWarn {
   margin-top: var(--space-1);
   font-size: var(--text-xs);
-  color: var(--color-warning);
+  color: var(--color-warning-ink);
   line-height: 1.45;
 }
 
@@ -316,7 +316,7 @@
 
 .routeOptionOn {
   background: var(--color-accent);
-  color: #fff;
+  color: var(--color-accent-contrast);
 }
 
 .routeOption:focus-visible {

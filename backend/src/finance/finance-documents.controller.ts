@@ -24,6 +24,8 @@ import { RolesGuard } from '../common/guards/roles.guard';
 import { Roles } from '../common/decorators/roles.decorator';
 import { JwtPayload } from '../auth/jwt-payload.interface';
 import { UPLOAD_FILE_INTERCEPTOR_OPTIONS } from '../common/upload-limits';
+import { mimeTypeFor, sendStoredFile } from '../common/stored-files';
+import { RecordFinancePaymentDto } from './dto/record-finance-payment.dto';
 import { FinanceExportQueryDto } from './dto/finance-export-query.dto';
 import { FinanceListQueryDto } from './dto/finance-list-query.dto';
 import { LinkCustomerQuoteDto } from './dto/link-customer-quote.dto';
@@ -70,8 +72,8 @@ export class FinanceDocumentsController {
   @Get('export')
   @Permission('finance', 'export')
   async export(@CurrentUser() user: JwtPayload, @Query() query: FinanceExportQueryDto, @Res() res: Response) {
-    const { items, truncated } = await this.financeDocumentsService.listForExport(user.organizationId, query, EXPORT_ROW_CAP);
-    const rows = this.financeExportService.buildRows(items);
+    const { items, truncated, today, duplicates } = await this.financeDocumentsService.listForExport(user.organizationId, query, EXPORT_ROW_CAP);
+    const rows = this.financeExportService.buildRows(items, today, duplicates);
     if (truncated) res.set('X-Export-Truncated', 'true');
     const filenameDate = query.dateFrom ?? 'all-time';
 
@@ -120,28 +122,37 @@ export class FinanceDocumentsController {
 
   @Get(':id')
   getOne(@CurrentUser() user: JwtPayload, @Param('id') id: string) {
-    return this.financeDocumentsService.findOne(id, user.organizationId);
+    return this.financeDocumentsService.getOne(id, user.organizationId);
   }
 
   @Get(':id/file')
   async getFile(@CurrentUser() user: JwtPayload, @Param('id') id: string, @Res() res: Response) {
     const { stream, doc } = await this.financeDocumentsService.getFileStream(id, user.organizationId);
-    res.set({
-      'Content-Type': doc.mimeType,
-      'Content-Disposition': `inline; filename="${doc.originalFilename}"`,
-    });
-    stream.pipe(res);
+    sendStoredFile(res, { stream, filename: doc.originalFilename, mimeType: mimeTypeFor(doc.originalFilename) }, true);
   }
 
   @Patch(':id')
-  update(@CurrentUser() user: JwtPayload, @Param('id') id: string, @Body() dto: UpdateFinanceDocumentDto) {
-    return this.financeDocumentsService.update(id, user.organizationId, user.sub, dto);
+  async update(@CurrentUser() user: JwtPayload, @Param('id') id: string, @Body() dto: UpdateFinanceDocumentDto) {
+    return this.financeDocumentsService.present(await this.financeDocumentsService.update(id, user.organizationId, user.sub, dto));
+  }
+
+  // Records a payment, a vendor credit or a reversal. Bookkeeping only: no money moves.
+  @Post(':id/payments')
+  @Permission('finance', 'edit')
+  recordPayment(@CurrentUser() user: JwtPayload, @Param('id') id: string, @Body() dto: RecordFinancePaymentDto) {
+    return this.financeDocumentsService.recordPayment(id, user.organizationId, user.sub, dto);
   }
 
   @Post(':id/retry-extraction')
   @Permission('finance', 'edit')
   retryExtraction(@CurrentUser() user: JwtPayload, @Param('id') id: string) {
     return this.financeDocumentsService.retryExtraction(id, user.organizationId, user.sub);
+  }
+
+  // Suggestions only: linking stays the person's choice (POST :id/link-quote).
+  @Get(':id/quote-suggestions')
+  suggestQuotes(@CurrentUser() user: JwtPayload, @Param('id') id: string) {
+    return this.financeDocumentsService.suggestQuotes(id, user.organizationId);
   }
 
   @Post(':id/link-quote')

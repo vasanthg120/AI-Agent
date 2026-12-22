@@ -463,6 +463,28 @@ export class ReservationService {
     await reservation.save();
   }
 
+  /**
+   * Runs one AI operation and charges for it exactly once: credits are held
+   * first (no credits, no call: the 402 reaches the caller), the operation is
+   * given the request id its model calls must be recorded under, and what they
+   * really used is charged afterwards. If the operation fails the hold is given
+   * back and the error passed on. The way to add metering to a new operation.
+   */
+  async metered<T>(organizationId: string, userId: string, label: string, operation: (requestId: string) => Promise<T>, requestId: string = randomUUID()): Promise<T> {
+    await this.reserve(this.resolveTenantKey(organizationId, userId), userId, requestId, label);
+    let result: T;
+    try {
+      result = await operation(requestId);
+    } catch (err) {
+      await this.release(requestId).catch((e: Error) => this.logger.error(`Hold ${requestId} wasn't released (the sweep will): ${e.message}`));
+      throw err;
+    }
+    // The work is done and paid for at the provider: a billing hiccup must not
+    // throw its result away, or the user would run (and pay for) it again.
+    await this.settle(requestId).catch((e: Error) => this.logger.error(`CRITICAL: ${label} (${requestId}) finished but wasn't charged: ${e.message}`));
+    return result;
+  }
+
   async settle(requestId: string, concurrentRetryDepth = 0): Promise<SettleResult> {
     const reservation = await this.reservationModel.findOne({ requestId });
     if (!reservation) {

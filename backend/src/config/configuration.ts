@@ -93,10 +93,14 @@ export default () => ({
     secret: process.env.JWT_SECRET,
     expiresIn: process.env.JWT_EXPIRES_IN ?? '1d',
   },
-  // See common/encryption/encryption.service.ts — falls back to deriving
-  // from jwt.secret if unset, so this is optional, not required.
+  // Platform admin (Admin Haive) token lifetime; AdminAuthService defaults to 8h.
+  adminJwtExpiresIn: (process.env.ADMIN_JWT_EXPIRES_IN ?? '').trim(),
+  // See common/encryption/encryption.service.ts. Falls back to a key derived
+  // from jwt.secret when unset (logged as an error in production); data written
+  // under that fallback stays readable after ENCRYPTION_KEY is set.
   encryptionKey: process.env.ENCRYPTION_KEY ?? '',
-  // Comma-separated retired keys, decrypt-only (key rotation).
+  // Earlier ENCRYPTION_KEY values (comma separated), only used to read data
+  // written before a rotation. Remove a key once nothing uses it.
   encryptionKeyPrevious: process.env.ENCRYPTION_KEY_PREVIOUS ?? '',
   mail: {
     host: process.env.SMTP_HOST ?? '',
@@ -110,6 +114,15 @@ export default () => ({
     // first CORS origin. An address on this machine (localhost) is never put in an email —
     // the email then says where to go in words instead (see mail/templates.ts's publicAppUrl).
     appUrl: process.env.APP_URL || (process.env.CORS_ORIGIN ?? '').split(',')[0].trim(),
+  },
+  // The public website's Contact Us form (src/contact). Every enquiry is
+  // stored in MongoDB (contact_inquiries); when CONTACT_NOTIFY_TO is set
+  // (comma separated) and SMTP is configured, each one is also emailed there.
+  contact: {
+    notifyTo: (process.env.CONTACT_NOTIFY_TO ?? '')
+      .split(',')
+      .map((s) => s.trim())
+      .filter(Boolean),
   },
   // Web Push (Settings > Notifications' Desktop/Mobile toggles) — one-time
   // generated via web-push's generateVAPIDKeys(), see backend/.env's own

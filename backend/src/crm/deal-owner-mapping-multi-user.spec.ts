@@ -70,9 +70,9 @@ describe('DealOwnerMappingService — multi-user CRM owner linking', () => {
     const userA = `user-a-${seq}`;
     const ref = `ext-${seq}`;
     registerUsers(org, [userA]);
-    await dealModel.create({ organizationId: org, name: 'D1', dealStatus: 'open', monetaryValue: 100, sourceProvider: 'prospectconnect', externalOwnerProvider: 'prospectconnect', externalOwnerRef: ref });
+    await dealModel.create({ organizationId: org, name: 'D1', dealStatus: 'open', monetaryValue: 100, sourceProvider: 'pantheras', externalOwnerProvider: 'pantheras', externalOwnerRef: ref });
 
-    const result = await service.upsertMapping(org, 'prospectconnect', ref, 'Label', [userA], `admin-${seq}`);
+    const result = await service.upsertMapping(org, 'pantheras', ref, 'Label', [userA], `admin-${seq}`);
 
     expect(result.mapping?.ownerId).toBe(userA);
     expect(result.dealCount).toBe(1);
@@ -86,9 +86,9 @@ describe('DealOwnerMappingService — multi-user CRM owner linking', () => {
     const userB = `user-b-${seq}`;
     const ref = `ext-${seq}`;
     registerUsers(org, [userA, userB]);
-    await dealModel.create({ organizationId: org, name: 'D1', dealStatus: 'open', monetaryValue: 100, sourceProvider: 'prospectconnect', externalOwnerProvider: 'prospectconnect', externalOwnerRef: ref });
+    await dealModel.create({ organizationId: org, name: 'D1', dealStatus: 'open', monetaryValue: 100, sourceProvider: 'pantheras', externalOwnerProvider: 'pantheras', externalOwnerRef: ref });
 
-    const result = await service.upsertMapping(org, 'prospectconnect', ref, 'Label', [userA, userB], `admin-${seq}`);
+    const result = await service.upsertMapping(org, 'pantheras', ref, 'Label', [userA, userB], `admin-${seq}`);
 
     expect(result.mapping?.ownerId).toBeUndefined();
     expect(result.mapping?.linkedUserIds.sort()).toEqual([userA, userB].sort());
@@ -103,7 +103,7 @@ describe('DealOwnerMappingService — multi-user CRM owner linking', () => {
     const ref = `ext-${seq}`;
     registerUsers(org, [userA]);
 
-    const result = await service.upsertMapping(org, 'prospectconnect', ref, 'Label', [userA, userA], `admin-${seq}`);
+    const result = await service.upsertMapping(org, 'pantheras', ref, 'Label', [userA, userA], `admin-${seq}`);
 
     expect(result.mapping?.linkedUserIds).toEqual([userA]);
     expect(result.mapping?.ownerId).toBe(userA); // one real user -> still unambiguous
@@ -116,14 +116,14 @@ describe('DealOwnerMappingService — multi-user CRM owner linking', () => {
     const ref = `ext-${seq}`;
 
     registerUsers(org, [userA]);
-    const deal = await dealModel.create({ organizationId: org, name: 'D1', dealStatus: 'open', monetaryValue: 100, sourceProvider: 'prospectconnect', externalOwnerProvider: 'prospectconnect', externalOwnerRef: ref });
-    await service.upsertMapping(org, 'prospectconnect', ref, 'Label', [userA], `admin-${seq}`);
+    const deal = await dealModel.create({ organizationId: org, name: 'D1', dealStatus: 'open', monetaryValue: 100, sourceProvider: 'pantheras', externalOwnerProvider: 'pantheras', externalOwnerRef: ref });
+    await service.upsertMapping(org, 'pantheras', ref, 'Label', [userA], `admin-${seq}`);
     expect((await dealModel.findById(deal._id).exec())?.ownerId).toBe(userA);
 
     // Now an admin links a second user — must NOT redistribute or clear the
     // existing, already-correct assignment.
     registerUsers(org, [userA, userB]);
-    const result = await service.upsertMapping(org, 'prospectconnect', ref, 'Label', [userA, userB], `admin-${seq}`);
+    const result = await service.upsertMapping(org, 'pantheras', ref, 'Label', [userA, userB], `admin-${seq}`);
 
     expect(result.dealCount).toBe(0);
     const unchanged = await dealModel.findById(deal._id).exec();
@@ -136,8 +136,8 @@ describe('DealOwnerMappingService — multi-user CRM owner linking', () => {
     const userB = `user-b-${seq}`;
     const ref = `ext-${seq}`;
     registerUsers(org, [userA, userB]);
-    const deal = await dealModel.create({ organizationId: org, name: 'D1', dealStatus: 'open', monetaryValue: 100, sourceProvider: 'prospectconnect', externalOwnerProvider: 'prospectconnect', externalOwnerRef: ref });
-    await service.upsertMapping(org, 'prospectconnect', ref, 'Label', [userA, userB], `admin-${seq}`);
+    const deal = await dealModel.create({ organizationId: org, name: 'D1', dealStatus: 'open', monetaryValue: 100, sourceProvider: 'pantheras', externalOwnerProvider: 'pantheras', externalOwnerRef: ref });
+    await service.upsertMapping(org, 'pantheras', ref, 'Label', [userA, userB], `admin-${seq}`);
     expect((await dealModel.findById(deal._id).exec())?.ownerId).toBeUndefined();
 
     const assigned = await dealsService.assignOwner(deal._id.toString(), org, userB);
@@ -152,8 +152,8 @@ describe('DealOwnerMappingService — multi-user CRM owner linking', () => {
     const userB = `user-b-${seq}`;
     const ref = `ext-${seq}`;
     registerUsers(org, [userA, userB]);
-    await dealModel.create({ organizationId: org, name: 'D1', dealStatus: 'won', monetaryValue: 500, sourceProvider: 'prospectconnect', externalOwnerProvider: 'prospectconnect', externalOwnerRef: ref });
-    await service.upsertMapping(org, 'prospectconnect', ref, 'Label', [userA, userB], `admin-${seq}`);
+    await dealModel.create({ organizationId: org, name: 'D1', dealStatus: 'won', monetaryValue: 500, sourceProvider: 'pantheras', externalOwnerProvider: 'pantheras', externalOwnerRef: ref });
+    await service.upsertMapping(org, 'pantheras', ref, 'Label', [userA, userB], `admin-${seq}`);
 
     // ownerId is a single string field by schema, not an array — but prove
     // the actual runtime consequence: neither linked user's individual
@@ -172,7 +172,7 @@ describe('DealOwnerMappingService — multi-user CRM owner linking', () => {
     registerUsers(orgA, []); // nobody eligible in org A
     registerUsers(orgB, [userInOrgB]);
 
-    await expect(service.upsertMapping(orgA, 'prospectconnect', `ext-${seq}`, 'Label', [userInOrgB], `admin-${seq}`)).rejects.toThrow(
+    await expect(service.upsertMapping(orgA, 'pantheras', `ext-${seq}`, 'Label', [userInOrgB], `admin-${seq}`)).rejects.toThrow(
       BadRequestException,
     );
     const mapping = await mappingModel.findOne({ organizationId: orgA }).exec();
@@ -186,17 +186,17 @@ describe('DealOwnerMappingService — multi-user CRM owner linking', () => {
     const userB = `user-b-${seq}`;
     const ref = `ext-${seq}`;
     await connection.collection('crm_quotes').insertMany([
-      { organizationId: orgUnambiguous, sourceProvider: 'prospectconnect', quoteOwner: ref, quoteName: 'Q1' },
-      { organizationId: orgAmbiguous, sourceProvider: 'prospectconnect', quoteOwner: ref, quoteName: 'Q2' },
+      { organizationId: orgUnambiguous, sourceProvider: 'pantheras', quoteOwner: ref, quoteName: 'Q1' },
+      { organizationId: orgAmbiguous, sourceProvider: 'pantheras', quoteOwner: ref, quoteName: 'Q2' },
     ]);
 
     registerUsers(orgUnambiguous, [userA]);
-    await service.upsertMapping(orgUnambiguous, 'prospectconnect', ref, 'Label', [userA], `admin-${seq}`);
+    await service.upsertMapping(orgUnambiguous, 'pantheras', ref, 'Label', [userA], `admin-${seq}`);
     const quote1 = await connection.collection('crm_quotes').findOne({ organizationId: orgUnambiguous, quoteOwner: ref });
     expect(quote1?.ownerUserId).toBe(userA);
 
     registerUsers(orgAmbiguous, [userA, userB]);
-    await service.upsertMapping(orgAmbiguous, 'prospectconnect', ref, 'Label', [userA, userB], `admin-${seq}`);
+    await service.upsertMapping(orgAmbiguous, 'pantheras', ref, 'Label', [userA, userB], `admin-${seq}`);
     const quote2 = await connection.collection('crm_quotes').findOne({ organizationId: orgAmbiguous, quoteOwner: ref });
     expect(quote2?.ownerUserId).toBeUndefined();
   });
@@ -230,12 +230,12 @@ describe('DealOwnerMappingService — multi-user CRM owner linking', () => {
     const userB = `user-b-${seq}`;
     const ref = `ext-${seq}`;
     registerUsers(org, [userA, userB]);
-    const deal = await dealModel.create({ organizationId: org, name: 'D1', dealStatus: 'open', monetaryValue: 100, sourceProvider: 'prospectconnect', externalOwnerProvider: 'prospectconnect', externalOwnerRef: ref });
-    await service.upsertMapping(org, 'prospectconnect', ref, 'Label', [userA, userB], `admin-${seq}`);
+    const deal = await dealModel.create({ organizationId: org, name: 'D1', dealStatus: 'open', monetaryValue: 100, sourceProvider: 'pantheras', externalOwnerProvider: 'pantheras', externalOwnerRef: ref });
+    await service.upsertMapping(org, 'pantheras', ref, 'Label', [userA, userB], `admin-${seq}`);
     expect((await dealModel.findById(deal._id).exec())?.ownerId).toBeUndefined();
 
     // Admin removes userB, leaving exactly userA linked.
-    const result = await service.upsertMapping(org, 'prospectconnect', ref, 'Label', [userA], `admin-${seq}`);
+    const result = await service.upsertMapping(org, 'pantheras', ref, 'Label', [userA], `admin-${seq}`);
 
     expect(result.mapping?.ownerId).toBe(userA);
     const resolved = await dealModel.findById(deal._id).exec();
@@ -247,8 +247,8 @@ describe('DealOwnerMappingService — multi-user CRM owner linking', () => {
     const userA = `user-a-${seq}`;
     const ref = `ext-${seq}`;
     registerUsers(org, [userA]);
-    const deal = await dealModel.create({ organizationId: org, name: 'D1', dealStatus: 'open', monetaryValue: 100, sourceProvider: 'prospectconnect', externalOwnerProvider: 'prospectconnect', externalOwnerRef: ref });
-    const { mapping } = await service.upsertMapping(org, 'prospectconnect', ref, 'Label', [userA], `admin-${seq}`);
+    const deal = await dealModel.create({ organizationId: org, name: 'D1', dealStatus: 'open', monetaryValue: 100, sourceProvider: 'pantheras', externalOwnerProvider: 'pantheras', externalOwnerRef: ref });
+    const { mapping } = await service.upsertMapping(org, 'pantheras', ref, 'Label', [userA], `admin-${seq}`);
 
     await service.deleteMapping(org, mapping!.id);
 

@@ -17,7 +17,7 @@ import { IntegrationCredential, IntegrationCredentialDocument } from './schemas/
 
 // The two provider slugs a connected CRM is ever stored under (the fixed
 // 'crm' card's legacy apiKey path, or the generic Custom Integration flow
-// using the external CRM's own connector id) — see prospectconnect.py's
+// using the external CRM's own connector id) — see pantheras_crm.py's
 // resolve_credentials for why both are checked everywhere else too.
 // Every CRM HaiVE can take data from (the customised CRM, HubSpot,
 // Salesforce, Zoho…) — see data-sources/provider-catalog.ts.
@@ -40,7 +40,7 @@ export interface IntegrationStatus {
 export interface IntegrationSummary extends IntegrationStatus {
   provider: string;
   // Customer-facing name — never the raw provider slug for a
-  // white-labeled provider like 'prospectconnect' (see provider-rules.ts).
+  // white-labeled provider like 'pantheras' (see provider-rules.ts).
   label: string;
   connectedAt?: Date;
 }

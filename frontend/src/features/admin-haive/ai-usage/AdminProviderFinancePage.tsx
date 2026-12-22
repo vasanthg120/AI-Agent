@@ -18,9 +18,10 @@ import { formatFullDate } from '@/utils/date';
 import { ADMIN_ROUTES } from '@/constants/routes';
 import { AdminPagination } from '../components/AdminPagination';
 import shared from '../adminShared.module.css';
+import { formatCurrency, statusLabel } from '@/utils/format';
 
 const DAYS = 30;
-const money = (n: number | null | undefined, currency = 'USD') => (n == null ? '—' : `${currency === 'USD' ? '$' : currency + ' '}${n.toFixed(2)}`);
+const money = (n: number | null | undefined, currency = 'USD') => (n == null ? '—' : new Intl.NumberFormat('en-US', { style: 'currency', currency }).format(n));
 
 const CAPABILITY_LABELS: Record<string, string> = {
   BALANCE_READ: 'Balance',
@@ -122,7 +123,7 @@ function AccountCard({ account, onChanged }: { account: ProviderAccountView; onC
       <div style={{ display: 'flex', gap: 'var(--space-2)', marginBottom: 'var(--space-3)', flexWrap: 'wrap' }}>
         <Badge variant={account.connected ? 'success' : 'neutral'}>{account.connected ? 'Connected' : 'Not connected'}</Badge>
         <Badge variant={statusVariant} title="Operational health for AI requests">
-          {account.status}
+          {statusLabel(account.status)}
         </Badge>
         <Badge variant="neutral">{account.accountType}</Badge>
       </div>
@@ -341,8 +342,8 @@ export function AdminProviderFinancePage() {
       ) : (
         <>
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(170px, 1fr))', gap: 'var(--space-4)' }}>
-            <StatTile value={`$${dashboard.totalPaymentsInRange.toFixed(2)}`} label={`Payments (trailing ${DAYS}d)`} />
-            <StatTile value={`$${dashboard.totalConsumptionThisMonth.toFixed(2)}`} label="Consumption This Month" />
+            <StatTile value={formatCurrency(dashboard.totalPaymentsInRange)} label={`Payments (trailing ${DAYS}d)`} />
+            <StatTile value={formatCurrency(dashboard.totalConsumptionThisMonth)} label="Consumption This Month" />
             <StatTile value={dashboard.activeProviderCount} label="Active Providers" />
             <StatTile value={dashboard.nearOrOverBudgetProviderCount} label="Near/Over Budget" />
             <StatTile value={dashboard.exhaustedProviderCount} label="Exhausted" />
@@ -372,12 +373,12 @@ export function AdminProviderFinancePage() {
               </p>
               <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(170px, 1fr))', gap: 'var(--space-4)', marginBottom: 'var(--space-4)' }}>
                 <StatTile value={`${profitability.totalRevenueCredits.toLocaleString()} cr`} label="Customer Revenue (Credits)" />
-                <StatTile value={`$${profitability.totalRevenueUsd.toFixed(2)}`} label="Customer Revenue (USD)" />
-                <StatTile value={`$${profitability.totalProviderCostUsd.toFixed(2)}`} label="Provider Cost" />
-                <StatTile value={`$${profitability.grossProfitUsd.toFixed(2)}`} label="Gross Profit" />
+                <StatTile value={formatCurrency(profitability.totalRevenueUsd)} label="Customer Revenue (USD)" />
+                <StatTile value={formatCurrency(profitability.totalProviderCostUsd)} label="Provider Cost" />
+                <StatTile value={formatCurrency(profitability.grossProfitUsd)} label="Gross Profit" />
                 <StatTile value={profitability.grossMarginPct == null ? '—' : `${profitability.grossMarginPct.toFixed(1)}%`} label="Gross Margin" />
                 {profitability.providerCostBreakdown.map((p) => (
-                  <StatTile key={p.provider} value={`$${p.costUsd.toFixed(2)}`} label={`${p.provider} cost`} />
+                  <StatTile key={p.provider} value={formatCurrency(p.costUsd)} label={`${p.provider} cost`} />
                 ))}
               </div>
               {profitability.dailyRevenueSeries.length > 0 && (
@@ -442,13 +443,13 @@ export function AdminProviderFinancePage() {
               )}
               {payments.map((p) => (
                 <tr key={p._id}>
-                  <td>{p.provider}</td>
+                  <td>{statusLabel(p.provider)}</td>
                   <td>{formatFullDate(p.paymentDate)}</td>
                   <td>{money(p.amount, p.currency)}</td>
                   <td>{p.paymentMethod}</td>
                   <td className={shared.mono}>{p.transactionId ?? '—'}</td>
                   <td>
-                    <Badge variant={p.status === 'confirmed' ? 'success' : p.status === 'disputed' ? 'danger' : 'neutral'}>{p.status}</Badge>
+                    <Badge variant={p.status === 'confirmed' ? 'success' : p.status === 'disputed' ? 'danger' : 'neutral'}>{statusLabel(p.status)}</Badge>
                   </td>
                   <td>
                     {p.receiptFileId ? (

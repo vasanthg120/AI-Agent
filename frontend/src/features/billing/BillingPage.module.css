@@ -84,13 +84,13 @@
 .bannerWarning {
   background: color-mix(in srgb, var(--color-warning) 12%, transparent);
   border: 1px solid color-mix(in srgb, var(--color-warning) 30%, transparent);
-  color: var(--color-warning);
+  color: var(--color-warning-ink);
 }
 
 .bannerDanger {
   background: color-mix(in srgb, var(--color-danger) 12%, transparent);
   border: 1px solid color-mix(in srgb, var(--color-danger) 30%, transparent);
-  color: var(--color-danger);
+  color: var(--color-danger-ink);
 }
 
 .statGrid {
@@ -151,7 +151,7 @@
 }
 
 .amountPositive {
-  color: var(--color-success);
+  color: var(--color-success-ink);
   font-weight: 600;
 }
 
@@ -484,7 +484,7 @@
 .entitlementProgressTrack {
   height: 6px;
   border-radius: 999px;
-  background: var(--color-bg-subtle);
+  background: var(--color-bg-hover);
   overflow: hidden;
 }
 

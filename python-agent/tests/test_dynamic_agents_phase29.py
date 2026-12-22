@@ -738,7 +738,7 @@ class ChatRouteBillingTests(unittest.TestCase):
             self.addCleanup(p.stop)
 
     def _payload(self):
-        return SimpleNamespace(user_id="u1", conversation_id="c1", message="q", agent_id=None, attachment_ids=[])
+        return SimpleNamespace(user_id="u1", conversation_id="c1", message="q", agent_id=None, attachment_ids=[], page_context=None)
 
     def _stream(self, agent):
         with patch.object(chat_route, "run_agent", side_effect=agent):

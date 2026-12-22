@@ -13,6 +13,7 @@ import { EmailFollowUpReminder, EmailFollowUpReminderSchema } from './schemas/em
 import { EmailIntelligenceItem, EmailIntelligenceItemSchema } from './schemas/email-intelligence-item.schema';
 import { EmailSentItem, EmailSentItemSchema } from './schemas/email-sent-item.schema';
 import { EmailSyncJob, EmailSyncJobSchema } from './schemas/email-sync-job.schema';
+import { EmailSyncCheckpoint, EmailSyncCheckpointSchema } from './schemas/email-sync-checkpoint.schema';
 import { EmailConversationService } from './email-conversation.service';
 import { EmailHistoryService } from './email-history.service';
 import { CustomerTimelineController } from './customer-timeline.controller';
@@ -34,6 +35,8 @@ import { EmailIntelligenceService } from './email-intelligence.service';
       { name: OutlookConnection.name, schema: OutlookConnectionSchema },
       // Phase 21 — sync-job history, written by EmailIntelligenceSyncService.
       { name: EmailSyncJob.name, schema: EmailSyncJobSchema },
+      // How far each mailbox has been read (moves only over stored mail).
+      { name: EmailSyncCheckpoint.name, schema: EmailSyncCheckpointSchema },
       // Phase 21 follow-up — read-only reuse of Command Center's telemetry
       // collection (same "second module re-registers the schema" precedent
       // as OutlookConnection above), so previewSync can build a real

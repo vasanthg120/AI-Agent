@@ -1,6 +1,7 @@
 import { FilterQuery } from 'mongoose';
 import { FinanceDocument } from './schemas/finance-document.schema';
 import { FinanceFilterQueryDto } from './dto/finance-filter-query.dto';
+import { effectiveStatusExpr } from './finance-calculations';
 
 // Single place the Mongo match stage gets built from a FinanceFilterQueryDto
 // — reused by finance-documents.service.ts's list/export and
@@ -11,18 +12,24 @@ import { FinanceFilterQueryDto } from './dto/finance-filter-query.dto';
 // `includeDateRange: false` is for trend widgets that generate their own
 // date-bucketed axis (e.g. monthlyExpenseTrend) — those apply their own
 // period window on top of this match rather than the user's dateFrom/dateTo.
+//
+// `today` is the organization's own calendar day (financeContext): a status
+// filter matches what each document's status is today, not what was stored.
 export function buildFinanceMatchStage(
   organizationId: string,
   filters: FinanceFilterQueryDto,
-  options?: { includeDateRange?: boolean },
+  options: { today: string; includeDateRange?: boolean },
 ): FilterQuery<FinanceDocument> {
-  const includeDateRange = options?.includeDateRange ?? true;
+  const includeDateRange = options.includeDateRange ?? true;
   const match: FilterQuery<FinanceDocument> = { organizationId };
 
   if (filters.vendorName?.length) match.vendorName = { $in: filters.vendorName };
   if (filters.department?.length) match.department = { $in: filters.department };
   if (filters.costCenter?.length) match.costCenter = { $in: filters.costCenter };
-  if (filters.paymentStatus?.length) match.paymentStatus = { $in: filters.paymentStatus };
+  if (filters.paymentStatus?.length) match.$expr = { $in: [effectiveStatusExpr(options.today), filters.paymentStatus] };
+  // Letters only (checked by the DTO), so nothing here needs escaping.
+  if (filters.currency?.length) match.currency = { $in: filters.currency.map((c) => new RegExp(`^\\s*${c.replace(/[^A-Za-z]/g, '')}\\s*$`, 'i')) };
+  if (filters.documentKind) match.documentKind = filters.documentKind === 'credit_note' ? 'credit_note' : { $ne: 'credit_note' };
   if (filters.paymentMethod?.length) match.paymentMethod = { $in: filters.paymentMethod };
   if (filters.expenseCategory?.length) match.expenseCategory = { $in: filters.expenseCategory };
   if (filters.reviewStatus) match.reviewStatus = filters.reviewStatus;

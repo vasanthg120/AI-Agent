@@ -38,8 +38,9 @@ export class RefundService {
     this.adapters = { razorpay, stripe, cashfree };
   }
 
-  listRefunds(filters: { organizationId?: string; paymentRecordId?: string; limit?: number }) {
+  listRefunds(filters: { organizationId?: string; organizationIds?: string[]; paymentRecordId?: string; limit?: number }) {
     const query: Record<string, unknown> = {};
+    if (filters.organizationIds) query.organizationId = { $in: filters.organizationIds };
     if (filters.organizationId) query.organizationId = filters.organizationId;
     if (filters.paymentRecordId) query.paymentRecordId = filters.paymentRecordId;
     return this.refundModel

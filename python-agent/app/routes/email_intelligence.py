@@ -28,7 +28,8 @@ def analyze(payload: dict, user: dict = Depends(get_current_user)):
 
     email = payload.get("email") or {}
     query = f"{email.get('subject', '')} {email.get('preview', '')}".strip()
-    kb_context = retrieve_business_knowledge_as_context(query, organization_id) if query else ""
+    # The same model call writes the reply to the customer, so it only ever sees customer-safe knowledge.
+    kb_context = retrieve_business_knowledge_as_context(query, organization_id, purpose="customer", user_id=user.get("sub", "")) if query else ""
 
     return EmailAnalysisResponse(
         **analyze_email(
@@ -96,7 +97,7 @@ def sla_breach_followup_draft(payload: SlaBreachFollowupDraftRequest, user: dict
     )
 
     query = f"{payload.subject} {payload.bodyPreview}".strip()
-    kb_context = retrieve_business_knowledge_as_context(query, organization_id) if query else ""
+    kb_context = retrieve_business_knowledge_as_context(query, organization_id, purpose="customer", user_id=user_id) if query else ""
 
     result = generate_sla_breach_followup_draft(
         {

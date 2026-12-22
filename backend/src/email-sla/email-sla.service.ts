@@ -1,13 +1,16 @@
 import { Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { InjectModel } from '@nestjs/mongoose';
-import { Model } from 'mongoose';
+import { isValidObjectId, Model, Types } from 'mongoose';
 import { EmailSlaCalculatorService } from './email-sla-calculator.service';
 import { EmailSlaPolicyService } from './email-sla-policy.service';
 import { EmailSlaEvent, EmailSlaEventDocument, EmailSlaEventType } from './schemas/email-sla-event.schema';
 import { EmailSlaRecord, EmailSlaRecordDocument, EmailSlaStatus } from './schemas/email-sla-record.schema';
 
 const DUPLICATE_KEY_ERROR = 11000;
+/** Why a record stopped counting when the inbox decided that no answer is owed. */
+export const NO_REPLY_OWED = 'No reply is owed for this email.';
+const OPEN_STATUSES: EmailSlaStatus[] = ['PENDING', 'IN_PROGRESS', 'BREACHED', 'ESCALATED'];
 
 // The narrow subset of EmailIntelligenceItem this module actually needs —
 // a local shape, not an import of email-intelligence's schema type, so this
@@ -19,12 +22,12 @@ export interface SlaEligibleEmail {
   assignedUserId: string;
   receivedAt: Date;
   priority: string;
-  // Reuses the existing classification decision — only 'draft_ready' items
-  // (the system already decided this needs a human reply) get tracked.
-  // Everything else (sent-from-own-mailbox, deterministic no-reply-needed,
-  // validation_failed, already-approved/sent) is excluded, never re-decided
-  // here.
   aiStatus: string;
+  // Whether somebody owes this email an answer — the inbox's own decision
+  // (deriveResponseStatus), never re-decided here. An escalation, a discarded
+  // draft and mail the AI could not read are owed one without having a draft.
+  // Absent from older callers: then an AI draft is the only sign there is.
+  replyOwed?: boolean;
 }
 
 @Injectable()
@@ -54,10 +57,26 @@ export class EmailSlaService {
    * second record. */
   async createOrUpdateRecordForItem(email: SlaEligibleEmail): Promise<void> {
     if (!this.isEnabled()) return;
-    if (email.aiStatus !== 'draft_ready') return;
+    const owed = email.replyOwed ?? email.aiStatus === 'draft_ready';
 
     const existing = await this.recordModel.findOne({ organizationId: email.organizationId, emailId: email.emailId }).exec();
-    if (existing) return; // already tracked — never re-derive slaDueAt after the fact
+    if (!owed) {
+      // Closed, or found to need no answer: stop the clock, so nobody is escalated for it.
+      if (existing && OPEN_STATUSES.includes(existing.status)) await this.excludeRecord(email.organizationId, existing._id.toString(), NO_REPLY_OWED);
+      return;
+    }
+    if (existing) {
+      // Already tracked — slaDueAt is never worked out again after the fact. One
+      // that was stopped because no answer seemed owed runs again as it was.
+      if (existing.status === 'EXCLUDED' && existing.excludedReason === NO_REPLY_OWED) {
+        existing.status = existing.breachedAt ? 'BREACHED' : 'PENDING';
+        existing.excludedReason = undefined;
+        await existing.save();
+        await this.writeEvent(existing, 'created', { reopened: true });
+        await this.showOnEmail(existing);
+      }
+      return;
+    }
 
     const policy = await this.policyService.resolvePolicy(email.organizationId, email.priority);
     const hours = await this.policyService.resolveBusinessHours(email.organizationId);
@@ -76,6 +95,7 @@ export class EmailSlaService {
         businessHoursApplied: policy.businessHoursEnabled,
       });
       await this.writeEvent(record, 'created', {});
+      await this.showOnEmail(record);
     } catch (err) {
       // Concurrent creation for the same email — the unique index is the
       // authoritative dedup guard, same pattern as
@@ -84,6 +104,29 @@ export class EmailSlaService {
       if ((err as { code?: number }).code === DUPLICATE_KEY_ERROR) return;
       throw err;
     }
+  }
+
+  /**
+   * Copies the due time and escalation onto the email, so the inbox can show
+   * and filter on them without asking this module for every row. This module
+   * stays the owner; a failed copy never undoes the record itself.
+   */
+  async showOnEmail(record: EmailSlaRecordDocument): Promise<void> {
+    if (!isValidObjectId(record.emailId)) return;
+    const counts = record.status !== 'EXCLUDED';
+    const set: Record<string, Date> = {};
+    const unset: Record<string, ''> = {};
+    if (counts) set.slaDueAt = record.slaDueAt;
+    else unset.slaDueAt = '';
+    if (counts && record.escalatedAt) set.slaEscalatedAt = record.escalatedAt;
+    else unset.slaEscalatedAt = '';
+    await this.recordModel.db
+      .collection('email_intelligence_items')
+      .updateOne(
+        { _id: new Types.ObjectId(record.emailId), organizationId: record.organizationId },
+        { ...(Object.keys(set).length ? { $set: set } : {}), ...(Object.keys(unset).length ? { $unset: unset } : {}) },
+      )
+      .catch((err: Error) => this.logger.error(`Could not show the response time on email ${record.emailId}: ${err.message}`));
   }
 
   /** Called (best-effort, from email-intelligence.service.ts's send()) right
@@ -152,6 +195,7 @@ export class EmailSlaService {
     record.excludedReason = reason;
     await record.save();
     await this.writeEvent(record, 'excluded', { reason });
+    await this.showOnEmail(record);
     return record;
   }
 
@@ -178,7 +222,21 @@ export class EmailSlaService {
             _id: null,
             totalEligible: { $sum: 1 },
             breached: { $sum: { $cond: ['$isBreached', 1, 0] } },
-            openOverdue: { $sum: { $cond: [{ $in: ['$status', ['PENDING', 'IN_PROGRESS', 'BREACHED']] }, 1, 0] } },
+            // Past due and still unanswered, escalated or not. Records that are merely open are not overdue.
+            openOverdue: {
+              $sum: {
+                $cond: [
+                  {
+                    $or: [
+                      { $in: ['$status', ['BREACHED', 'ESCALATED']] },
+                      { $and: [{ $in: ['$status', ['PENDING', 'IN_PROGRESS']] }, { $lt: ['$slaDueAt', new Date()] }] },
+                    ],
+                  },
+                  1,
+                  0,
+                ],
+              },
+            },
             escalated: { $sum: { $cond: [{ $eq: ['$status', 'ESCALATED'] }, 1, 0] } },
             respondedCount: { $sum: { $cond: [{ $eq: ['$status', 'RESPONDED'] }, 1, 0] } },
             respondedWithinSla: { $sum: { $cond: [{ $and: [{ $eq: ['$status', 'RESPONDED'] }, { $eq: ['$isBreached', false] }] }, 1, 0] } },

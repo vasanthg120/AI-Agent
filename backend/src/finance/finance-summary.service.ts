@@ -12,21 +12,14 @@ import { TimelineService } from '../timeline/timeline.service';
 import { FinanceDocument, FinanceDocumentDocument } from './schemas/finance-document.schema';
 import { FinanceSummary, FinanceSummaryDocument } from './schemas/finance-summary.schema';
 import { FinanceDashboardService } from './finance-dashboard.service';
+import { addDays, balanceOf, effectiveStatus } from './finance-calculations';
+import { financeContext } from './finance-context';
+import { financeDuplicates } from './finance-duplicates';
 import { buildFinanceMatchStage } from './finance-filter.util';
 
 const OVERDUE_UPCOMING_WINDOW_DAYS = 30;
 const OVERDUE_UPCOMING_LIMIT = 30;
 const DUPLICATE_FLAGGED_LIMIT = 20;
-
-function todayStamp(): string {
-  return new Date().toISOString().slice(0, 10);
-}
-
-function daysFromNow(days: number): string {
-  const d = new Date();
-  d.setDate(d.getDate() + days);
-  return d.toISOString().slice(0, 10);
-}
 
 // The Finance AI equivalent of crm/customer-activity.service.ts's
 // generateSummary/getCachedSummary — a genuine on-demand, button-triggered
@@ -50,20 +43,22 @@ export class FinanceSummaryService {
     this.pythonAgentUrl = this.config.get<string>('pythonAgentUrl') ?? 'http://localhost:8000';
   }
 
-  async getCachedSummary(organizationId: string, dateStr: string) {
+  /** Today's summary, if there is one ("today" being the organization's own day). */
+  async getCachedSummary(organizationId: string) {
+    const { today: dateStr } = await financeContext(this.documentModel.db, organizationId);
     const doc = await this.summaryModel.findOne({ organizationId, date: dateStr }).exec();
     return doc ? { ...doc.result, generatedAt: doc.updatedAt } : null;
   }
 
   async generateSummary(caller: JwtPayload, regenerate: boolean) {
-    const dateStr = todayStamp();
+    const { today: dateStr } = await financeContext(this.documentModel.db, caller.organizationId);
 
     if (!regenerate) {
       const existing = await this.summaryModel.findOne({ organizationId: caller.organizationId, date: dateStr }).exec();
       if (existing) return { summary: { ...existing.result, generatedAt: existing.updatedAt }, cached: true };
     }
 
-    const deterministicInput = await this.gatherDeterministicInput(caller.organizationId);
+    const deterministicInput = await this.gatherDeterministicInput(caller.organizationId, dateStr);
     // Billed like business-knowledge-chat.service.ts's ask() — reserve() is
     // a hard stop before the LLM call; this is a real, button-triggered
     // action (already throttled at the controller), so a 402 propagates
@@ -81,7 +76,7 @@ export class FinanceSummaryService {
         ),
       );
       await this.reservations.settle(requestId);
-      result = data;
+      result = withDocumentAmounts(data, deterministicInput.overdueAndUpcomingPayments);
     } catch (err) {
       await this.reservations.release(requestId);
       this.logger.error(`Finance activity LLM analysis failed: ${(err as Error).message}`);
@@ -123,21 +118,29 @@ export class FinanceSummaryService {
   // carry. Always computed unfiltered (org-wide) — matches
   // customer-activity.service.ts's generateSummary precedent, since the
   // cache key has no filter dimension.
-  private async gatherDeterministicInput(organizationId: string) {
-    const match = buildFinanceMatchStage(organizationId, {});
+  private async gatherDeterministicInput(organizationId: string, today: string) {
+    const owed = buildFinanceMatchStage(organizationId, { paymentStatus: ['pending', 'overdue', 'partially_paid'] }, { today });
 
-    const [overview, overdueAndUpcoming, possibleDuplicates] = await Promise.all([
+    const [overview, owedSoon, duplicates] = await Promise.all([
       this.financeDashboardService.getOverview(organizationId, {}),
       this.documentModel
-        .find({ ...match, paymentStatus: { $ne: 'paid' }, dueDate: { $lte: daysFromNow(OVERDUE_UPCOMING_WINDOW_DAYS) } })
+        .find({ ...owed, dueDate: { $gt: '', $lte: addDays(today, OVERDUE_UPCOMING_WINDOW_DAYS) } })
         .sort({ dueDate: 1 })
-        .limit(OVERDUE_UPCOMING_LIMIT)
+        // Room for the repeats taken out below.
+        .limit(OVERDUE_UPCOMING_LIMIT * 2)
         .exec(),
-      this.documentModel.find({ ...match, possibleDuplicate: true }).limit(DUPLICATE_FLAGGED_LIMIT).exec(),
+      financeDuplicates(this.documentModel, organizationId),
     ]);
+    const overdueAndUpcoming = owedSoon.filter((d) => !duplicates.has(d._id.toString())).slice(0, OVERDUE_UPCOMING_LIMIT);
+    const possibleDuplicates = duplicates.size
+      ? await this.documentModel.find({ organizationId, _id: { $in: [...duplicates.keys()].slice(0, DUPLICATE_FLAGGED_LIMIT) } }).exec()
+      : [];
 
     return {
-      date: todayStamp(),
+      date: today,
+      // Amounts are per currency (byCurrency): they must never be added together.
+      currency: overview.currency,
+      currencies: overview.currencies,
       summary: overview.summary,
       vendorSpending: overview.vendorSpending,
       microsoftSubscriptionCosts: overview.microsoftSubscriptionCosts,
@@ -147,17 +150,40 @@ export class FinanceSummaryService {
         vendorName: d.vendorName ?? 'Unknown vendor',
         invoiceNumber: d.invoiceNumber,
         customerQuoteNo: d.customerQuoteNo,
-        amount: d.paymentAmount,
+        currency: d.currency,
+        // What is still owed, which is what there is to pay; invoiceAmount is the whole bill.
+        amount: balanceOf(d).outstanding,
+        invoiceAmount: d.paymentAmount,
         dueDate: d.dueDate,
-        paymentStatus: d.paymentStatus,
+        paymentStatus: effectiveStatus(d, today),
       })),
       possibleDuplicates: possibleDuplicates.map((d) => ({
         documentId: d._id.toString(),
         vendorName: d.vendorName ?? 'Unknown vendor',
         invoiceNumber: d.invoiceNumber,
+        currency: d.currency,
         amount: d.paymentAmount,
-        duplicateOfDocumentId: d.duplicateOfDocumentId,
+        duplicateOfDocumentId: duplicates.get(d._id.toString()),
       })),
     };
   }
+}
+
+/**
+ * The AI chooses which payments come first and says why; what each one is worth
+ * is taken from the document it names, never from the AI's own text.
+ */
+export function withDocumentAmounts(
+  result: Record<string, unknown>,
+  payments: { documentId: string; amount: number; currency: string }[],
+): Record<string, unknown> {
+  if (!Array.isArray(result.prioritizedPayments)) return result;
+  const known = new Map(payments.map((p) => [p.documentId, p]));
+  return {
+    ...result,
+    prioritizedPayments: (result.prioritizedPayments as Record<string, unknown>[]).map(({ amount: _claimed, ...payment }) => {
+      const doc = known.get(String(payment.documentId));
+      return doc ? { ...payment, amount: doc.amount, currency: doc.currency } : payment;
+    }),
+  };
 }

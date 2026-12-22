@@ -84,6 +84,9 @@ export function CallSessionViewer({
       sentiment={session.sentiment}
       coaching={hasCoachingReport(session) ? session : undefined}
       onCoachingGenerated={(report) => setSession((prev) => (prev ? { ...prev, ...report } : prev))}
+      missingParts={session.missingParts?.length}
+      contextError={session.contextError}
+      onSummaryRetried={(result) => setSession((prev) => (prev ? { ...prev, ...result, summaryError: result.summaryError } : prev))}
       readOnly={session.readOnly}
       ownerName={session.readOnly ? session.ownerName : undefined}
       businessName={session.readOnly ? session.businessName : undefined}

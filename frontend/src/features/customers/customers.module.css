@@ -79,7 +79,7 @@
   gap: var(--space-2);
   padding: var(--space-3) var(--space-4);
   border-radius: var(--radius-md);
-  background: rgba(251, 191, 36, 0.12);
+  background: var(--color-warning-soft);
   font-size: var(--text-sm);
   line-height: 1.5;
   color: var(--color-text-secondary);
@@ -89,7 +89,7 @@
 .notice svg {
   flex: none;
   margin-top: 3px;
-  color: var(--color-warning);
+  color: var(--color-warning-ink);
 }
 
 .link {
@@ -173,7 +173,7 @@
 }
 
 .tileAttention .tileIcon {
-  color: var(--color-danger);
+  color: var(--color-danger-ink);
 }
 
 .tileText {
@@ -725,11 +725,11 @@
 }
 
 .nextAction_overdue {
-  color: var(--color-danger);
+  color: var(--color-danger-ink);
 }
 
 .nextAction_today {
-  color: var(--color-warning);
+  color: var(--color-warning-ink);
 }
 
 .insight {

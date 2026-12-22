@@ -4,7 +4,7 @@ Background: python-agent's MCP server (app.mcp_server) built every tool's
 execution context with no organization_id key at all — only user_id and a
 fixed conversation_id. Several CRM tools and the Gorilla Dash client had no
 guard against a missing organization_id either, so they fell through to
-app.integrations.prospectconnect.resolve_credentials() /
+app.integrations.pantheras_crm.resolve_credentials() /
 app.integrations.gorilladash.credentials_for(), which (via
 app.memory.integration_store's org-unscoped Mongo query when
 organization_id is None) could return *some other organization's* stored
@@ -61,13 +61,13 @@ _CRM_TOOLS = {
 
 class CrmToolOrganizationGuardTests(unittest.TestCase):
     """Every CRM tool must refuse to run with no real organization_id in its
-    context, rather than ever reaching prospectconnect.resolve_credentials()
+    context, rather than ever reaching pantheras_crm.resolve_credentials()
     with organization_id=None."""
 
     def test_missing_organization_id_is_rejected_without_resolving_credentials(self):
         for label, (module, tool_input) in _CRM_TOOLS.items():
             with self.subTest(tool=label):
-                with patch("app.integrations.prospectconnect.resolve_credentials") as resolve:
+                with patch("app.integrations.pantheras_crm.resolve_credentials") as resolve:
                     result = module.run(tool_input, {"organization_id": None, "user_id": "some-user"})
                     self.assertEqual(result, "No organization context available.")
                     resolve.assert_not_called()
@@ -75,7 +75,7 @@ class CrmToolOrganizationGuardTests(unittest.TestCase):
     def test_empty_string_organization_id_is_also_rejected(self):
         for label, (module, tool_input) in _CRM_TOOLS.items():
             with self.subTest(tool=label):
-                with patch("app.integrations.prospectconnect.resolve_credentials") as resolve:
+                with patch("app.integrations.pantheras_crm.resolve_credentials") as resolve:
                     result = module.run(tool_input, {"organization_id": "", "user_id": "some-user"})
                     self.assertEqual(result, "No organization context available.")
                     resolve.assert_not_called()
@@ -84,7 +84,7 @@ class CrmToolOrganizationGuardTests(unittest.TestCase):
         # Guard against over-fixing: a genuine org id must still flow through
         # to resolve_credentials exactly as before, for every org independently.
         for org_id in ("org-alpha-1", "org-beta-2"):
-            with patch("app.integrations.prospectconnect.resolve_credentials", return_value=("", "")) as resolve:
+            with patch("app.integrations.pantheras_crm.resolve_credentials", return_value=("", "")) as resolve:
                 crm_tool.run({"action": "list"}, {"organization_id": org_id, "user_id": "u"})
                 resolve.assert_called_once()
                 self.assertEqual(resolve.call_args.args[0], org_id)
@@ -99,9 +99,9 @@ class CrmToolOrganizationGuardTests(unittest.TestCase):
         same_org = "org-shared-1"
         for user_id in ("admin-user", "second-user", "brand-new-user"):
             with patch(
-                "app.integrations.prospectconnect.resolve_credentials",
+                "app.integrations.pantheras_crm.resolve_credentials",
                 return_value=("https://shared.example.com", "shared-key"),
-            ) as resolve, patch("app.tools.crm_tool.prospectconnect.post", return_value="{}"):
+            ) as resolve, patch("app.tools.crm_tool.pantheras_crm.post", return_value="{}"):
                 # search_by_ids resolves credentials exactly once in run()
                 # itself (unlike the "list" action, which also separately
                 # resolves inside its own _fetch_raw_contacts helper — a

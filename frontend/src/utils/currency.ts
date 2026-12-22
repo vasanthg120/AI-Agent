@@ -38,7 +38,18 @@ export function formatAmountIn(value: number | null, currency: string): string {
     maximumFractionDigits: 2,
   });
   const sign = value < 0 ? '−' : '';
+  // The document names no currency: say so rather than guess one.
+  if (!currency || currency === 'UNKNOWN') return `${sign}${number} (no currency)`;
   return SALES_SYMBOL[currency] ? `${sign}${SALES_SYMBOL[currency]}${number}` : `${sign}${currency} ${number}`;
+}
+
+/**
+ * Amounts in several currencies, side by side ("₹1,200 · A$300"): they are
+ * never added together. With none, zero in `currency`.
+ */
+export function formatAmounts(amounts: { currency: string; value: number }[], currency: string): string {
+  if (amounts.length === 0) return formatAmountIn(0, currency);
+  return amounts.map((a) => formatAmountIn(a.value, a.currency)).join(' · ');
 }
 
 // For reports, where figures are added up in front of the reader (sales

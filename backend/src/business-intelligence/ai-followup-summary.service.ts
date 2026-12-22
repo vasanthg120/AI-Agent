@@ -9,6 +9,7 @@ import { JwtPayload } from '../auth/jwt-payload.interface';
 import { Deal, DealDocument } from '../crm/schemas/deal.schema';
 import { QuotesService } from '../crm/quotes.service';
 import { EmailIntelligenceService } from '../email-intelligence/email-intelligence.service';
+import { ReservationService } from '../billing/reservation.service';
 import { TimelineService } from '../timeline/timeline.service';
 import { BiFollowupSummary, BiFollowupSummaryDocument } from './schemas/bi-followup-summary.schema';
 
@@ -38,6 +39,7 @@ export class AiFollowupSummaryService {
     private http: HttpService,
     private jwt: JwtService,
     private config: ConfigService,
+    private reservations: ReservationService,
   ) {
     this.pythonAgentUrl = this.config.get<string>('pythonAgentUrl') ?? 'http://localhost:8000';
   }
@@ -59,12 +61,16 @@ export class AiFollowupSummaryService {
     let result: Record<string, unknown>;
     try {
       const token = this.jwt.sign({ sub: caller.sub, organizationId: caller.organizationId }, { expiresIn: '5m' });
-      const { data } = await firstValueFrom(
-        this.http.post<Record<string, unknown>>(`${this.pythonAgentUrl}/business-intelligence/followups/analyze`, deterministicInput, {
-          headers: { Authorization: `Bearer ${token}` },
-        }),
-      );
-      result = data;
+      result = await this.reservations.metered(caller.organizationId, caller.sub, 'bi-followup-summary', async (requestId) => {
+        const { data } = await firstValueFrom(
+          this.http.post<Record<string, unknown>>(
+            `${this.pythonAgentUrl}/business-intelligence/followups/analyze`,
+            { ...deterministicInput, request_id: requestId },
+            { headers: { Authorization: `Bearer ${token}` } },
+          ),
+        );
+        return data;
+      });
     } catch (err) {
       this.logger.error(`Follow-up priorities LLM analysis failed: ${(err as Error).message}`);
       throw err;

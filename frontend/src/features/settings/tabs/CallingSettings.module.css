@@ -45,7 +45,7 @@
 }
 
 .connectedLabel svg {
-  color: var(--color-success);
+  color: var(--color-success-ink);
 }
 
 .connectedLabel code,
@@ -64,7 +64,7 @@
   gap: var(--space-3);
   padding: var(--space-3) var(--space-4);
   border-radius: var(--radius-md);
-  background: rgba(251, 191, 36, 0.14);
+  background: var(--color-warning-soft);
   font-size: var(--text-sm);
   color: var(--color-text-secondary);
   line-height: 1.5;
@@ -73,7 +73,7 @@
 .warning > svg {
   flex: none;
   margin-top: 3px;
-  color: var(--color-warning);
+  color: var(--color-warning-ink);
 }
 
 .warning p {
@@ -134,7 +134,7 @@
 
 .iconButton:hover {
   background: var(--color-bg-hover);
-  color: var(--color-danger);
+  color: var(--color-danger-ink);
 }
 
 .iconButton:focus-visible,
@@ -212,7 +212,7 @@
   flex-wrap: wrap;
   padding: var(--space-4);
   border-radius: var(--radius-md);
-  background: rgba(248, 113, 113, 0.1);
+  background: var(--color-danger-soft);
   font-size: var(--text-sm);
   color: var(--color-text-secondary);
 }
@@ -285,7 +285,7 @@
 }
 
 .providerOn {
-  color: var(--color-success);
+  color: var(--color-success-ink);
 }
 
 .providerName {

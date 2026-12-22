@@ -7,6 +7,7 @@ import { JwtPayload } from '../auth/jwt-payload.interface';
 import { CloudConnectionsService } from '../cloud-files/cloud-connections.service';
 import { isAdminConsentRequiredError, OutlookService } from './outlook.service';
 import { Permission, PermissionExempt } from '../common/permissions/permission.decorator';
+import { signOAuthState, verifyOAuthState } from '../common/security/oauth-state';
 
 @Permission('email')
 @Controller('outlook')
@@ -46,7 +47,8 @@ export class OutlookController {
     // the callback below can attribute the connection to the right
     // organization for the org-wide accounts view) through the Microsoft
     // redirect round-trip without needing a server session.
-    const state = this.jwtService.sign({ sub: user.sub, organizationId: user.organizationId }, { expiresIn: '10m' });
+    // Carries a purpose, so it is never usable as a bearer token (see oauth-state.ts).
+    const state = signOAuthState(this.jwtService, 'outlook-oauth', { sub: user.sub, organizationId: user.organizationId });
     return { url: await this.outlookService.buildAuthorizeUrl(state) };
   }
 
@@ -70,7 +72,7 @@ export class OutlookController {
       return { url: `${frontendUrl}/integrations?outlook=${reason}`, statusCode: 302 };
     }
     try {
-      const payload = this.jwtService.verify<{ sub: string; organizationId?: string }>(state);
+      const payload = verifyOAuthState<{ sub: string; organizationId?: string }>(this.jwtService, state, 'outlook-oauth');
       await this.outlookService.handleCallback(code, payload.sub, payload.organizationId);
       return { url: `${frontendUrl}/integrations?outlook=connected`, statusCode: 302 };
     } catch (err) {
@@ -91,10 +93,11 @@ export class OutlookController {
   @Get('admin-consent-url')
   @Permission('integrations', 'manage')
   async getAdminConsentUrl(@CurrentUser() user: JwtPayload) {
-    const state = this.jwtService.sign(
-      { sub: user.sub, organizationId: user.organizationId, email: user.email },
-      { expiresIn: '10m' },
-    );
+    const state = signOAuthState(this.jwtService, 'outlook-admin-consent', {
+      sub: user.sub,
+      organizationId: user.organizationId,
+      email: user.email,
+    });
     return { url: await this.outlookService.buildAdminConsentUrl(state) };
   }
 
@@ -114,7 +117,9 @@ export class OutlookController {
       return { url: `${frontendUrl}/integrations?outlook=admin_consent_declined`, statusCode: 302 };
     }
     try {
-      const payload = this.jwtService.verify<{ sub: string; organizationId: string; email: string }>(state);
+      // Only this flow's own state: before, any token signed with JWT_SECRET
+      // (a user's access token, an internal service token) was accepted here.
+      const payload = verifyOAuthState<{ sub: string; organizationId: string; email: string }>(this.jwtService, state, 'outlook-admin-consent');
       await this.outlookService.recordTenantAuthorization(tenant, payload.organizationId, payload.sub, payload.email);
       return { url: `${frontendUrl}/integrations?outlook=admin_consent_granted`, statusCode: 302 };
     } catch (err) {

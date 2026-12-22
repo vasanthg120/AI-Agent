@@ -59,7 +59,7 @@ dynamic-agent work. (7.8 described them as uncommitted; that is out of date.) `m
 
 | Class | Files |
 |---|---|
-| **A. 7.7 security** | `integrations/prospectconnect.py`, `memory/integration_store.py`, `tools/crm_{tool,deal,note,quote,account}_tool.py`, `rag/business_sync.py` (credentials), `agent/todo_eod.py` and `workflows/definitions.py` (organization threading only), `routes/workflows.py` (context order only) |
+| **A. 7.7 security** | `integrations/pantheras_crm.py`, `memory/integration_store.py`, `tools/crm_{tool,deal,note,quote,account}_tool.py`, `rag/business_sync.py` (credentials), `agent/todo_eod.py` and `workflows/definitions.py` (organization threading only), `routes/workflows.py` (context order only) |
 | **B. 7.8 security** | `rag/retriever.py`, `rag/business_sync.py` (`sync_for_organization`), `routes/sync.py`, `tools/document_tool.py`, `integrations/crm_mongo_sync.py` (`sync_due_for_org` only), `scripts/crm_isolation_audit.py` |
 | **7.9 security** | `security.py`, `routes/business_knowledge.py`, `rag/vector_store.py`, `scripts/crm_credential_compare.py`, audit tool additions |
 | **C. Regression tests** | `tests/test_phase77_crm_isolation.py`, `test_phase78_tenant_isolation.py`, `test_phase79_security_hardening.py` |

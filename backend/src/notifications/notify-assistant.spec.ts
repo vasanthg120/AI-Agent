@@ -1,5 +1,6 @@
 import { getModelToken } from '@nestjs/mongoose';
 import { Test } from '@nestjs/testing';
+import { TenantBrandingResolver } from '../branding/tenant-branding.resolver';
 import { ChatGateway } from '../chat/chat.gateway';
 import { MailService } from '../mail/mail.service';
 import { OrganizationsService } from '../organizations/organizations.service';
@@ -14,7 +15,7 @@ describe('NotificationsService.notifyAssistant', () => {
   const phone = { endpoint: 'https://push.example/1', keys: { p256dh: 'k', auth: 'a' }, deviceType: 'mobile' };
   const message = { title: '3 new enquiries are waiting · T.Nagar', body: 'No reply for over 2 hours.', slot: 'a-enquiries-b1', kind: 'warning' as const };
 
-  function build(opts: { pushEnabled?: boolean; subscriptions?: unknown[]; mobilePush?: boolean; orgPush?: boolean } = {}) {
+  function build(opts: { pushEnabled?: boolean; subscriptions?: unknown[]; mobilePush?: boolean; orgPush?: boolean; iconUrl?: string } = {}) {
     const created: Record<string, unknown>[] = [];
     const sendToUser = jest.fn(async () => undefined);
     const emitToUser = jest.fn();
@@ -29,6 +30,7 @@ describe('NotificationsService.notifyAssistant', () => {
         { provide: OrganizationsService, useValue: { getNotificationPolicy: async () => ({ emailEnabled: true, pushEnabled: opts.orgPush ?? true }) } },
         { provide: MailService, useValue: { sendNotificationEmail } },
         { provide: WebPushService, useValue: { enabled: opts.pushEnabled ?? true, sendToUser } },
+        { provide: TenantBrandingResolver, useValue: { productIdentity: async () => ({ name: 'Acme AI', whiteLabel: !!opts.iconUrl, iconUrl: opts.iconUrl }) } },
       ],
     })
       .compile()
@@ -42,6 +44,12 @@ describe('NotificationsService.notifyAssistant', () => {
     expect(t.emitToUser).toHaveBeenCalledWith('u1', 'notification', expect.objectContaining({ title: message.title }));
     expect(t.sendToUser).toHaveBeenCalledWith('u1', { title: message.title, body: message.body, url: '/dashboard?haive=a-enquiries-b1' }, { allowDesktop: true, allowMobile: true });
     expect(t.sendNotificationEmail).not.toHaveBeenCalled();
+  });
+
+  it('white label: the push shows the organization’s own picture', async () => {
+    const t = await build({ iconUrl: 'https://api.example.com/fav' });
+    await t.service.notifyAssistant('u1', 'org-1', message, { bell: false, phone: true });
+    expect(t.sendToUser).toHaveBeenCalledWith('u1', expect.objectContaining({ icon: 'https://api.example.com/fav' }), expect.anything());
   });
 
   it('not counted as pushed when it couldn’t reach anything: push not set up, no device, phone pushes off, or the organization turned push off', async () => {

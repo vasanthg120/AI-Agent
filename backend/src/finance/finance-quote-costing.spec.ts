@@ -4,6 +4,7 @@ import { ConfigService } from '@nestjs/config';
 import { HttpService } from '@nestjs/axios';
 import { JwtService } from '@nestjs/jwt';
 import { NotFoundException } from '@nestjs/common';
+import { ReservationService } from '../billing/reservation.service';
 import { Connection, Model, Types } from 'mongoose';
 import { of, throwError } from 'rxjs';
 import { GridFsService } from '../common/gridfs/gridfs.service';
@@ -86,6 +87,7 @@ describe('Finance AI quote costing (real Mongo)', () => {
         { provide: JwtService, useValue: { sign: () => 'fake-token' } },
         { provide: ConfigService, useValue: { get: () => undefined } },
         { provide: UsersService, useValue: { findAll: async () => [] } },
+        { provide: ReservationService, useValue: { metered: (_o: string, _u: string, _l: string, op: (id: string) => unknown) => op('req') } },
         { provide: NotificationsService, useValue: { create: async () => undefined } },
       ],
     }).compile();
@@ -153,6 +155,8 @@ describe('Finance AI quote costing (real Mongo)', () => {
       ['blurry-receipt.pdf', false, 'extraction_failed'],
     ]);
     expect(costing.totals).toMatchObject({ vendorCost: 79757, vendorTax: 10936.8, profit: 157950, marginPct: 66.4, markupPct: 198 });
+    // One bill couldn't be read: the profit is provisional and says so.
+    expect(costing.totals.costStatus).toBe('incomplete');
   });
 
   it('checks the quote before storing anything: another business\'s quote is refused', async () => {
@@ -183,7 +187,8 @@ describe('Finance AI quote costing (real Mongo)', () => {
 
     const costing = await service.getQuoteCosting(organizationId, quote._id.toString());
     expect(costing.documents).toEqual([]);
-    expect(costing.totals.profit).toBe(5000);
+    // Nothing costed: the profit is unknown, not the whole quote.
+    expect(costing.totals).toMatchObject({ profit: null, marginPct: null, costStatus: 'none' });
 
     await expect(service.unlinkCustomerQuote(doc._id.toString(), `${TEST_PREFIX}-someone-else`)).rejects.toThrow(NotFoundException);
   });

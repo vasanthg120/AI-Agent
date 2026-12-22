@@ -56,7 +56,7 @@ describe('Hoops job state (the same reading as the python-agent sync)', () => {
     // A voided QUOTE that never became a job, a quote with no job, another CRM: nothing to say.
     expect(hoopsJobFact(hoopsDeal({ voided: true, status: 'VOIDED' }))).toBeUndefined();
     expect(hoopsJobFact(hoopsDeal({ status: 'SENT' }))).toBeUndefined();
-    expect(hoopsJobFact({ sourceProvider: 'prospectconnect', sourceData: { jobs: [{ number: '1', completed: true }] } })).toBeUndefined();
+    expect(hoopsJobFact({ sourceProvider: 'pantheras', sourceData: { jobs: [{ number: '1', completed: true }] } })).toBeUndefined();
     expect(hoopsJobFact(null)).toBeUndefined();
   });
 

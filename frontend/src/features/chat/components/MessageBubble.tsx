@@ -6,6 +6,7 @@ import clsx from 'clsx';
 import { FiCopy, FiRefreshCw, FiEdit2, FiThumbsUp, FiThumbsDown, FiPlayCircle, FiCheck, FiFileText, FiImage } from 'react-icons/fi';
 import toast from 'react-hot-toast';
 import { Avatar, IconButton, Badge, Button } from '@/components/ui';
+import { VoiceOrb } from '@/components/voice/VoiceOrb';
 import { formatMessageTime } from '@/utils/date';
 import { formatBytes } from '@/utils/format';
 import { useAuthStore } from '@/stores/authStore';
@@ -22,10 +23,25 @@ export interface MessageBubbleProps {
   isLast: boolean;
 }
 
+// Messages already shown once. The list is virtualised, so a message scrolled back into view
+// is mounted again: it must not replay its entrance. Only a message that is new (seen for the
+// first time, and written in the last few seconds) eases in; a conversation opened from
+// history appears at once.
+const shown = new Set<string>();
+const FRESH_MS = 15_000;
+
+function isEntering(message: ChatMessage): boolean {
+  if (shown.has(message.id)) return false;
+  shown.add(message.id);
+  const written = new Date(message.createdAt).getTime();
+  return message.status === 'streaming' || (Number.isFinite(written) && Date.now() - written < FRESH_MS);
+}
+
 export function MessageBubble({ message, isLast }: MessageBubbleProps) {
   const [isEditing, setIsEditing] = useState(false);
   const [draft, setDraft] = useState(message.content);
   const [copied, setCopied] = useState(false);
+  const [entering] = useState(() => isEntering(message));
 
   const user = useAuthStore((state) => state.user);
   const setMessageFeedback = useChatStore((state) => state.setMessageFeedback);
@@ -51,14 +67,17 @@ export function MessageBubble({ message, isLast }: MessageBubbleProps) {
   };
 
   return (
-    <div className={clsx(styles.row, isUser && styles.rowUser)}>
-      <Avatar
-        className={styles.avatar}
-        name={isUser ? `${user?.firstName ?? 'You'} ${user?.lastName ?? ''}` : 'HaiVE AI'}
-        src={isUser ? user?.avatarUrl : undefined}
-        color={isUser ? undefined : 'var(--brand-accent-secondary)'}
-        size="sm"
-      />
+    <div className={clsx(styles.row, isUser && styles.rowUser, entering && styles.entering, isLast && styles.rowLast)}>
+      {isUser ? (
+        <Avatar className={styles.avatar} name={`${user?.firstName ?? 'You'} ${user?.lastName ?? ''}`} src={user?.avatarUrl} size="sm" />
+      ) : (
+        // The assistant's own mark: it turns while it works, and only the latest answer moves at all.
+        <VoiceOrb
+          className={clsx(styles.avatar, !isLast && styles.orbStill)}
+          state={message.status === 'streaming' ? 'thinking' : 'idle'}
+          size={32}
+        />
+      )}
       <div className={styles.column}>
         <div className={styles.meta}>
           <span>{isUser ? 'You' : 'HaiVE AI'}</span>
@@ -108,7 +127,9 @@ export function MessageBubble({ message, isLast }: MessageBubbleProps) {
               <span className={styles.thinkingDot} />
               <span className={styles.thinkingDot} />
             </span>
-            <span className={styles.thinkingLabel}>{message.statusText ?? toolLabel(message.progressTool)}</span>
+            <span key={message.statusText ?? message.progressTool ?? ''} className={styles.thinkingLabel}>
+              {message.statusText ?? toolLabel(message.progressTool)}
+            </span>
           </div>
         ) : (
           <div className={clsx(styles.bubble, isUser ? styles.bubbleUser : styles.bubbleAssistant)}>
@@ -151,7 +172,12 @@ export function MessageBubble({ message, isLast }: MessageBubbleProps) {
 
         {!isEditing && message.status !== 'streaming' && (
           <div className={styles.actionsRow}>
-            <IconButton size="sm" icon={copied ? <FiCheck /> : <FiCopy />} label="Copy" onClick={handleCopy} />
+            <IconButton
+              size="sm"
+              icon={copied ? <FiCheck key="done" className={styles.iconPop} /> : <FiCopy key="copy" />}
+              label="Copy"
+              onClick={handleCopy}
+            />
             {isUser && <IconButton size="sm" icon={<FiEdit2 />} label="Edit prompt" onClick={() => setIsEditing(true)} />}
             {!isUser && isLast && (
               <IconButton size="sm" icon={<FiRefreshCw />} label="Regenerate" onClick={() => void regenerate()} />
@@ -170,14 +196,14 @@ export function MessageBubble({ message, isLast }: MessageBubbleProps) {
                   size="sm"
                   icon={<FiThumbsUp />}
                   label="Good response"
-                  className={message.feedback === 'up' ? styles.feedbackActive : undefined}
+                  className={message.feedback === 'up' ? clsx(styles.feedbackActive, styles.iconPopHost) : undefined}
                   onClick={() => setMessageFeedback(message.id, 'up')}
                 />
                 <IconButton
                   size="sm"
                   icon={<FiThumbsDown />}
                   label="Bad response"
-                  className={message.feedback === 'down' ? styles.feedbackActive : undefined}
+                  className={message.feedback === 'down' ? clsx(styles.feedbackActive, styles.iconPopHost) : undefined}
                   onClick={() => setMessageFeedback(message.id, 'down')}
                 />
               </>
@@ -187,11 +213,12 @@ export function MessageBubble({ message, isLast }: MessageBubbleProps) {
 
         {!isUser && isLast && message.status !== 'streaming' && !!message.suggestions?.length && (
           <div className={styles.suggestionsRow}>
-            {message.suggestions.map((suggestion) => (
+            {message.suggestions.map((suggestion, index) => (
               <button
                 key={suggestion}
                 type="button"
                 className={styles.suggestionChip}
+                style={{ animationDelay: `${120 + index * 60}ms` }}
                 onClick={() => void sendMessage(suggestion)}
               >
                 {suggestion}

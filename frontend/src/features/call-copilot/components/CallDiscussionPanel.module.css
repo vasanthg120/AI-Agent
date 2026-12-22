@@ -143,7 +143,7 @@
 .user {
   align-self: flex-end;
   background: var(--color-accent);
-  color: #fff;
+  color: var(--color-accent-contrast);
   border-bottom-right-radius: var(--radius-sm);
   white-space: pre-wrap;
 }
@@ -374,7 +374,7 @@
 .send {
   background: var(--color-accent);
   border-color: var(--color-accent);
-  color: #fff;
+  color: var(--color-accent-contrast);
 }
 
 .mic:disabled,

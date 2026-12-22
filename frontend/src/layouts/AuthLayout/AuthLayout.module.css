@@ -79,7 +79,7 @@
 }
 
 .brandAccent {
-  background: linear-gradient(90deg, #ffb46b, var(--brand-accent-primary));
+  background: linear-gradient(90deg, color-mix(in srgb, var(--brand-accent-primary) 55%, #fff), var(--brand-accent-primary));
   -webkit-background-clip: text;
   background-clip: text;
   color: transparent;
@@ -134,7 +134,7 @@
   height: 34px;
   border-radius: var(--radius-md);
   background: color-mix(in srgb, var(--color-accent) 20%, transparent);
-  color: #ffb46b;
+  color: color-mix(in srgb, var(--brand-accent-primary) 55%, #fff);
 }
 
 .trust {
@@ -195,6 +195,15 @@
   margin: 0;
   font-size: var(--text-xs);
   color: var(--color-text-muted);
+}
+
+.legal a {
+  text-decoration: none;
+}
+
+.legal a:hover {
+  color: var(--color-text-primary);
+  text-decoration: underline;
 }
 
 /* Tablet: narrower brand panel, no feature cards. */

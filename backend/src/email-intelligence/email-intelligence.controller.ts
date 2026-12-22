@@ -10,6 +10,7 @@ import { EmailConversationService } from './email-conversation.service';
 import { EmailHistoryService } from './email-history.service';
 import { AUTO_DRAFT_BATCH, EmailIntelligenceSyncService, readableSyncFailure } from './email-intelligence-sync.service';
 import { INBOX_BOXES } from './email-inbox-boxes';
+import { EMAIL_ACTION_STATUSES } from './email-response-state';
 import { EmailResponseStatus } from './email-response-state';
 import { AUTO_DRAFT_MAX_AGE_DAYS, EmailIntelligenceService, ListEmailsQuery } from './email-intelligence.service';
 import { Feature } from '../common/app-features';
@@ -43,6 +44,8 @@ function parseListQuery(raw: Record<string, string | undefined>): ListEmailsQuer
     status: oneOf(raw.status, APPROVAL_STATUSES, 'status'),
     view: oneOf(raw.view, RESPONSE_VIEWS, 'view'),
     box: oneOf(raw.box, INBOX_BOXES, 'box'),
+    action: oneOf(raw.action, EMAIL_ACTION_STATUSES, 'action'),
+    overdue: raw.overdue === 'true' || undefined,
     sort: oneOf(raw.sort, SORTS, 'sort'),
     from: raw.from || undefined,
     to: raw.to || undefined,
@@ -115,6 +118,15 @@ export class EmailIntelligenceController {
   @Permission('email', 'view')
   fetchLive(@CurrentUser() user: JwtPayload) {
     return this.emailIntelligenceSyncService.fetchLive(user.sub).catch((err: unknown) => {
+      throw readableSyncFailure(err);
+    });
+  }
+
+  // Messages the sync read but could not store, tried again now.
+  @Post('sync/retry-unstored')
+  @Permission('email', 'view')
+  retryUnstored(@CurrentUser() user: JwtPayload) {
+    return this.emailIntelligenceSyncService.retryUnstored(user.sub).catch((err: unknown) => {
       throw readableSyncFailure(err);
     });
   }

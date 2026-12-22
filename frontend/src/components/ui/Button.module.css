@@ -62,7 +62,7 @@
 /* Variants */
 .primary {
   background: var(--gradient-accent);
-  color: #ffffff;
+  color: var(--color-gradient-contrast);
 }
 .primary:hover:not(:disabled) {
   filter: brightness(1.08);
@@ -89,11 +89,11 @@
 
 .danger {
   background: transparent;
-  color: var(--color-danger);
+  color: var(--color-danger-ink);
   border-color: rgba(248, 113, 113, 0.3);
 }
 .danger:hover:not(:disabled) {
-  background: rgba(248, 113, 113, 0.1);
+  background: var(--color-danger-soft);
 }
 
 .outline {

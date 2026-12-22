@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import type { ReactElement } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
-import { AnimatePresence, motion } from 'framer-motion';
+import { AnimatePresence, motion, useReducedMotion, type Variants } from 'framer-motion';
 import toast from 'react-hot-toast';
 import { FiFileText, FiMail, FiBarChart2, FiUsers } from 'react-icons/fi';
 import { useMediaQuery } from '@/hooks/useMediaQuery';
@@ -29,7 +29,20 @@ const SUGGESTION_ICONS: Record<string, ReactElement> = {
   users: <FiUsers />,
 };
 
+// The welcome screen arrives in a short cascade: heading, then the suggestions one after another.
+// Short eased tweens, the app's motion language (components/ui/motionPresets.ts).
+const EASE: [number, number, number, number] = [0.2, 0.9, 0.3, 1];
+const WELCOME: Variants = {
+  hidden: {},
+  shown: { transition: { staggerChildren: 0.06, delayChildren: 0.04 } },
+};
+const RISE: Variants = {
+  hidden: { opacity: 0, y: 12 },
+  shown: { opacity: 1, y: 0, transition: { duration: 0.32, ease: EASE } },
+};
+
 export function ChatPage() {
+  const reduceMotion = useReducedMotion();
   const params = useParams<{ conversationId: string }>();
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
@@ -130,34 +143,71 @@ export function ChatPage() {
   return (
     <div className={styles.page}>
       <div className={styles.conversationColumn}>
-        {activeConversationId ? (
-          <div className={styles.messageArea}>
-            {activeAgentName && <div className={styles.agentIndicator}>Talking to: {activeAgentName}</div>}
-            <MessageList messages={messages} isLoading={isLoadingMessages} />
-          </div>
-        ) : (
-          <div className={styles.messageArea}>
-            <motion.div className={styles.welcome} initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.3 }}>
-              <div>
-                <h1 className={styles.welcomeTitle}>Hi {user?.firstName ?? 'there'}, what should we work on?</h1>
-                <p className={styles.welcomeSubtitle}>
-                  Ask a question, paste a document, or pick a suggestion below to get started with your AI workspace.
-                </p>
-              </div>
-              <div className={styles.suggestionsGrid}>
-                {mockPromptSuggestions.map((suggestion) => (
-                  <button key={suggestion.id} type="button" className={styles.suggestionCard} onClick={() => handleSuggestionClick(suggestion.prompt)}>
-                    <span className={styles.suggestionIcon}>{SUGGESTION_ICONS[suggestion.icon] ?? <FiFileText />}</span>
-                    <span>
-                      <div className={styles.suggestionTitle}>{suggestion.title}</div>
-                      <div>{suggestion.prompt}</div>
-                    </span>
-                  </button>
-                ))}
-              </div>
+        <AnimatePresence mode="wait" initial={false}>
+          {activeConversationId ? (
+            <motion.div
+              key={activeConversationId}
+              className={styles.messageArea}
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              transition={{ duration: reduceMotion ? 0 : 0.16, ease: 'easeOut' }}
+            >
+              <AnimatePresence>
+                {activeAgentName && (
+                  <motion.div
+                    key={activeAgentName}
+                    className={styles.agentIndicator}
+                    initial={{ opacity: 0, y: -6, x: '-50%' }}
+                    animate={{ opacity: 1, y: 0, x: '-50%' }}
+                    exit={{ opacity: 0, y: -6, x: '-50%' }}
+                    transition={{ duration: 0.2, ease: EASE }}
+                  >
+                    <span className={styles.agentDot} aria-hidden />
+                    Talking to: {activeAgentName}
+                  </motion.div>
+                )}
+              </AnimatePresence>
+              <MessageList messages={messages} isLoading={isLoadingMessages} />
             </motion.div>
-          </div>
-        )}
+          ) : (
+            <motion.div
+              key="welcome"
+              className={styles.messageArea}
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              transition={{ duration: reduceMotion ? 0 : 0.16, ease: 'easeOut' }}
+            >
+              <motion.div className={styles.welcome} variants={WELCOME} initial={reduceMotion ? false : 'hidden'} animate="shown">
+                <motion.div variants={RISE}>
+                  <span className={styles.welcomeGlow} aria-hidden />
+                  <h1 className={styles.welcomeTitle}>Hi {[user?.firstName, user?.lastName].filter(Boolean).join(' ') || 'there'}, what should we work on?</h1>
+                  <p className={styles.welcomeSubtitle}>
+                    Ask a question, paste a document, or pick a suggestion below to get started with your AI workspace.
+                  </p>
+                </motion.div>
+                <div className={styles.suggestionsGrid}>
+                  {mockPromptSuggestions.map((suggestion) => (
+                    <motion.button
+                      key={suggestion.id}
+                      type="button"
+                      variants={RISE}
+                      className={styles.suggestionCard}
+                      onClick={() => handleSuggestionClick(suggestion.prompt)}
+                    >
+                      <span className={styles.suggestionIcon}>{SUGGESTION_ICONS[suggestion.icon] ?? <FiFileText />}</span>
+                      <span>
+                        <div className={styles.suggestionTitle}>{suggestion.title}</div>
+                        <div>{suggestion.prompt}</div>
+                      </span>
+                    </motion.button>
+                  ))}
+                </div>
+              </motion.div>
+            </motion.div>
+          )}
+        </AnimatePresence>
 
         <div className={styles.inputArea}>
           <ChatInput prefillText={prefillText} onPrefillConsumed={() => setPrefillText(undefined)} />

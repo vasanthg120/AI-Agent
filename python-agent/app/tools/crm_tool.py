@@ -1,4 +1,4 @@
-from app.integrations import prospectconnect
+from app.integrations import pantheras_crm
 
 SPEC = {
     "name": "crm_contact",
@@ -68,7 +68,7 @@ def _fetch_raw_contacts(*, search_after=0, limit=50, search_text="", fields=None
     contact records rather than a pre-stringified blob. organization_id is
     None for the sync job (not yet org-scoped), matching the .env-fallback
     behavior it always had."""
-    base_url, api_key = credentials or prospectconnect.resolve_credentials(organization_id)
+    base_url, api_key = credentials or pantheras_crm.resolve_credentials(organization_id)
     if not base_url or not api_key:
         return {"count": 0, "data": []}
     payload = {
@@ -79,7 +79,7 @@ def _fetch_raw_contacts(*, search_after=0, limit=50, search_text="", fields=None
         "search_text": search_text,
         "fields": fields or _LIST_DEFAULT_FIELDS,
     }
-    return prospectconnect.post_json(base_url, api_key, "/contact/search/contact", payload)
+    return pantheras_crm.post_json(base_url, api_key, "/contact/search/contact", payload)
 
 
 def run(tool_input: dict, context: dict) -> str:
@@ -87,7 +87,7 @@ def run(tool_input: dict, context: dict) -> str:
     organization_id = context.get("organization_id")
     if not organization_id:
         return "No organization context available."
-    base_url, api_key = prospectconnect.resolve_credentials(organization_id, context.get("user_id", ""))
+    base_url, api_key = pantheras_crm.resolve_credentials(organization_id, context.get("user_id", ""))
 
     if not base_url or not api_key:
         return "No CRM is connected yet. Ask the user to connect one via the Integrations page."
@@ -96,7 +96,7 @@ def run(tool_input: dict, context: dict) -> str:
         ids = tool_input.get("ids") or []
         if not ids:
             return "search_by_ids requires at least one contact id in 'ids'."
-        return prospectconnect.post(base_url, api_key, "/contact/search/contact-by-ids", {"ids": ids, "depth": 0})
+        return pantheras_crm.post(base_url, api_key, "/contact/search/contact-by-ids", {"ids": ids, "depth": 0})
 
     if action == "list":
         return str(_fetch_raw_contacts(
@@ -114,4 +114,4 @@ def run(tool_input: dict, context: dict) -> str:
     }
     if not data.get("email") and not data.get("phone"):
         return "upsert requires either an email or a phone number."
-    return prospectconnect.post(base_url, api_key, "/contact/upsert", {"data": data})
+    return pantheras_crm.post(base_url, api_key, "/contact/upsert", {"data": data})

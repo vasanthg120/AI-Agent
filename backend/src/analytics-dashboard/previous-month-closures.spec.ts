@@ -18,7 +18,7 @@ describe('previous month', () => {
   });
 });
 
-// Against a real Mongo, shaped like the live ProspectConnect data: deals carry
+// Against a real Mongo, shaped like the live Pantheras CRM data: deals carry
 // no creation date of their own (createdAt is when HaiVE first saw them, and
 // the first import stamped every older deal at once), quotes carry the CRM's.
 describe('Dashboard: deals from last month closed this month (real Mongo)', () => {
@@ -66,7 +66,7 @@ describe('Dashboard: deals from last month closed this month (real Mongo)', () =
     crm = crmId.toString();
     await connection.collection('crm_data_sources').insertMany([
       { _id: nativeId, organizationId: org, key: 'haive', provider: 'haive_native' },
-      { _id: crmId, organizationId: org, key: 'prospectconnect', provider: 'prospectconnect', fieldMappings: { deals: { externalId: 'id' }, quotes: { createdAt: 'date_created' } } },
+      { _id: crmId, organizationId: org, key: 'pantheras', provider: 'pantheras', fieldMappings: { deals: { externalId: 'id' }, quotes: { createdAt: 'date_created' } } },
     ]);
     await connection.collection('crm_sync_runs').insertMany([
       // A run that failed before the first complete one is still part of the import.

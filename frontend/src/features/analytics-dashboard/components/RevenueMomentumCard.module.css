@@ -45,7 +45,7 @@
 }
 
 .down {
-  color: var(--color-danger);
+  color: var(--color-danger-ink);
 }
 
 .chartWrap {

@@ -87,6 +87,28 @@ def graph_get_all(path: str, access_token: str, params: dict | None = None, max_
     return items, False
 
 
+class CursorExpired(Exception):
+    """Graph no longer accepts a continuation link it handed out earlier."""
+
+
+def graph_get_page(path: str, access_token: str, params: dict | None = None, cursor: str | None = None) -> tuple[list[dict], str | None]:
+    """One page of a Graph list and the link to the next one (None at the end).
+    `cursor` is a link an earlier page returned. It comes back to us through our
+    own backend, and the mailbox's bearer token is sent to whatever it names, so
+    only a link to this very list on Graph is ever followed."""
+    if cursor:
+        if not cursor.startswith(f"{GRAPH_BASE}{path}?"):
+            raise ValueError("That continuation link does not belong to this mailbox list.")
+        response = _get_with_retry(cursor, access_token, None)
+        if response.status_code in (400, 404, 410):
+            raise CursorExpired()
+    else:
+        response = _get_with_retry(f"{GRAPH_BASE}{path}", access_token, params)
+    response.raise_for_status()
+    body = response.json()
+    return body.get("value", []), body.get("@odata.nextLink")
+
+
 def _token_scope(access_token: str) -> str:
     # Never the raw token: it is a bearer credential and cache keys are visible.
     return hashlib.sha256(access_token.encode()).hexdigest()[:16]

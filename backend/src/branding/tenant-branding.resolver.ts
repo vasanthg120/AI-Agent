@@ -80,6 +80,27 @@ export class TenantBrandingResolver implements EmailBrandResolver {
     return { branding: await this.forOrganization(owner), source: 'custom_domain' };
   }
 
+  /**
+   * What the product is called in messages the server writes itself (push
+   * notifications, the assistant): the organization's product in white label,
+   * HaiVE's name otherwise. Never throws: a message must not fail over its wording.
+   */
+  async productIdentity(organizationId: string | undefined | null): Promise<{ name: string; whiteLabel: boolean; iconUrl?: string }> {
+    const haive = { name: 'Haive', whiteLabel: false };
+    if (!organizationId) return haive;
+    try {
+      const effective = await this.forOrganization(organizationId);
+      const name = effective.applicationName.trim();
+      if (effective.mode !== 'white_label' || !name) return haive;
+      const base = (this.config.get<string>('branding.publicApiBaseUrl') ?? '').replace(/\/+$/, '');
+      const icon = effective.assets.faviconUrl ?? effective.assets.logoUrl;
+      return { name, whiteLabel: true, iconUrl: icon && /^https:\/\//i.test(base) ? `${base}${icon}` : undefined };
+    } catch (err) {
+      this.logger.warn(`Product name unavailable (org=${organizationId}): ${(err as Error).message}`);
+      return haive;
+    }
+  }
+
   /** What the customer's read-only "Your branding" page shows. Safe to send to the organization's own members. */
   async assignmentForOrganization(organizationId: string) {
     const resolved = await this.load(organizationId);

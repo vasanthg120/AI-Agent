@@ -7,6 +7,7 @@
   display: flex;
   width: 100%;
   height: 100vh;
+  height: 100dvh;
   overflow: hidden;
   background: var(--color-bg-app);
   color: var(--color-text-primary);
@@ -216,7 +217,7 @@
 .navItemActive .navIconTile,
 .navItemActive:hover .navIconTile {
   background: var(--gradient-accent);
-  color: var(--color-text-inverse);
+  color: var(--color-gradient-contrast);
   box-shadow: 0 4px 14px color-mix(in srgb, var(--brand-accent-primary) 35%, transparent);
 }
 
@@ -450,4 +451,9 @@
     animation: none;
   }
 }
-    
+
+
+/* Danger text: the pale red reads on a dark sidebar, the usual ink on a light one. */
+:global(html:not([data-sidebar-style='light'])) :is(.sidebar, .mobileSidebar) {
+  --color-danger-ink: var(--color-danger);
+}

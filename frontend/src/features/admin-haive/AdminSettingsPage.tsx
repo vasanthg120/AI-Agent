@@ -16,7 +16,7 @@ import { aiUsageAdminService, type AnthropicUsageSummary } from '@/services/aiUs
 import { langfuseService, type LangfuseConfigStatus } from '@/services/langfuseService';
 import { extractErrorMessage } from '@/utils/errors';
 import { formatFullDate } from '@/utils/date';
-import { formatNumber } from '@/utils/format';
+import { formatNumber, formatCurrency, statusLabel } from '@/utils/format';
 import { ADMIN_ROUTES } from '@/constants/routes';
 import { ProviderBudgetsTab } from './ProviderBudgetsTab';
 import { MetaBusinessTab } from './MetaBusinessTab';
@@ -210,7 +210,7 @@ function TaxRatesTab() {
                   <td>{r.countryCode ?? 'All'}</td>
                   <td>{r.inclusive ? 'Yes' : 'No'}</td>
                   <td>
-                    <Badge variant={r.active ? 'success' : 'neutral'}>{r.active ? 'active' : 'inactive'}</Badge>
+                    <Badge variant={r.active ? 'success' : 'neutral'}>{r.active ? 'Active' : 'Inactive'}</Badge>
                   </td>
                   <td>
                     <Button size="sm" variant="secondary" onClick={() => toggleActive(r)}>
@@ -560,7 +560,7 @@ const GROQ_CARD_CONFIG: AiProviderCardConfig = {
   invalidKeyMessage: 'That doesn’t look like a valid Groq API key.',
 };
 
-const money = (n: number | null | undefined) => (n == null ? '—' : `$${n.toFixed(2)}`);
+const money = (n: number | null | undefined) => (n == null ? '—' : formatCurrency(n));
 
 // Detailed token/cost/budget panel shown ONLY under the Anthropic card —
 // Sarvam/Groq have no comparable usage-tracking backend (see
@@ -1473,7 +1473,7 @@ function ProviderPricingTab() {
             {!loading &&
               activeRows.map((r) => (
                 <tr key={r._id}>
-                  <td className={shared.mono}>{r.provider}</td>
+                  <td className={shared.mono}>{statusLabel(r.provider)}</td>
                   <td className={shared.mono}>{r.model}</td>
                   <td>${r.inputCostPerMTokUsd}</td>
                   <td>${r.outputCostPerMTokUsd}</td>
@@ -1506,7 +1506,7 @@ function ProviderPricingTab() {
               <tbody>
                 {historyRows.map((r) => (
                   <tr key={r._id}>
-                    <td className={shared.mono}>{r.provider}</td>
+                    <td className={shared.mono}>{statusLabel(r.provider)}</td>
                     <td className={shared.mono}>{r.model}</td>
                     <td>${r.inputCostPerMTokUsd}</td>
                     <td>${r.outputCostPerMTokUsd}</td>

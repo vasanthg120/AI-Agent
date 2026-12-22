@@ -5,6 +5,7 @@ import { Badge, Button, Input, Modal, Skeleton } from '@/components/ui';
 import { billingCatalogAdminService, type AdminCoupon } from '@/services/billingCatalogAdminService';
 import { extractErrorMessage } from '@/utils/errors';
 import shared from '../adminShared.module.css';
+import { statusLabel } from '@/utils/format';
 
 const TYPES = ['percentage', 'fixed_amount', 'free_credits'] as const;
 const APPLIES_TO = ['all', 'plans', 'packages'] as const;
@@ -129,14 +130,14 @@ export function AdminCouponsPage() {
               coupons.map((c) => (
                 <tr key={c._id}>
                   <td className={shared.mono}>{c.code}</td>
-                  <td>{c.type}</td>
+                  <td>{statusLabel(c.type)}</td>
                   <td>
                     {c.type === 'percentage' ? `${c.value}%` : c.type === 'fixed_amount' ? `${c.value} ${c.currencyCode}` : `+${c.value} credits`}
                   </td>
                   <td>{c.appliesTo}</td>
                   <td>{c.maxRedemptions ?? 'Unlimited'} total · {c.maxRedemptionsPerOrg}/org</td>
                   <td>
-                    <Badge variant={c.active ? 'success' : 'neutral'}>{c.active ? 'active' : 'inactive'}</Badge>
+                    <Badge variant={c.active ? 'success' : 'neutral'}>{c.active ? 'Active' : 'Inactive'}</Badge>
                   </td>
                   <td>
                     <Button size="sm" variant="secondary" onClick={() => toggleActive(c)}>

@@ -6,7 +6,7 @@ from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
 from pydantic import BaseModel
 from pypdf import PdfReader
 
-from app.agent.anthropic_client import answer_business_question, extract_business_document, extract_business_document_from_text
+from app.agent.anthropic_client import answer_business_question, extract_business_document, extract_business_document_from_text, write_business_brief
 from app.models.schemas import (
     BusinessDocumentExtractResponse,
     BusinessKnowledgeChatResponse,
@@ -15,10 +15,12 @@ from app.models.schemas import (
     SourceRef,
 )
 from app.rag.embeddings import embed
+from app.rag.knowledge_access import labels as knowledge_labels
 from app.rag.loader import load_text
 from app.rag.retriever import retrieve_business_knowledge
 from app.rag.splitter import split_text
-from app.rag.vector_store import delete_by_document_id, upsert_chunks
+from app.rag.web_crawler import CrawlError, crawl
+from app.rag.vector_store import delete_by_document_id, relabel_document, upsert_chunks
 from app.security import assert_organization_matches, get_current_user
 
 router = APIRouter()
@@ -40,7 +42,11 @@ _MAX_PDF_PAGES = 100
 
 class BusinessProfileSyncRequest(BaseModel):
     organizationId: str
-    text: str
+    # The whole profile as one text (older callers): kept internal.
+    text: str = ""
+    # The same profile split by who may be told it (backend business-profile-text.ts).
+    customerText: str = ""
+    internalText: str = ""
 
 
 class BusinessKnowledgeChatRequest(BaseModel):
@@ -66,20 +72,25 @@ def sync_business_profile(payload: BusinessProfileSyncRequest, user: dict = Depe
     # previous version still retrievable alongside the new ones.
     delete_by_document_id(document_id)
 
-    chunks = split_text(payload.text)
-    if chunks:
-        vectors = embed(chunks)
+    total = 0
+    # Each half is split on its own, so no passage ever mixes the two audiences.
+    for audience, text in (("customer_facing", payload.customerText), ("internal", "\n".join(t for t in (payload.internalText, payload.text) if t))):
+        chunks = split_text(text) if text.strip() else []
+        if not chunks:
+            continue
         upsert_chunks(
             document_id,
             "*",  # shared org-wide, not private to whoever last saved it
             "Business Profile",
             chunks,
-            vectors,
+            embed(chunks),
             source_type="business_profile",
             organization_id=payload.organizationId,
+            metadata={"audience": audience},
         )
+        total += len(chunks)
 
-    return BusinessProfileSyncResponse(documentId=document_id, chunkCount=len(chunks))
+    return BusinessProfileSyncResponse(documentId=document_id, chunkCount=total)
 
 
 @router.post("/business-knowledge/chat", response_model=BusinessKnowledgeChatResponse)
@@ -95,7 +106,7 @@ def chat_business_knowledge(payload: BusinessKnowledgeChatRequest, user: dict = 
         raise HTTPException(400, "organizationId is required")
     assert_organization_matches(payload.organizationId, user)
 
-    hits = retrieve_business_knowledge(payload.question, payload.organizationId)
+    hits = retrieve_business_knowledge(payload.question, payload.organizationId, purpose="staff", user_id=user.get("sub", ""))
 
     context_blocks: list[str] = []
     sources: list[BusinessKnowledgeChatSource] = []
@@ -123,7 +134,14 @@ def chat_business_knowledge(payload: BusinessKnowledgeChatRequest, user: dict = 
 
 @router.post("/business-knowledge/documents/extract", response_model=BusinessDocumentExtractResponse)
 async def extract_business_knowledge_document(
-    file: UploadFile = File(...), request_id: str = Form(""), user: dict = Depends(get_current_user)
+    file: UploadFile = File(...),
+    request_id: str = Form(""),
+    title: str = Form(""),
+    category: str = Form(""),
+    department: str = Form(""),
+    audience: str = Form(""),
+    version: str = Form(""),
+    user: dict = Depends(get_current_user),
 ):
     organization_id = user.get("organizationId")
     if not organization_id:
@@ -187,6 +205,7 @@ async def extract_business_knowledge_document(
             vectors,
             source_type="business_knowledge_document",
             organization_id=organization_id,
+            metadata=knowledge_labels(title=title, category=category, department=department, audience=audience, version=version),
         )
         vector_chunk_count = len(chunks)
 
@@ -201,3 +220,72 @@ def discard_business_document_source(payload: SourceRef, user: dict = Depends(ge
         raise HTTPException(400, "organizationId is required")
     delete_by_document_id(payload.documentId, organization_id)
     return {"status": "discarded"}
+
+
+class BusinessLinkFetchRequest(BaseModel):
+    url: str
+    maxPages: int = 20
+
+
+@router.post("/business-knowledge/links/fetch")
+def fetch_business_link(payload: BusinessLinkFetchRequest, user: dict = Depends(get_current_user)):
+    """Reads a website link and its same-site pages (see app.rag.web_crawler). No AI call and nothing stored:
+    the backend keeps the text as a Business Knowledge document and runs the normal extraction on it."""
+    if not user.get("organizationId"):
+        raise HTTPException(400, "organizationId is required")
+    try:
+        pages = crawl(payload.url, payload.maxPages)
+    except CrawlError as exc:
+        raise HTTPException(422, str(exc)) from None
+    return {
+        "url": pages[0].url,
+        "title": pages[0].title,
+        "pages": [{"url": p.url, "title": p.title, "text": p.text} for p in pages],
+    }
+
+
+class BusinessBriefRequest(BaseModel):
+    organizationName: str = ""
+    sources: str
+    requestId: str = ""
+
+
+@router.post("/business-knowledge/brief")
+def generate_business_brief(payload: BusinessBriefRequest, user: dict = Depends(get_current_user)):
+    """The short company brief every agent receives (backend: BusinessBriefService). Billed to the caller's organization."""
+    organization_id = user.get("organizationId")
+    if not organization_id:
+        raise HTTPException(400, "organizationId is required")
+    if not payload.sources.strip():
+        raise HTTPException(422, "There is no business knowledge to summarize yet")
+    brief = write_business_brief(
+        payload.organizationName,
+        payload.sources,
+        organization_id=organization_id,
+        user_id=user.get("sub", ""),
+        request_id=payload.requestId,
+    )
+    return {"brief": brief}
+
+
+class BusinessDocumentRelabelRequest(BaseModel):
+    documentId: str
+    title: str = ""
+    category: str = ""
+    department: str = ""
+    audience: str = ""
+    version: str = ""
+
+
+@router.post("/business-knowledge/documents/relabel")
+def relabel_business_document(payload: BusinessDocumentRelabelRequest, user: dict = Depends(get_current_user)):
+    """After an administrator edits a document's details: its points get the new labels (the caller's organization only)."""
+    organization_id = user.get("organizationId")
+    if not organization_id:
+        raise HTTPException(400, "organizationId is required")
+    relabel_document(
+        payload.documentId,
+        organization_id,
+        knowledge_labels(title=payload.title, category=payload.category, department=payload.department, audience=payload.audience, version=payload.version),
+    )
+    return {"status": "relabelled"}

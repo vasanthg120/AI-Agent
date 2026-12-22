@@ -1,6 +1,6 @@
 """Mints the short-lived self-signed JWT python-agent uses to call back into
 the NestJS backend's own JwtAuthGuard-protected routes — the shared bridge
-pattern used by app.integrations.prospectconnect (native CRM fallback),
+pattern used by app.integrations.pantheras_crm (native CRM fallback),
 app.integrations.integration_executor (Dynamic Executor bridge), and
 app.billing.client (credit reserve/settle/release). Extracted here once
 these reached three independent copies of the same ten lines; billing was

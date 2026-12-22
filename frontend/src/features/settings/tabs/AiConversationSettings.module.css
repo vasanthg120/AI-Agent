@@ -9,7 +9,7 @@
 }
 
 .error {
-  color: var(--color-danger);
+  color: var(--color-danger-ink);
   font-size: var(--text-sm);
 }
 
@@ -173,7 +173,7 @@
 .iconButton:hover,
 .iconButton:focus-visible {
   background: var(--color-danger-soft, rgba(220, 38, 38, 0.08));
-  color: var(--color-danger);
+  color: var(--color-danger-ink);
   outline: none;
 }
 

@@ -4,6 +4,7 @@ import { Connection, Types, isValidObjectId } from 'mongoose';
 import { money } from '../common/money';
 import { JwtPayload } from '../auth/jwt-payload.interface';
 import { TeamScopeService } from '../team-activity/team-scope.service';
+import { hiddenInsightKinds } from '../intelligence/insight-access';
 
 // What the person has open while they talk to Haive — a call, one of Haive's
 // findings, a deal, a customer — as a few lines for the chat agent, so "why
@@ -118,7 +119,8 @@ export class ChatContextService {
     const i = await this.col('ai_insights').findOne({ _id: new Types.ObjectId(id) });
     if (!i) return undefined;
     const scope = await this.scopes.resolve(caller);
-    const wholeBusiness = scope.team && !scope.storeId && scope.businesses.some((b) => b.id === i.organizationId);
+    const wholeBusiness =
+      scope.team && !scope.storeId && scope.businesses.some((b) => b.id === i.organizationId) && !hiddenInsightKinds(caller).includes(i.kind);
     const aboutThem = !!i.subjectUserId && (await this.scopes.canSee(caller, i.organizationId, String(i.subjectUserId)));
     if (!wholeBusiness && !aboutThem) return undefined;
     return [

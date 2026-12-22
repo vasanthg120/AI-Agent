@@ -7,6 +7,11 @@ import { GridFsService } from '../common/gridfs/gridfs.service';
 import { BusinessProfile, BusinessProfileSchema } from './schemas/business-profile.schema';
 import { BusinessKnowledgeDocument, BusinessKnowledgeDocumentSchema } from './schemas/business-knowledge-document.schema';
 import { BusinessRecommendation, BusinessRecommendationSchema } from './schemas/business-recommendation.schema';
+import { BusinessBrief, BusinessBriefSchema } from './schemas/business-brief.schema';
+import { Organization, OrganizationSchema } from '../organizations/schemas/organization.schema';
+import { AuditModule } from '../audit/audit.module';
+import { BusinessBriefService } from './business-brief.service';
+import { BusinessBriefController } from './business-brief.controller';
 import { BusinessProfileController } from './business-profile.controller';
 import { BusinessProfileService } from './business-profile.service';
 import { BusinessKnowledgeDocumentsController } from './business-knowledge-documents.controller';
@@ -22,8 +27,12 @@ import { BusinessKnowledgeInsightsService } from './business-knowledge-insights.
       { name: BusinessProfile.name, schema: BusinessProfileSchema },
       { name: BusinessKnowledgeDocument.name, schema: BusinessKnowledgeDocumentSchema },
       { name: BusinessRecommendation.name, schema: BusinessRecommendationSchema },
+      { name: BusinessBrief.name, schema: BusinessBriefSchema },
+      { name: Organization.name, schema: OrganizationSchema },
     ]),
     AuthModule,
+    // Document actions are recorded in the audit trail.
+    AuditModule,
     // Phase 1 Business Advisor — reuses ReservationService.reserve/settle/release
     // as-is for the new chat route (see business-knowledge-chat.service.ts);
     // nothing else from BillingModule is used here.
@@ -33,7 +42,7 @@ import { BusinessKnowledgeInsightsService } from './business-knowledge-insights.
     // finance.module.ts's identical setting.
     HttpModule.register({ timeout: 60_000 }),
   ],
-  controllers: [BusinessProfileController, BusinessKnowledgeDocumentsController, BusinessKnowledgeAdvisorController],
+  controllers: [BusinessProfileController, BusinessKnowledgeDocumentsController, BusinessKnowledgeAdvisorController, BusinessBriefController],
   providers: [
     BusinessProfileService,
     GridFsService,
@@ -41,6 +50,8 @@ import { BusinessKnowledgeInsightsService } from './business-knowledge-insights.
     BusinessKnowledgeDocumentsService,
     BusinessKnowledgeInsightsService,
     BusinessKnowledgeChatService,
+    BusinessBriefService,
   ],
+  exports: [BusinessBriefService],
 })
 export class BusinessKnowledgeModule {}

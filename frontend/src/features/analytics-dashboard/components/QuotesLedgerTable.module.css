@@ -146,8 +146,8 @@
 }
 
 .status-approved {
-  background: rgba(74, 222, 128, 0.14);
-  color: var(--color-success);
+  background: var(--color-success-soft);
+  color: var(--color-success-ink);
 }
 
 .status-awaiting {
@@ -156,8 +156,8 @@
 }
 
 .status-rejected {
-  background: rgba(248, 113, 113, 0.14);
-  color: var(--color-danger);
+  background: var(--color-danger-soft);
+  color: var(--color-danger-ink);
 }
 
 .amountCell {

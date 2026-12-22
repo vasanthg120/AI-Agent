@@ -16,9 +16,9 @@ import {
   FiTrendingUp,
 } from 'react-icons/fi';
 import { Modal } from '@/components/ui';
-import { NAV_GROUPS } from '@/constants/navigation';
 import { useAssetSrc } from '@/features/branding/BrandingProvider';
-import { previewTheme, readableTextOn, sidebarColor, themeVariables } from '@/features/branding/theme';
+import { NAV_GROUPS } from '@/constants/navigation';
+import { brandText, previewTheme, readableTextOn, sidebarColor, themeVariables } from '@/features/branding/theme';
 import type { BrandingCapabilities, BrandingConfig } from '@/features/branding/types';
 import { Segmented } from './ThemeEditor';
 import styles from './Preview.module.css';
@@ -41,7 +41,7 @@ export function BrandPreview({ draft, caps, defaultView = 'app', large = false }
   const model = usePreviewModel(draft, caps);
 
   return (
-    <section className={clsx(styles.previewShell, large && styles.previewShellLarge)} aria-label="Live preview of the draft branding">
+    <section className={clsx(styles.previewShell, large && styles.previewShellLarge)} data-brand-keep aria-label="Live preview of the draft branding">
       <div className={styles.toolbar}>
         <Segmented<PreviewView>
           label="What to preview"
@@ -134,7 +134,8 @@ function usePreviewModel(draft: BrandingConfig, caps: BrandingCapabilities): Pre
 
   const nav = useMemo(() => {
     const hidden = new Set(draft.navigation.hidden);
-    const label = (id: string, fallback: string) => draft.navigation.labels[id]?.trim() || fallback;
+    // White label puts the product name where the menu says Haive, as the app does.
+    const label = (id: string, fallback: string) => draft.navigation.labels[id]?.trim() || brandText(fallback, { mode: draft.mode, applicationName: name });
     return NAV_GROUPS.slice(0, 3)
       .map((g) => ({
         id: g.id,
@@ -145,7 +146,7 @@ function usePreviewModel(draft: BrandingConfig, caps: BrandingCapabilities): Pre
           .map((i) => ({ id: i.id, label: label(i.id, i.label), Icon: i.icon as PreviewModel['nav'][number]['items'][number]['Icon'] })),
       }))
       .filter((g) => g.items.length > 0);
-  }, [draft.navigation]);
+  }, [draft.navigation, draft.mode, name]);
 
   const notes: string[] = [];
   if (draft.mode === 'haive') notes.push('HaiVE-branded mode shows HaiVE’s look with your primary colour. Choose Co-branded or White label to use your own name, logo and theme.');
@@ -163,7 +164,7 @@ function usePreviewModel(draft: BrandingConfig, caps: BrandingCapabilities): Pre
     credit,
     creditInSidebar: !!credit && placement !== 'login',
     creditOnLogin: !!credit && placement !== 'sidebar',
-    welcomeTitle: (onboarding && draft.welcome.title) || `Welcome to ${name}`,
+    welcomeTitle: (onboarding && draft.welcome.title) || (branded ? name : `Welcome to ${name}`),
     welcomeMessage: (onboarding && draft.welcome.message) || draft.tagline || 'Your AI workforce for sales, service and operations.',
     loginImage,
     support: branded ? draft.support : undefined,

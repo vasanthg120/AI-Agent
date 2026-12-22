@@ -5,6 +5,7 @@ import { Badge, Button, Input, Modal, Skeleton, Switch } from '@/components/ui';
 import { billingCatalogAdminService, type AdminEntitlement } from '@/services/billingCatalogAdminService';
 import { extractErrorMessage } from '@/utils/errors';
 import shared from '../adminShared.module.css';
+import { statusLabel } from '@/utils/format';
 
 const emptyForm = { key: '', name: '', type: 'boolean' as 'boolean' | 'numeric', description: '', active: true };
 
@@ -122,9 +123,9 @@ export function AdminEntitlementsPage() {
                 <tr key={e._id}>
                   <td className={shared.mono}>{e.key}</td>
                   <td>{e.name}</td>
-                  <td>{e.type}</td>
+                  <td>{statusLabel(e.type)}</td>
                   <td>
-                    <Badge variant={e.active ? 'success' : 'neutral'}>{e.active ? 'active' : 'inactive'}</Badge>
+                    <Badge variant={e.active ? 'success' : 'neutral'}>{e.active ? 'Active' : 'Inactive'}</Badge>
                   </td>
                   <td>
                     <Button size="sm" variant="secondary" onClick={() => openEdit(e)}>

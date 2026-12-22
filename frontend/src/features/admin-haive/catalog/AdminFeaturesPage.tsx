@@ -118,7 +118,7 @@ export function AdminFeaturesPage() {
                   <td>{f.name}</td>
                   <td>{f.category ?? '—'}</td>
                   <td>
-                    <Badge variant={f.active ? 'success' : 'neutral'}>{f.active ? 'active' : 'inactive'}</Badge>
+                    <Badge variant={f.active ? 'success' : 'neutral'}>{f.active ? 'Active' : 'Inactive'}</Badge>
                   </td>
                   <td>
                     <Button size="sm" variant="secondary" onClick={() => openEdit(f)}>

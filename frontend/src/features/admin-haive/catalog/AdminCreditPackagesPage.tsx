@@ -97,7 +97,7 @@ export function AdminCreditPackagesPage() {
       <div className={shared.headerRow}>
         <div>
           <h1 className={shared.pageTitle}>Credit Packages</h1>
-          <p className={shared.pageSubtitle}>What customers see in "Add Credits" — nothing here is hardcoded; empty until you create one.</p>
+          <p className={shared.pageSubtitle}>The credit packs customers see under "Add Credits". They see none until you create one.</p>
         </div>
         <Button leftIcon={<FiPlus />} onClick={openCreate}>
           New Package
@@ -142,7 +142,7 @@ export function AdminCreditPackagesPage() {
                   <td>{pkg.bonusCredits > 0 ? `+${pkg.bonusCredits.toLocaleString()}` : '—'}</td>
                   <td>{formatCurrency(pkg.price, pkg.currency)}</td>
                   <td>
-                    <Badge variant={pkg.active ? 'success' : 'neutral'}>{pkg.active ? 'active' : 'inactive'}</Badge>
+                    <Badge variant={pkg.active ? 'success' : 'neutral'}>{pkg.active ? 'Active' : 'Inactive'}</Badge>
                   </td>
                   <td style={{ display: 'flex', gap: 8 }}>
                     <Button size="sm" variant="secondary" onClick={() => openEdit(pkg)}>

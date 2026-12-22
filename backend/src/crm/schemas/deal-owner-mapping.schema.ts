@@ -15,7 +15,7 @@ export class DealOwnerMapping {
   @Prop({ required: true, index: true })
   organizationId: string;
 
-  // e.g. 'prospectconnect' today; 'hubspot' | 'zoho' | 'salesforce' once
+  // e.g. 'pantheras' today; 'hubspot' | 'zoho' | 'salesforce' once
   // those integrations exist — free text, not a Mongoose enum, so adding a
   // new provider is a data change, never a schema migration.
   @Prop({ required: true })

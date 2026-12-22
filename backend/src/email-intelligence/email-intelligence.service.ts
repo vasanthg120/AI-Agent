@@ -13,9 +13,13 @@ import { periodToDateRange } from '../common/period.util';
 import { ENQUIRY_INTENTS, INBOX_BOXES, InboxBox, inboxBoxMatch, RELEVANT_EMAIL_INTENTS } from './email-inbox-boxes';
 import { bareAddress, classifyEmailDeterministically, DeterministicPreFilterMatch, UNMISTAKABLE_RULES } from './email-preclassification.util';
 import {
+  actionStatusMatch,
   deriveCategory,
   deriveRespondedInfo,
   deriveResponseStatus,
+  EMAIL_ACTION_STATUSES,
+  EmailActionStatus,
+  HUMAN_DECISION_INTENTS,
   MANUAL_REPLY,
   EmailCategory,
   EmailRespondedVia,
@@ -163,6 +167,10 @@ export interface ListEmailsQuery {
   view?: EmailResponseStatus;
   /** One of the inbox's boxes (see email-inbox-boxes.ts) — what the email needs from the person. */
   box?: InboxBox;
+  /** What has to happen next (see EMAIL_ACTION_STATUSES). */
+  action?: EmailActionStatus;
+  /** Only unanswered mail past its response time. */
+  overdue?: boolean;
   from?: string;
   to?: string;
   intents?: string[];
@@ -185,12 +193,17 @@ export interface IngestExtras {
    * afterwards (EmailIntelligenceSyncService.readWaiting) — the inbox never waits on the AI.
    */
   deferAnalysis?: boolean;
+  /**
+   * The sync first sees this email long after it arrived (a mailbox that was away for weeks): it is
+   * stored and tracked, without an AI call or a notification of its own. It can be read on request.
+   */
+  past?: boolean;
 }
 
 /** What a live-fetched email waiting for its AI reading says (analysisAttempts 0: not tried yet). */
 export const AWAITING_AI_REASON = 'Just arrived — the AI is reading it.';
 
-export type EmailInboxCounts = Record<EmailResponseStatus, number> & { categories: Record<EmailCategory, number>; boxes: Record<InboxBox, number> };
+export type EmailInboxCounts = Record<EmailResponseStatus, number> & { categories: Record<EmailCategory, number>; boxes: Record<InboxBox, number>; actions: Record<EmailActionStatus, number>; overdue: number };
 
 const CATEGORIES: EmailCategory[] = ['urgent', 'needs_response', 'waiting_for_customer', 'follow_up_required', 'responded', 'informational', 'completed'];
 // An approved draft's send is given this long before another attempt may start.
@@ -300,6 +313,32 @@ export class EmailIntelligenceService {
 
   async itemExists(userId: string, externalMessageId: string): Promise<boolean> {
     return !!(await this.itemModel.exists({ userId, externalMessageId }));
+  }
+
+  async splitByStored(userId: string, emails: { id: string; internetMessageId?: string }[]): Promise<{ known: Set<string>; unknown: Set<string> }> {
+    // Which of a page's messages are certainly stored and which certainly are not, in two lookups.
+    // The ones in neither (moved to another folder, stored before the Message-ID was kept, or twice
+    // on the page) are for alreadyStored to settle one by one.
+    const known = new Set<string>();
+    const unknown = new Set<string>();
+    if (emails.length === 0) return { known, unknown };
+    const messageIds = emails.map((e) => e.internetMessageId).filter((id): id is string => !!id);
+    const [byId, byMessageId] = await Promise.all([
+      this.itemModel.find({ userId, externalMessageId: { $in: emails.map((e) => e.id) } }).select('externalMessageId internetMessageId').lean().exec(),
+      this.itemModel.find({ userId, internetMessageId: { $in: messageIds } }).select('internetMessageId').lean().exec(),
+    ]);
+    const storedIds = new Map(byId.map((row) => [row.externalMessageId, row.internetMessageId]));
+    const storedMessageIds = new Set(byMessageId.map((row) => row.internetMessageId));
+    const onThisPage = new Set<string>();
+    for (const email of emails) {
+      if (storedIds.has(email.id)) {
+        if (storedIds.get(email.id) || !email.internetMessageId) known.add(email.id);
+      } else if (!email.internetMessageId || (!storedMessageIds.has(email.internetMessageId) && !onThisPage.has(email.internetMessageId))) {
+        unknown.add(email.id);
+      }
+      if (email.internetMessageId) onThisPage.add(email.internetMessageId);
+    }
+    return { known, unknown };
   }
 
   // External-reply detection (see EmailIntelligenceSyncService) — how far
@@ -413,6 +452,10 @@ export class EmailIntelligenceService {
       return []; // 'unknown': Outlook could not say — change nothing
     });
     if (ops.length > 0) await this.itemModel.bulkWrite(ops, { ordered: false });
+    if (removed > 0) {
+      const gone = states.filter((s) => s.state === 'deleted' || s.state === 'gone').map((s) => s.id);
+      await this.stopResponseTimes({ userId, externalMessageId: { $in: gone } });
+    }
     return removed;
   }
 
@@ -541,6 +584,7 @@ export class EmailIntelligenceService {
       .lean<{ _id: Types.ObjectId; fromAddress: string; subject?: string; bodyPreview?: string; analysisState?: string }[]>()
       .exec();
     let quieted = 0;
+    const changed: Types.ObjectId[] = [];
     for (const row of waiting) {
       const match = this.preFilter({ from: row.fromAddress ?? '', subject: row.subject, preview: row.bodyPreview });
       if (!match) continue;
@@ -567,7 +611,9 @@ export class EmailIntelligenceService {
         )
         .exec();
       quieted += result.modifiedCount ?? 0;
+      changed.push(row._id);
     }
+    if (quieted > 0) await this.stopResponseTimes({ userId, _id: { $in: changed } });
     if (quieted > 0) this.logger.log(`Moved ${quieted} automated email(s) of user ${userId} out of Needs Response`);
     return quieted;
   }
@@ -685,9 +731,27 @@ export class EmailIntelligenceService {
         });
       }
 
+      if (extras.past) {
+        const reason = 'Arrived while HaiVE was not reading this mailbox — not read by the AI. Run AI analysis for a suggested reply.';
+        return await this.itemModel.create({
+          ...baseFields,
+          intent: correlation ? 'existing_customer' : 'other',
+          priority: email.importance === 'high' ? 'high' : 'medium',
+          urgency: email.importance === 'high' ? 'high' : 'medium',
+          sentiment: 'neutral',
+          recommendedAction: reason,
+          shouldDraft: false,
+          fromRole: correlation ? 'customer' : 'external_other',
+          expectedNextAction: 'company_reply',
+          reason,
+          deterministicInput: { skippedLlmCall: true, reasonForSkip: 'first seen long after it arrived' },
+          result: {},
+        });
+      }
+
       // Live fetch: shown now as Outlook has it; the AI reading (and its notification) follows.
       if (extras.deferAnalysis) {
-        return await this.itemModel.create({
+        const waiting = await this.itemModel.create({
           ...baseFields,
           intent: correlation ? 'existing_customer' : 'other',
           priority: email.importance === 'high' ? 'high' : 'medium',
@@ -703,6 +767,8 @@ export class EmailIntelligenceService {
           deterministicInput: { skippedLlmCall: true, reasonForSkip: 'stored live; the AI reads it next' },
           result: {},
         });
+        this.trackResponseTime(waiting);
+        return waiting;
       }
 
       const salesperson = await this.usersService.findById(userId);
@@ -734,6 +800,8 @@ export class EmailIntelligenceService {
           deterministicInput: { skippedLlmCall: true, reasonForSkip: 'AI analysis unavailable' },
           result: {},
         });
+        // The customer is waiting all the same, so the response time runs.
+        this.trackResponseTime(stored);
         await this.notificationsService
           .create(
             userId,
@@ -785,19 +853,9 @@ export class EmailIntelligenceService {
 
       // Email SLA (isolated extension, see email-sla.module.ts) — best-effort,
       // never blocks email sync itself. No-ops entirely unless
-      // EMAIL_SLA_ENABLED is set and this item's aiStatus is 'draft_ready'
-      // (the only two early-return paths above always set 'no_reply_needed',
-      // so this is the one call-site that can ever actually create a record).
-      this.emailSla
-        .createOrUpdateRecordForItem({
-          organizationId,
-          emailId: created._id.toString(),
-          assignedUserId: userId,
-          receivedAt: created.receivedAt,
-          priority: created.priority,
-          aiStatus: created.aiStatus ?? '',
-        })
-        .catch((err) => this.logger.error(`SLA record creation failed for ${created._id.toString()}: ${(err as Error).message}`));
+      // EMAIL_SLA_ENABLED is set. Whether the clock runs depends on whether
+      // somebody owes an answer, not on whether the AI drafted one.
+      this.trackResponseTime(created);
 
       return created;
     } catch (err) {
@@ -864,7 +922,8 @@ export class EmailIntelligenceService {
     fromRole: 'customer' | 'vendor' | 'external_other';
     shouldDraftFinal: boolean;
     draftReply: string | undefined;
-    aiStatus: 'draft_ready' | 'no_reply_needed' | 'validation_failed';
+    // Absent when a person has to answer and the AI wrote nothing.
+    aiStatus: 'draft_ready' | 'no_reply_needed' | 'validation_failed' | undefined;
     expectedNextAction: 'company_reply' | 'no_action_required';
     reason: string;
   } {
@@ -887,18 +946,23 @@ export class EmailIntelligenceService {
         shouldDraftFinal: false,
         draftReply: undefined,
         aiStatus: 'validation_failed',
-        expectedNextAction: 'no_action_required',
+        // Somebody still has to write the answer the AI could not.
+        expectedNextAction: 'company_reply',
         reason: 'The AI drafted a reply but failed its own perspective self-check — discarded for manual review.',
       };
     }
 
     const shouldDraftFinal = llmShouldDraft && perspectiveOk;
+    // Whether a person has to act is its own question. Types the AI never drafts
+    // for (an escalation, a payment question, a purchase order) are not handled
+    // just because nothing was written for them.
+    const replyOwed = shouldDraftFinal || result.humanActionRequired === true || HUMAN_DECISION_INTENTS.includes(intent);
     return {
       fromRole,
       shouldDraftFinal,
       draftReply: shouldDraftFinal ? ((result.draftReply as string) ?? undefined) : undefined,
-      aiStatus: shouldDraftFinal ? 'draft_ready' : 'no_reply_needed',
-      expectedNextAction: shouldDraftFinal ? 'company_reply' : 'no_action_required',
+      aiStatus: shouldDraftFinal ? 'draft_ready' : replyOwed ? undefined : 'no_reply_needed',
+      expectedNextAction: replyOwed ? 'company_reply' : 'no_action_required',
       reason: (result.draftReasoning as string) || (result.recommendedAction as string) || '',
     };
   }
@@ -1883,6 +1947,8 @@ export class EmailIntelligenceService {
     if (q.status) clauses.push({ status: q.status });
     if (q.view) clauses.push(responseStatusMatch(q.view));
     if (q.box) clauses.push(inboxBoxMatch(q.box));
+    if (q.action) clauses.push(actionStatusMatch(q.action));
+    if (q.overdue) clauses.push(needsResponseMatch(), { slaDueAt: { $lt: new Date() } });
     // Mail the AI has not read yet has no real type ("other" is only a placeholder), so a mail-type
     // filter must not hide it: mail that arrived while the AI was unavailable, and mail brought in
     // from mailbox history that is from someone outside and may be owed a reply.
@@ -1952,10 +2018,12 @@ export class EmailIntelligenceService {
     q: Pick<ListEmailsQuery, 'from' | 'to' | 'intents' | 'search'> = {},
   ): Promise<EmailInboxCounts> {
     const views: EmailResponseStatus[] = ['needs_response', 'responded', 'resolved'];
-    const [totals, boxTotals, groups] = await Promise.all([
+    const [totals, boxTotals, actionTotals, overdue, groups] = await Promise.all([
       Promise.all(views.map((view) => this.itemModel.countDocuments(this.buildListMatch(userId, { ...q, view })).exec())),
       // The boxes replace the mail-type filter: every email is in exactly one of them.
       Promise.all(INBOX_BOXES.map((box) => this.itemModel.countDocuments(this.buildListMatch(userId, { ...q, intents: undefined, box })).exec())),
+      Promise.all(EMAIL_ACTION_STATUSES.map((action) => this.itemModel.countDocuments(this.buildListMatch(userId, { ...q, intents: undefined, action })).exec())),
+      this.itemModel.countDocuments(this.buildListMatch(userId, { ...q, intents: undefined, overdue: true })).exec(),
       // The finer categories, counted with the very function that labels a row
       // (deriveCategory): rows are grouped by the handful of facts it reads.
       this.itemModel
@@ -1968,6 +2036,9 @@ export class EmailIntelligenceService {
                 shouldDraft: '$shouldDraft',
                 expectedNextAction: '$expectedNextAction',
                 aiStatus: '$aiStatus',
+                fromRole: '$fromRole',
+                // Only the types the rules read; the others would split the groups for nothing.
+                intent: { $cond: [{ $in: ['$intent', HUMAN_DECISION_INTENTS] }, '$intent', null] },
                 urgent: { $or: [{ $eq: ['$urgency', 'urgent'] }, { $eq: ['$priority', 'urgent'] }] },
                 awaits: { $eq: ['$replyAwaitsCustomer', true] },
                 removed: { $gt: ['$mailboxRemovedAt', null] },
@@ -1991,6 +2062,8 @@ export class EmailIntelligenceService {
         shouldDraft: g.shouldDraft as boolean | undefined,
         expectedNextAction: (g.expectedNextAction as string | null) ?? undefined,
         aiStatus: (g.aiStatus as string | null) ?? undefined,
+        fromRole: (g.fromRole as string | null) ?? undefined,
+        intent: (g.intent as string | null) ?? undefined,
         externalReplyDetectedAt: respondedAt,
         urgency: g.urgent ? 'urgent' : undefined,
         replyAwaitsCustomer: g.awaits === true,
@@ -1999,7 +2072,8 @@ export class EmailIntelligenceService {
       categories[category] += group.count;
     }
     const boxes = Object.fromEntries(INBOX_BOXES.map((box, i) => [box, boxTotals[i]])) as Record<InboxBox, number>;
-    return { needs_response: totals[0], responded: totals[1], resolved: totals[2], categories, boxes };
+    const actions = Object.fromEntries(EMAIL_ACTION_STATUSES.map((action, i) => [action, actionTotals[i]])) as Record<EmailActionStatus, number>;
+    return { needs_response: totals[0], responded: totals[1], resolved: totals[2], categories, boxes, actions, overdue };
   }
 
   // The stored messages of one conversation, oldest first — each with its own
@@ -2018,7 +2092,7 @@ export class EmailIntelligenceService {
       .sort({ receivedAt: 1, _id: 1 })
       .limit(100)
       .select(
-        'subject fromAddress fromName receivedAt bodyPreview isRead intent priority urgency status shouldDraft expectedNextAction aiStatus sendError sentAt externalReplyDetectedAt threadRespondedAt threadHead mailboxRemovedAt replyAwaitsCustomer replyPreview',
+        'subject fromAddress fromName receivedAt bodyPreview isRead intent priority urgency status shouldDraft expectedNextAction aiStatus fromRole draftReply finalDraftReply slaDueAt slaEscalatedAt sendError sentAt externalReplyDetectedAt threadRespondedAt threadHead mailboxRemovedAt replyAwaitsCustomer replyPreview',
       )
       .exec();
     return { conversationId: item.conversationId ?? null, messages };
@@ -2695,7 +2769,30 @@ export class EmailIntelligenceService {
     item.rejectedBy = userId;
     item.rejectionReason = reason;
     await item.save();
+    // Closed without a reply: nobody is late with it any more.
+    this.trackResponseTime(item);
     return item;
+  }
+
+  /** Emails that stopped needing an answer by themselves (deleted, or recognised as automated) stop their response-time clock. */
+  private async stopResponseTimes(match: Record<string, unknown>): Promise<void> {
+    for (const item of await this.itemModel.find({ ...match, slaDueAt: { $exists: true } }).exec()) this.trackResponseTime(item);
+  }
+
+  /** Starts, or stops, the response-time clock of one email to match whether an answer is owed. Best-effort; does nothing while response times are off. */
+  private trackResponseTime(item: EmailIntelligenceItemDocument): void {
+    const id = item._id.toString();
+    this.emailSla
+      .createOrUpdateRecordForItem({
+        organizationId: item.organizationId,
+        emailId: id,
+        assignedUserId: item.userId,
+        receivedAt: item.receivedAt,
+        priority: item.priority,
+        aiStatus: item.aiStatus ?? '',
+        replyOwed: deriveResponseStatus(item) === 'needs_response',
+      })
+      .catch((err) => this.logger.error(`SLA tracking failed for ${id}: ${(err as Error).message}`));
   }
 
   async regenerate(userId: string, id: string, context: EmailCorrelationContext, extras: IngestExtras = {}): Promise<EmailIntelligenceItemDocument> {
@@ -2797,18 +2894,8 @@ export class EmailIntelligenceService {
     if (item.status === 'rejected') item.status = 'pending';
     await item.save();
 
-    // Email SLA — same best-effort hook as analyzeAndCreate, in case a
-    // manual regenerate flips aiStatus to/from 'draft_ready'.
-    this.emailSla
-      .createOrUpdateRecordForItem({
-        organizationId: item.organizationId,
-        emailId: item._id.toString(),
-        assignedUserId: item.userId,
-        receivedAt: item.receivedAt,
-        priority: item.priority,
-        aiStatus: item.aiStatus,
-      })
-      .catch((err) => this.logger.error(`SLA record creation failed for ${item._id.toString()}: ${(err as Error).message}`));
+    // Email SLA — the AI may now say that an answer is owed, or that none is.
+    this.trackResponseTime(item);
 
     return item;
   }

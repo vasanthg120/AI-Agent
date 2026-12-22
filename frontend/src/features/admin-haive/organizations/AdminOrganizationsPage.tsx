@@ -8,6 +8,7 @@ import { extractErrorMessage } from '@/utils/errors';
 import { ADMIN_ROUTES } from '@/constants/routes';
 import { AdminPagination } from '../components/AdminPagination';
 import shared from '../adminShared.module.css';
+import { formatCurrency, statusLabel } from '@/utils/format';
 
 const LIMIT = 20;
 
@@ -100,15 +101,15 @@ export function AdminOrganizationsPage() {
                   <td>
                     {org.subscriptionStatus ? (
                       <Badge variant={org.subscriptionStatus === 'active' ? 'success' : org.subscriptionStatus === 'past_due' ? 'warning' : 'neutral'}>
-                        {org.subscriptionStatus}
+                        {statusLabel(org.subscriptionStatus)}
                       </Badge>
                     ) : (
                       '—'
                     )}
                   </td>
-                  <td>${org.revenueUsd.toFixed(2)}</td>
+                  <td>{formatCurrency(org.revenueUsd)}</td>
                   <td>
-                    <Badge variant={org.status === 'active' ? 'success' : 'danger'}>{org.status}</Badge>
+                    <Badge variant={org.status === 'active' ? 'success' : 'danger'}>{statusLabel(org.status)}</Badge>
                   </td>
                   <td>{new Date(org.createdAt).toLocaleDateString()}</td>
                 </tr>

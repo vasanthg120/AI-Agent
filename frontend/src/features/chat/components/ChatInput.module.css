@@ -1,16 +1,49 @@
 .container {
   position: relative;
   border-radius: var(--radius-xl);
-  border: 1px solid transparent;
-  background: var(--color-bg-surface);
+  border: 1px solid var(--color-border);
+  /* A floating sheet of glass: the theme surface, slightly see-through over the conversation. */
+  background: color-mix(in srgb, var(--color-bg-surface) 88%, transparent);
+  backdrop-filter: blur(14px) saturate(1.2);
+  -webkit-backdrop-filter: blur(14px) saturate(1.2);
   box-shadow: var(--shadow-md);
-  padding: var(--space-3);
-  transition: border-color var(--duration-fast) var(--ease-out), box-shadow var(--duration-fast) var(--ease-out);
+  padding: var(--space-3) var(--space-3) var(--space-2);
+  transition: border-color var(--duration-normal) var(--ease-out), box-shadow var(--duration-normal) var(--ease-out),
+    transform var(--duration-normal) var(--ease-out);
+}
+
+.container:hover {
+  border-color: var(--color-border-strong);
+}
+
+/* Typing: the box lifts slightly and takes a soft ring of the brand colour. */
+.containerFocused,
+.containerFocused:hover {
+  border-color: color-mix(in srgb, var(--color-accent) 45%, var(--color-border));
+  box-shadow: var(--shadow-glow), var(--shadow-md);
+  transform: translateY(-1px);
 }
 
 .dragOver {
   border-color: var(--color-accent);
-  background: var(--color-bg-hover);
+  border-style: dashed;
+}
+
+.dropOverlay {
+  position: absolute;
+  inset: 4px;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-2);
+  border-radius: calc(var(--radius-xl) - 4px);
+  background: color-mix(in srgb, var(--color-accent-muted) 85%, var(--color-bg-surface));
+  color: var(--color-accent);
+  font-size: var(--text-sm);
+  font-weight: 600;
+  pointer-events: none;
+  animation: fadeIn var(--duration-fast) var(--ease-out);
 }
 
 .attachmentsRow {
@@ -22,10 +55,11 @@
 
 .attachmentChip {
   position: relative;
+  animation: chipIn var(--duration-slow) var(--ease-out) both;
   display: flex;
   align-items: center;
   gap: 8px;
-  padding: 6px 8px 6px 10px;
+  padding: 5px 8px 5px 5px;
   border-radius: var(--radius-md);
   background: var(--color-bg-surface-elevated);
   border: 1px solid var(--color-border);
@@ -35,18 +69,45 @@
   overflow: hidden;
 }
 
-.attachmentChip > svg {
+.attachmentThumb {
+  position: relative;
   flex-shrink: 0;
+  width: 34px;
+  height: 34px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 1px;
+  border-radius: var(--radius-sm);
+  background: var(--color-accent-muted);
   color: var(--color-accent);
+  object-fit: cover;
+  font-size: 14px;
+}
+
+.attachmentExt {
+  font-size: 8px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  line-height: 1;
+}
+
+.attachmentThumbError {
+  background: var(--color-danger-soft);
+  color: var(--color-danger-ink);
+}
+
+.attachmentChipUploading .attachmentThumb {
+  animation: thumbPulse 1.2s ease-in-out infinite;
 }
 
 .attachmentChipError {
   border-color: var(--color-danger);
 }
 
-.attachmentChipError > svg,
 .attachmentChipError .attachmentMeta {
-  color: var(--color-danger);
+  color: var(--color-danger-ink);
 }
 
 .attachmentText {
@@ -80,11 +141,22 @@
 
 .attachmentRemove {
   display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  border-radius: var(--radius-full);
   background: none;
   border: none;
   color: var(--color-text-muted);
   cursor: pointer;
   flex-shrink: 0;
+  transition: background var(--duration-fast) var(--ease-out), color var(--duration-fast) var(--ease-out);
+}
+
+.attachmentRemove:hover {
+  background: var(--color-bg-hover);
+  color: var(--color-text-primary);
 }
 
 .textareaRow {
@@ -104,7 +176,9 @@
   font-size: var(--text-md);
   line-height: 1.5;
   max-height: 200px;
-  padding: var(--space-2) 0;
+  overflow-y: auto;
+  scrollbar-width: thin;
+  padding: var(--space-2) var(--space-1);
 }
 
 .textarea::placeholder {
@@ -134,6 +208,19 @@
   gap: 2px;
 }
 
+.toolbarLeft button {
+  transition: transform var(--duration-fast) var(--ease-out), color var(--duration-fast) var(--ease-out), background var(--duration-fast) var(--ease-out);
+}
+
+.toolbarLeft button:hover {
+  color: var(--color-accent);
+  transform: translateY(-1px);
+}
+
+.toolbarLeft button:active {
+  transform: scale(0.9);
+}
+
 .toolbarRight {
   display: flex;
   align-items: center;
@@ -143,6 +230,158 @@
 .tokenCounter {
   font-size: var(--text-xs);
   color: var(--color-text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+/* Shown only while typing, so the box stays quiet otherwise. */
+.keyHint {
+  font-size: var(--text-xs);
+  color: var(--color-text-muted);
+  opacity: 0;
+  transform: translateY(2px);
+  transition: opacity var(--duration-normal) var(--ease-out), transform var(--duration-normal) var(--ease-out);
+  white-space: nowrap;
+}
+
+.keyHintShown {
+  opacity: 1;
+  transform: none;
+}
+
+.keyHint kbd {
+  font-family: inherit;
+  font-size: 10px;
+  padding: 1px 5px;
+  border-radius: 4px;
+  border: 1px solid var(--color-border);
+  background: var(--color-bg-surface-elevated);
+}
+
+/* The attach button and its menu. */
+.attachWrap {
+  position: relative;
+}
+
+.toolButton {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  height: 34px;
+  border-radius: var(--radius-full);
+  border: 1px solid var(--color-border);
+  background: transparent;
+  color: var(--color-text-secondary);
+  cursor: pointer;
+  font-size: 17px;
+}
+
+.toolButton:hover,
+.toolButtonOpen {
+  background: var(--color-accent-muted);
+  border-color: color-mix(in srgb, var(--color-accent) 35%, var(--color-border));
+}
+
+.plusIcon {
+  transition: transform var(--duration-normal) var(--ease-out);
+}
+
+.toolButtonOpen .plusIcon {
+  transform: rotate(45deg);
+}
+
+.attachMenu {
+  position: absolute;
+  bottom: calc(100% + 10px);
+  left: 0;
+  z-index: var(--z-dropdown);
+  width: 290px;
+  max-width: calc(100vw - 32px);
+  padding: 6px;
+  border-radius: var(--radius-lg);
+  border: 1px solid var(--color-border-strong);
+  background: var(--color-bg-surface-elevated);
+  box-shadow: var(--shadow-lg);
+  transform-origin: bottom left;
+}
+
+.attachItem {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  width: 100%;
+  padding: 8px 10px;
+  border: none;
+  border-radius: var(--radius-md);
+  background: transparent;
+  text-align: left;
+  cursor: pointer;
+  transition: background var(--duration-fast) var(--ease-out);
+}
+
+.attachItem:hover,
+.attachItem:focus-visible {
+  background: var(--color-bg-hover);
+}
+
+.attachItem > span:last-child {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.attachItemIcon {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  flex-shrink: 0;
+  border-radius: var(--radius-sm);
+  background: var(--color-accent-muted);
+  color: var(--color-accent);
+  transition: transform var(--duration-fast) var(--ease-out);
+}
+
+.attachItem:hover .attachItemIcon {
+  transform: scale(1.06);
+}
+
+.attachItemLabel {
+  font-size: var(--text-sm);
+  font-weight: 600;
+  color: var(--color-text-primary);
+}
+
+.attachItemHint {
+  font-size: var(--text-xs);
+  color: var(--color-text-muted);
+}
+
+/* Voice: a pill, so it reads as a way to talk rather than one more icon. */
+.voiceButton {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 34px;
+  margin-left: 6px;
+  padding: 0 12px 0 10px;
+  border-radius: var(--radius-full);
+  border: 1px solid var(--color-border);
+  background: transparent;
+  color: var(--color-text-secondary);
+  font-size: var(--text-sm);
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.voiceButton:hover {
+  background: var(--color-accent-muted);
+  border-color: color-mix(in srgb, var(--color-accent) 35%, var(--color-border));
+}
+
+.voiceButton svg {
+  font-size: 15px;
 }
 
 .hiddenInput {
@@ -150,6 +389,8 @@
 }
 
 .popup {
+  animation: popupIn 160ms var(--ease-out);
+  transform-origin: bottom center;
   position: absolute;
   bottom: calc(100% + 8px);
   left: var(--space-3);
@@ -165,6 +406,7 @@
 }
 
 .popupItem {
+  transition: background var(--duration-fast) var(--ease-out), transform var(--duration-fast) var(--ease-out);
   display: flex;
   align-items: center;
   gap: var(--space-3);
@@ -180,6 +422,7 @@
 .popupItem:hover,
 .popupItemActive {
   background: var(--color-bg-hover);
+  transform: translateX(2px);
 }
 
 .popupItemIcon {
@@ -215,5 +458,166 @@
 }
 
 .recording {
-  color: var(--color-danger) !important;
+  color: var(--color-danger-ink) !important;
+}
+
+/* Send and stop: the one bright control in the box. */
+.sendButton,
+.stopButton {
+  color: var(--color-gradient-contrast) !important;
+  animation: swapIn 200ms var(--ease-out);
+  transition: transform var(--duration-fast) var(--ease-out), box-shadow var(--duration-normal) var(--ease-out),
+    opacity var(--duration-normal) var(--ease-out), filter var(--duration-normal) var(--ease-out);
+}
+
+.sendButton {
+  background: var(--gradient-accent) !important;
+  box-shadow: 0 4px 14px color-mix(in srgb, var(--brand-accent-primary) 35%, transparent);
+}
+
+.sendButton:hover {
+  transform: translateY(-1px) scale(1.04);
+  box-shadow: 0 8px 22px color-mix(in srgb, var(--brand-accent-primary) 45%, transparent);
+}
+
+.sendButton:hover svg {
+  transform: translate(1px, -1px);
+}
+
+.sendButton svg {
+  transition: transform var(--duration-fast) var(--ease-out);
+}
+
+.sendButton:active {
+  transform: scale(0.94);
+}
+
+.sendIdle {
+  opacity: 0.55;
+  box-shadow: none;
+  filter: saturate(0.7);
+}
+
+.stopButton {
+  background: var(--color-danger) !important;
+}
+
+.stopButton::after {
+  content: '';
+  position: absolute;
+  inset: -3px;
+  border-radius: inherit;
+  border: 2px solid color-mix(in srgb, var(--color-danger) 45%, transparent);
+  animation: stopRing 1.4s var(--ease-out) infinite;
+  pointer-events: none;
+}
+
+.stopButton {
+  position: relative;
+}
+
+@keyframes stopRing {
+  from {
+    transform: scale(0.9);
+    opacity: 1;
+  }
+  to {
+    transform: scale(1.35);
+    opacity: 0;
+  }
+}
+
+@keyframes swapIn {
+  from {
+    opacity: 0;
+    transform: scale(0.7) rotate(-20deg);
+  }
+}
+
+@keyframes popupIn {
+  from {
+    opacity: 0;
+    transform: translateY(6px) scale(0.98);
+  }
+}
+
+@keyframes fadeIn {
+  from {
+    opacity: 0;
+  }
+}
+
+@keyframes thumbPulse {
+  50% {
+    opacity: 0.55;
+  }
+}
+
+@keyframes chipIn {
+  from {
+    opacity: 0;
+    transform: translateY(4px) scale(0.96);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .container,
+  .containerFocused,
+  .containerFocused:hover {
+    transform: none;
+    transition: none;
+  }
+
+  .popup,
+  .dropOverlay,
+  .attachmentChipUploading .attachmentThumb,
+  .attachmentChip,
+  .sendButton,
+  .stopButton,
+  .stopButton::after {
+    animation: none;
+  }
+
+  .toolbarLeft button,
+  .toolbarLeft button:hover,
+  .popupItem:hover,
+  .popupItemActive,
+  .sendButton:hover,
+  .sendButton:hover svg,
+  .toolButtonOpen .plusIcon,
+  .attachItem:hover .attachItemIcon,
+  .keyHint {
+    transform: none;
+  }
+}
+
+/* Phones: no room for the typing hint or the word "Voice"; touch targets stay 40px. */
+@media (max-width: 640px) {
+  .keyHint,
+  .voiceLabel,
+  .tokenCounter {
+    display: none;
+  }
+
+  .voiceButton {
+    width: 40px;
+    height: 40px;
+    padding: 0;
+    justify-content: center;
+  }
+
+  .toolButton {
+    width: 40px;
+    height: 40px;
+  }
+
+  .textarea {
+    font-size: 16px; /* below 16px iOS zooms the page on focus */
+  }
+}
+
+@media (hover: none) {
+  .keyHint {
+    display: none;
+  }
 }

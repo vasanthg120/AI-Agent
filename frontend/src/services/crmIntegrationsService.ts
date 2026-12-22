@@ -141,6 +141,10 @@ export interface SyncRun {
   counts: Record<string, number>;
   processed: number;
   failed: number;
+  failures?: { module: string; reason: string; record?: string }[];
+  // Records deleted in the CRM since the last read, moved out of HaiVE's live data.
+  removed?: Record<string, number>;
+  notes?: string[];
   error?: string;
   errorKind?: string;
   errorDetail?: string;

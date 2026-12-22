@@ -10,6 +10,7 @@ import { formatFullDate } from '@/utils/date';
 import { ADMIN_ROUTES } from '@/constants/routes';
 import { AdminPagination } from '../components/AdminPagination';
 import shared from '../adminShared.module.css';
+import { statusLabel } from '@/utils/format';
 
 const DAYS = 30;
 const PAGE_SIZE = 25;
@@ -131,7 +132,7 @@ export function AiUsageUserDetailPage() {
                       <td>{r.totalTokens.toLocaleString()}</td>
                       <td>${r.providerCostUsd.toFixed(4)}</td>
                       <td>
-                        <Badge variant={r.status === 'success' ? 'success' : 'danger'}>{r.status}</Badge>
+                        <Badge variant={r.status === 'success' ? 'success' : 'danger'}>{statusLabel(r.status)}</Badge>
                       </td>
                     </tr>
                   ))}

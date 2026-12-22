@@ -6,6 +6,7 @@ import { ReportsJobFailures } from '../agent-monitoring/ingest/failure-reporter'
 import { Connection, Types, isValidObjectId } from 'mongoose';
 import { BusinessAlertSignals, BusinessesOverviewService, ENQUIRY_ALERT_HOURS, money } from '../analytics-dashboard/businesses-overview.service';
 import { JwtPayload } from '../auth/jwt-payload.interface';
+import { TenantBrandingResolver } from '../branding/tenant-branding.resolver';
 import { businessDayOf } from '../common/business-day';
 import { NotificationsService } from '../notifications/notifications.service';
 import { isOrganizationBlocked } from '../organizations/schemas/organization.schema';
@@ -61,7 +62,7 @@ export function scheduleDue(schedule: ConversationSchedule, clock: { time: strin
 }
 
 /** The notification for a scheduled briefing: the first things that matter, from the counted facts. */
-export function scheduleMessage(schedule: ConversationSchedule, date: string, facts: BriefingFacts): ProactiveMessage {
+export function scheduleMessage(schedule: ConversationSchedule, date: string, facts: BriefingFacts, product = 'Haive'): ProactiveMessage {
   const lines: string[] = [...facts.attention.slice(0, 2)];
   for (const b of facts.businesses) {
     if (lines.length >= 2) break;
@@ -77,7 +78,7 @@ export function scheduleMessage(schedule: ConversationSchedule, date: string, fa
     slot: `s-${schedule.id}`,
     kind: 'schedule',
     label: schedule.label,
-    title: `${schedule.label} · Haive`,
+    title: `${schedule.label} · ${product}`,
     body: `${said.length > 200 ? `${said.slice(0, 197)}…` : said} Tap to hear your briefing.`,
     focus: `This is their scheduled "${schedule.label}" (${schedule.time}).`,
   };
@@ -91,7 +92,7 @@ const FRESH_INSIGHT_MS = 24 * 60 * 60 * 1000;
  * The alerts for what Haive's own agents found (backend/src/intelligence): new, urgent or
  * high-priority problems the person follows, once per finding and situation (its fingerprint).
  */
-export function insightMessages(insights: Insight[], metrics: Record<Metric, boolean>, now: Date): ProactiveMessage[] {
+export function insightMessages(insights: Insight[], metrics: Record<Metric, boolean>, now: Date, product = 'Haive'): ProactiveMessage[] {
   return insights
     .filter((i) => i.status === 'open' && (i.priority === 'critical' || i.priority === 'high') && i.tone !== 'positive' && !ALREADY_ALERTED.has(i.kind))
     .filter((i) => now.getTime() - new Date(i.firstSeenAt).getTime() <= FRESH_INSIGHT_MS)
@@ -105,16 +106,16 @@ export function insightMessages(insights: Insight[], metrics: Record<Metric, boo
         key: `insight:${i.id}:${i.fingerprint}`,
         slot: `i-${i.id}`,
         kind: 'alert' as const,
-        label: `Haive noticed · ${i.businessName}`,
+        label: `${product} noticed · ${i.businessName}`,
         title: `${i.title.length > 90 ? `${i.title.slice(0, 87)}…` : i.title} · ${i.businessName}`,
-        body: `${why} Tap and Haive will talk it through.`,
-        focus: `Haive's own agents noticed this at ${i.businessName}, counted from the records: ${i.title}. ${i.whyItMatters}`,
+        body: `${why} Tap and ${product} will talk it through.`,
+        focus: `${product}'s own agents noticed this at ${i.businessName}, counted from the records: ${i.title}. ${i.whyItMatters}`,
       };
     });
 }
 
 /** The alerts one business's signals call for, for someone following these metrics. */
-export function alertMessages(s: BusinessAlertSignals, metrics: Record<Metric, boolean>, date: string, timeZone: string): ProactiveMessage[] {
+export function alertMessages(s: BusinessAlertSignals, metrics: Record<Metric, boolean>, date: string, timeZone: string, product = 'Haive'): ProactiveMessage[] {
   const out: ProactiveMessage[] = [];
   const make = (kind: AlertKind, title: string, body: string, focus: string) =>
     metrics[ALERT_METRIC[kind]] &&
@@ -147,7 +148,7 @@ export function alertMessages(s: BusinessAlertSignals, metrics: Record<Metric, b
     make(
       'enquiries',
       `${e.count === 1 ? 'A new enquiry is' : `${e.count} new enquiries are`} waiting · ${s.businessName}`,
-      `No reply for over ${ENQUIRY_ALERT_HOURS} hours${e.oldest ? ` — the oldest since ${shortTime(e.oldest, timeZone)}` : ''}. Tap and Haive will brief you.`,
+      `No reply for over ${ENQUIRY_ALERT_HOURS} hours${e.oldest ? ` — the oldest since ${shortTime(e.oldest, timeZone)}` : ''}. Tap and ${product} will brief you.`,
       `${plural(e.count, 'new customer enquiry', 'new customer enquiries')} at ${s.businessName} ${e.count === 1 ? 'has' : 'have'} had no reply for over ${ENQUIRY_ALERT_HOURS} hours${e.oldest ? ` (the oldest arrived ${shortTime(e.oldest, timeZone)})` : ''}.`,
     );
   }
@@ -187,6 +188,8 @@ export class ProactiveService implements OnModuleInit {
     private notifications: NotificationsService,
     // Haive's own findings, for alerts about new important ones. Optional: the other alerts work without them.
     @Optional() private insights?: InsightsService,
+    // The organization's own product name in white label. Optional: without it, messages say Haive.
+    @Optional() private branding?: TenantBrandingResolver,
   ) {}
 
   private get events() {
@@ -306,6 +309,7 @@ export class ProactiveService implements OnModuleInit {
     const base = { userId: caller.sub, organizationId: caller.organizationId, date };
     let sentToday = await this.events.countDocuments({ ...base, status: 'sent' });
 
+    const productName = async () => (await this.branding?.productIdentity(caller.organizationId))?.name ?? 'Haive';
     const due: (() => Promise<ProactiveMessage[]>)[] = [];
     for (const schedule of settings.schedules.filter((s) => scheduleDue(s, clock))) {
       due.push(async () => {
@@ -314,7 +318,7 @@ export class ProactiveService implements OnModuleInit {
           { language: settings.language, questions: settings.questions.filter((q) => q.enabled).map((q) => q.text), metrics: settings.metrics },
           now,
         );
-        return [scheduleMessage(schedule, date, facts)];
+        return [scheduleMessage(schedule, date, facts, await productName())];
       });
     }
     // Alerts are about a business's figures: for owners and admins who see a whole business.
@@ -322,12 +326,13 @@ export class ProactiveService implements OnModuleInit {
     // nobody is reading anywhere is said before a slipped deal in the first business listed.
     if (wantsAlerts && scope.team && !scope.storeId) {
       due.push(async () => {
-        const all = (await Promise.all(scope.businesses.map(signalsOf))).flatMap((s) => (s ? alertMessages(s, settings.metrics, date, timeZone) : []));
+        const product = await productName();
+        const all = (await Promise.all(scope.businesses.map(signalsOf))).flatMap((s) => (s ? alertMessages(s, settings.metrics, date, timeZone, product) : []));
         return all.sort((a, b) => ALERT_RANK[a.key.split(':')[1] as AlertKind] - ALERT_RANK[b.key.split(':')[1] as AlertKind]);
       });
       // Then what Haive's own agents newly found (deals gone quiet, customers at risk, calls to review…).
       const insights = this.insights;
-      if (insights) due.push(async () => insightMessages(await insights.list(caller, { status: 'open', limit: 50 }), settings.metrics, now));
+      if (insights) due.push(async () => insightMessages(await insights.list(caller, { status: 'open', limit: 50 }), settings.metrics, now, await productName()));
     }
 
     for (const next of due) {

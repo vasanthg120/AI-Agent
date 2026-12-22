@@ -10,7 +10,7 @@ import { FiTrendingUp, FiPackage, FiArrowUpRight, FiTarget, FiZap, FiHelpCircle,
 import type { IconType } from 'react-icons';
 import { AnimatedNumber, Badge, Card, EmptyState, Skeleton } from '@/components/ui';
 import { extractErrorMessage } from '@/utils/errors';
-import { formatINR as money } from '@/utils/currency';
+import { formatAmountIn } from '@/utils/currency';
 import {
   vendorProfitabilityService,
   type VendorCustomerCompareResult,
@@ -35,10 +35,31 @@ const STATUS_LABEL: Record<string, string> = {
 const EXCLUDED_LABEL: Record<CostingExclusion, string> = {
   processing: 'Still being read — not counted yet',
   extraction_failed: 'Could not be read — not counted',
+  amount_missing: 'No amount found — not counted until it is typed in',
   cancelled: 'Cancelled — not counted',
   currency_mismatch: 'Different currency from the quote — not counted',
   duplicate: 'Same bill uploaded twice — counted once',
 };
+
+// Why a quote is shown without a profit and outside the totals.
+const QUOTE_EXCLUDED_LABEL: Record<NonNullable<VendorProfitabilityTransactionRow['quoteExcludedReason']>, string> = {
+  not_approved: 'Not approved',
+  rejected: 'Rejected',
+  archived: 'Archived',
+  superseded: 'Replaced',
+};
+
+function ProfitCell({ row }: { row: VendorProfitabilityTransactionRow }) {
+  if (row.quoteExcludedReason) return <Badge variant="neutral">{QUOTE_EXCLUDED_LABEL[row.quoteExcludedReason]}</Badge>;
+  if (row.currencyMismatch) return <Badge variant="warning">Currency mismatch</Badge>;
+  if (row.profitAmount === null) return <Badge variant="warning">Cost not known yet</Badge>;
+  return (
+    <>
+      {formatAmountIn(row.profitAmount, row.quoteCurrency)}
+      {row.costStatus === 'incomplete' && <div className={panelStyles.invoiceMeta}>costs incomplete — will be lower</div>}
+    </>
+  );
+}
 
 function statusVariant(status: string): 'success' | 'warning' | 'danger' | 'neutral' {
   if (status === 'paid') return 'success';
@@ -121,17 +142,11 @@ export function VendorProfitabilitySection({ dateFrom, dateTo }: { dateFrom: str
     staleTime: 30_000,
   });
 
-  // AI Compare is still the older deal-based comparison (its python-agent
-  // payload/response shape is dealId-keyed) — fetched independently here,
-  // decoupled from the transaction table above, purely to resolve a
-  // human-readable deal name for the narrative below. Cheap and cached; the
-  // button itself only appears once there's at least one transaction row.
-  const { data: dealOverview } = useQuery({
-    queryKey: ['dash-vendor-profitability', filters],
-    queryFn: () => vendorProfitabilityService.getOverview(filters),
-    enabled: !!data && data.rows.length > 0,
-    staleTime: 30_000,
-  });
+  // AI Compare comments on the same rows as the table; each comment carries its row's id.
+  const transactionName = (id: string) => {
+    const row = data?.rows.find((r) => r.transactionId === id);
+    return row ? [row.customerName, row.customerQuoteNo && `quote ${row.customerQuoteNo}`].filter(Boolean).join(', ') || 'Customer quote' : 'A quote no longer in this period';
+  };
 
   const aiCompare = useMutation({
     mutationFn: () => vendorProfitabilityService.requestAiComparison(filters),
@@ -140,6 +155,22 @@ export function VendorProfitabilitySection({ dateFrom, dateTo }: { dateFrom: str
   });
 
   const hasRows = !!data && data.rows.length > 0;
+  const currency = data?.totals.currency ?? 'INR';
+  const money = (value: number) => formatAmountIn(value, currency);
+  // Other currencies stand beside the main one: they are never added to it.
+  const otherCurrencies = (field: 'customerQuoteAmount' | 'vendorInvoiceAmount' | 'profitAmount') =>
+    (data?.totalsByCurrency ?? [])
+      .filter((t) => t.currency !== currency)
+      .map((t) => `+ ${formatAmountIn(t[field], t.currency)}`)
+      .join(' ');
+  const quotes = (n: number, rest: string) => `${n} quote${n === 1 ? '' : 's'} ${rest}`;
+  const leftOut = data
+    ? [
+        data.incompleteCount > 0 && quotes(data.incompleteCount, 'with vendor costs still missing'),
+        data.notApprovedCount > 0 && quotes(data.notApprovedCount, 'the customer hasn’t approved'),
+        data.currencyMismatchCount > 0 && quotes(data.currencyMismatchCount, 'whose invoices are in another currency'),
+      ].filter((x): x is string => !!x)
+    : [];
 
   const visibleRows = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -164,9 +195,10 @@ export function VendorProfitabilitySection({ dateFrom, dateTo }: { dateFrom: str
 
   return (
     <div className={styles.tabContent}>
-      {data && data.currencyMismatchCount > 0 && (
+      {leftOut.length > 0 && <div className={biStyles.coverageNote}>Not in the totals: {leftOut.join(' · ')}.</div>}
+      {data && data.coverage.unlinked > 0 && (
         <div className={biStyles.coverageNote}>
-          {data.currencyMismatchCount} transaction(s) have mismatched currencies — flagged below and excluded from totals.
+          {data.coverage.unlinked} of {data.coverage.invoices} vendor invoices in this period aren’t linked to a customer quote, so no profit here includes them.
         </div>
       )}
 
@@ -178,19 +210,19 @@ export function VendorProfitabilitySection({ dateFrom, dateTo }: { dateFrom: str
             icon={FiTrendingUp}
             label="Customer quoted"
             value={<AnimatedNumber value={data.totals.customerQuoteAmount} format={money} />}
-            note={data.totals.customerQuoteAmount > 0 ? 'in this period' : 'no linked transactions'}
+            note={otherCurrencies('customerQuoteAmount') || (data.totals.customerQuoteAmount > 0 ? 'approved quotes with complete costs' : 'no complete, approved quotes yet')}
           />
           <StatCard
             icon={FiPackage}
             label="Vendor invoiced"
             value={<AnimatedNumber value={data.totals.vendorInvoiceAmount} format={money} />}
-            note={hasRows ? 'in this period' : 'awaiting linked invoices'}
+            note={otherCurrencies('vendorInvoiceAmount') || (hasRows ? 'for those quotes' : 'awaiting linked invoices')}
           />
           <StatCard
             icon={FiArrowUpRight}
             label="Profit"
             value={<AnimatedNumber value={data.totals.profitAmount} format={money} />}
-            note={hasRows ? 'quotes minus vendor invoices' : 'awaiting linked invoices'}
+            note={otherCurrencies('profitAmount') || (hasRows ? 'quotes minus vendor invoices' : 'awaiting linked invoices')}
           />
           <StatCard
             icon={FiTarget}
@@ -295,7 +327,7 @@ export function VendorProfitabilitySection({ dateFrom, dateTo }: { dateFrom: str
                         <td className={panelStyles.dealCell}>{r.customerName ?? '—'}</td>
                         <td>{r.customerQuoteNo ?? '—'}</td>
                         <td>
-                          {money(r.customerQuoteAmount)} {r.quoteCurrency !== 'INR' ? r.quoteCurrency : ''}
+                          {formatAmountIn(r.customerQuoteAmount, r.quoteCurrency)}
                         </td>
                         <td>
                           <ul className={panelStyles.invoiceList}>
@@ -311,7 +343,7 @@ export function VendorProfitabilitySection({ dateFrom, dateTo }: { dateFrom: str
                                   className={clsx(panelStyles.invoiceAmount, !inv.included && panelStyles.invoiceExcluded)}
                                   title={inv.excludedReason ? EXCLUDED_LABEL[inv.excludedReason] : undefined}
                                 >
-                                  {money(inv.vendorInvoiceAmount)} {inv.vendorCurrency !== 'INR' ? inv.vendorCurrency : ''}
+                                  {formatAmountIn(inv.vendorInvoiceAmount, inv.vendorCurrency)}
                                 </span>
                                 <button
                                   type="button"
@@ -328,13 +360,13 @@ export function VendorProfitabilitySection({ dateFrom, dateTo }: { dateFrom: str
                           </ul>
                         </td>
                         <td>
-                          {money(r.vendorInvoiceAmount)} {r.vendorCurrency !== 'INR' ? r.vendorCurrency : ''}
+                          {r.costStatus === 'none' ? '—' : formatAmountIn(r.vendorInvoiceAmount, r.vendorCurrency)}
                           {r.invoices.some((inv) => !inv.included) && (
                             <div className={panelStyles.invoiceMeta}>{r.invoices.filter((inv) => !inv.included).length} not counted</div>
                           )}
                         </td>
                         <td className={r.profitAmount !== null && r.profitAmount < 0 ? panelStyles.loss : undefined}>
-                          {r.currencyMismatch ? <Badge variant="warning">Currency mismatch</Badge> : money(r.profitAmount ?? 0)}
+                          <ProfitCell row={r} />
                         </td>
                         <td>
                           {r.profitMarginPct !== null ? (
@@ -375,7 +407,7 @@ export function VendorProfitabilitySection({ dateFrom, dateTo }: { dateFrom: str
                 <div key={f.dealId} className={biStyles.listItem}>
                   <div className={biStyles.listItemMain}>
                     <span className={biStyles.listItemTitle}>
-                      {dealOverview?.rows.find((r) => r.dealId === f.dealId)?.dealName ?? f.dealId}
+                      {transactionName(f.dealId)}
                     </span>
                     <span className={biStyles.listItemMeta}>{f.reason}</span>
                   </div>
@@ -390,7 +422,7 @@ export function VendorProfitabilitySection({ dateFrom, dateTo }: { dateFrom: str
                 <div key={n.dealId} className={biStyles.listItem}>
                   <div className={biStyles.listItemMain}>
                     <span className={biStyles.listItemTitle}>
-                      {dealOverview?.rows.find((r) => r.dealId === n.dealId)?.dealName ?? n.dealId}
+                      {transactionName(n.dealId)}
                     </span>
                     <span className={biStyles.listItemMeta}>{n.commentary}</span>
                   </div>

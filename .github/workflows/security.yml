@@ -1,0 +1,122 @@
+# Security checks on every pull request and push to main, and weekly (new advisories appear
+# for code that hasn't changed). Separate from deploy.yml so a finding is visible without
+# blocking an urgent fix; once the existing findings in docs/security/SECURITY_AUDIT.md are
+# triaged, make the jobs below required status checks for main (branch protection).
+#
+# Status: added 2026-12-16, not yet run on GitHub. See docs/security/SECURITY_TEST_REPORT.md.
+name: Security
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  schedule:
+    - cron: "17 3 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: security-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  secrets:
+    name: Secret scan (gitleaks)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0 # whole history: a secret removed later is still exposed
+      - uses: gitleaks/gitleaks-action@v2
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+  node-deps:
+    name: npm audit · ${{ matrix.app }}
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        app: [backend, frontend]
+    defaults:
+      run:
+        working-directory: ${{ matrix.app }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+      # Production dependencies only; fails on critical. Known remaining items need major
+      # upgrades (SECURITY_AUDIT.md D-1): lower the bar to "high" once those are done.
+      - run: npm audit --omit=dev --audit-level=critical
+
+  python-deps:
+    name: pip-audit · python-agent
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - run: pip install pip-audit
+      # The exact pins, without resolving the heavy ML tree.
+      - name: Audit pinned requirements
+        run: |
+          grep -v '^#' python-agent/requirements.txt | grep '==' | sed 's/\[standard\]//' > pinned.txt
+          pip-audit -r pinned.txt --no-deps --disable-pip
+
+  python-security-tests:
+    name: AI service · security tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      JWT_SECRET: ci-only-jwt-secret-ci-only-jwt-secret-00
+      PYTHONPATH: tests
+    defaults:
+      run:
+        working-directory: python-agent
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: python-agent/requirements.txt
+      - run: pip install -r requirements.txt pytest
+      - name: Outbound approval, token acceptance, encryption keyring, tenant isolation, knowledge audiences, mailbox paging
+        run: >-
+          python -m pytest -q
+          tests/test_outbound_action_approval.py
+          tests/test_agent_token_acceptance.py
+          tests/test_encryption_keyring.py
+          tests/test_organization_isolation.py
+          tests/test_mcp_role_authorization.py
+          tests/test_zapier_write_security.py
+          tests/test_dynamic_agents_tool_policy.py
+          tests/test_knowledge_access.py
+          tests/test_outlook_paging.py
+
+  sast:
+    name: Static analysis (Semgrep)
+    runs-on: ubuntu-latest
+    container:
+      image: semgrep/semgrep
+    steps:
+      - uses: actions/checkout@v5
+      # Findings are reported; review and tune before making this blocking.
+      - run: semgrep scan --config p/owasp-top-ten --config p/nodejs --config p/python --config p/secrets --error --severity ERROR || true
+
+  filesystem:
+    name: Trivy (dependencies, Dockerfiles, IaC)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: aquasecurity/trivy-action@0.33.1
+        with:
+          scan-type: fs
+          scanners: vuln,misconfig,secret
+          severity: CRITICAL,HIGH
+          ignore-unfixed: true
+          exit-code: "0" # report only until the baseline is triaged

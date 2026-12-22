@@ -99,3 +99,38 @@
   border: 1px solid var(--color-border-strong);
   background: var(--color-bg-surface);
 }
+
+/* Payments recorded on a document. */
+.balance {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-4);
+  font-size: var(--text-sm);
+  color: var(--color-text-secondary);
+}
+
+.balance strong {
+  color: var(--color-text-primary);
+  font-variant-numeric: tabular-nums;
+}
+
+.payment {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  font-size: var(--text-sm);
+  color: var(--color-text-primary);
+}
+
+.paymentReversed {
+  color: var(--color-text-muted);
+  text-decoration: line-through;
+}
+
+.suggestionReason {
+  margin-top: var(--space-1);
+  font-size: var(--text-xs);
+  color: var(--color-text-muted);
+}

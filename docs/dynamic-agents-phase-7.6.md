@@ -174,7 +174,7 @@ organization or execution id in its body is rejected, and a colleague's or anoth
 ## 7. CRM credentials: production blocker
 
 **Confirmed.** `todo_agent` and `eod_agent` (`app/agent/todo_eod.py`, `_gather`) run tools with no organization id.
-`prospectconnect.resolve_credentials(None)` then returns the global `.env` `CRM_BASE_URL` and `CRM_API_KEY`. Running
+`pantheras_crm.resolve_credentials(None)` then returns the global `.env` `CRM_BASE_URL` and `CRM_API_KEY`. Running
 the function with fake values showed a caller with no organization gets the global CRM, whoever the user is; a caller
 with an organization doesn't. So on a shared deployment with those set, any organization's To-Do or EOD run can read
 that one CRM. Nothing was changed.

@@ -55,11 +55,11 @@
 }
 
 .trendUp {
-  color: var(--color-success);
+  color: var(--color-success-ink);
 }
 
 .trendDown {
-  color: var(--color-danger);
+  color: var(--color-danger-ink);
 }
 
 .trendMeta {

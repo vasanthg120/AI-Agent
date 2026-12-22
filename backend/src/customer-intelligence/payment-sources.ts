@@ -7,6 +7,7 @@
 // Xero / Zoho Books / MYOB ledger payments are stored by accounting-payments.service.ts.
 
 import type { Connection } from 'mongoose';
+import { PANTHERAS_POS, PANTHERAS_POS_PAYMENTS } from '../pantheras-pos/pantheras-pos-payments';
 import type { SquarePaymentDetails } from '../square/square-payment-details';
 
 type Doc = Record<string, unknown>;
@@ -92,6 +93,46 @@ export const squarePaymentAdapter: PaymentSourceAdapter = {
   },
 };
 
+/** Pantheras POS: `pantheras_pos_payments`, written by pantheras-pos-sync.service.ts — the money received per POS quotation.
+ * Its quotation number is the exact reference that ties it to the quote. */
+export const pantherasPosPaymentAdapter: PaymentSourceAdapter = {
+  provider: PANTHERAS_POS,
+  async load(connection, organizationId) {
+    const docs = (await connection
+      .collection(PANTHERAS_POS_PAYMENTS)
+      .find(
+        { organizationId },
+        {
+          projection: {
+            providerPaymentId: 1, quotationNumber: 1, matchedEmailKey: 1, matchedPhoneKey: 1, amount: 1, currency: 1, paymentStatus: 1,
+            paymentDate: 1, refundedAmount: 1, paymentMethodType: 1, lastSyncedAt: 1,
+          },
+        },
+      )
+      .toArray()) as Doc[];
+    return docs.flatMap((doc): NormalizedPayment[] => {
+      const date = asDate(doc.paymentDate);
+      if (!date || !text(doc.currency)) return [];
+      return [
+        {
+          id: text(doc.providerPaymentId),
+          provider: PANTHERAS_POS,
+          amount: num(doc.amount),
+          currency: text(doc.currency),
+          status: text(doc.paymentStatus),
+          date,
+          refundedAmount: num(doc.refundedAmount),
+          paymentMethodType: text(doc.paymentMethodType) || undefined,
+          transactionReference: text(doc.quotationNumber) || undefined,
+          matchedEmailKey: text(doc.matchedEmailKey) || undefined,
+          matchedPhoneKey: text(doc.matchedPhoneKey) || undefined,
+          lastSyncedAt: asDate(doc.lastSyncedAt),
+        },
+      ];
+    });
+  },
+};
+
 /** Xero / Zoho Books / MYOB: `accounting_payment_transactions`, written by accounting-payments.service.ts (one record per
  * invoice allocation). The invoice number it was applied to is its exact reference, so it links to the quote/invoice/job
  * with that number through the same linkGatewayPayment as any gateway payment; the ledger's own payment reference is
@@ -139,7 +180,7 @@ export const accountingPaymentAdapter: PaymentSourceAdapter = {
 };
 
 /** Every adapter the reconciliation reads. Add a provider here; nothing else changes. */
-export const PAYMENT_SOURCE_ADAPTERS: PaymentSourceAdapter[] = [squarePaymentAdapter, accountingPaymentAdapter];
+export const PAYMENT_SOURCE_ADAPTERS: PaymentSourceAdapter[] = [squarePaymentAdapter, pantherasPosPaymentAdapter, accountingPaymentAdapter];
 
 /** All of an organization's payments from every registered source. A failing adapter never hides the others; its
  * failure is reported to the caller, never swallowed silently. */

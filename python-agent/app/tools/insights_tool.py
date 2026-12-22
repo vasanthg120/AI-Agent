@@ -13,7 +13,7 @@ from __future__ import annotations
 import json
 
 from app.memory.mongo_client import get_db
-from app.tools.team_visibility import viewer
+from app.tools.team_visibility import _oid, viewer
 
 SPEC = {
     "name": "business_insights",
@@ -41,6 +41,26 @@ SPEC = {
 }
 
 _RANK = {"critical": 0, "high": 1, "medium": 2, "low": 3}
+
+# Findings built from Finance / Vendor Profitability figures, and that page's
+# module: whole-business access (Revenue & Analytics) is not enough to see
+# them. The same list as backend/src/intelligence/insight-access.ts.
+RESTRICTED_KINDS = {"low_margin_quotes": "vendors", "overdue_bills": "finance"}
+
+
+def hidden_kinds(user_id: str) -> list[str]:
+    """The kinds of findings this person may not see: all restricted ones unless
+    they are an owner or admin, or were given that page."""
+    oid = _oid(user_id)
+    user = get_db().users.find_one({"_id": oid}, {"roles": 1, "permissions": 1}) if oid else None
+    if not user:
+        return sorted(RESTRICTED_KINDS)
+    roles = user.get("roles") or []
+    if "owner" in roles or "admin" in roles:
+        return []
+    permissions = user.get("permissions")
+    granted = permissions if isinstance(permissions, list) else []
+    return sorted(kind for kind, module in RESTRICTED_KINDS.items() if f"{module}:view" not in granted)
 
 
 def _filter(context: dict) -> dict | None:
@@ -81,6 +101,9 @@ def run(tool_input: dict, context: dict) -> str:
             default=str,
         )
 
+    hidden = hidden_kinds(context.get("user_id") or "")
+    if hidden and "subjectUserId" not in query:
+        query["kind"] = {"$nin": hidden}
     if tool_input.get("agent"):
         query["agent"] = tool_input["agent"]
     if action == "resolved":

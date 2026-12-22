@@ -110,7 +110,7 @@
 }
 
 .tilePast strong {
-  color: var(--color-danger);
+  color: var(--color-danger-ink);
 }
 
 /* Above the list: what the months on show add up to, and the controls to move through them. */

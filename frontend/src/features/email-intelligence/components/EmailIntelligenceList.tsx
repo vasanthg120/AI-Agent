@@ -117,7 +117,8 @@ export function EmailIntelligenceList({
             {/* At most three: where it stands, how soon, and anything unusual about it. */}
             <div className={styles.inboxBadges}>
               <Badge variant={state.variant}>{state.label}</Badge>
-              {pressing && <Badge variant={URGENCY_VARIANT[item.urgency]}>{URGENCY_LABEL[item.urgency]}</Badge>}
+              {item.overdue && <Badge variant="danger">Overdue</Badge>}
+              {pressing && !item.overdue && <Badge variant={URGENCY_VARIANT[item.urgency]}>{URGENCY_LABEL[item.urgency]}</Badge>}
               {answered &&
                 item.category &&
                 (item.category === 'waiting_for_customer' || item.category === 'follow_up_required') && (

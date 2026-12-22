@@ -106,7 +106,7 @@ export function AdminUsersManagementPage() {
                   <td>{account.name}</td>
                   <td>{account.email}</td>
                   <td>
-                    <Badge variant={account.active ? 'success' : 'neutral'}>{account.active ? 'active' : 'inactive'}</Badge>
+                    <Badge variant={account.active ? 'success' : 'neutral'}>{account.active ? 'Active' : 'Inactive'}</Badge>
                   </td>
                   <td>
                     <Button

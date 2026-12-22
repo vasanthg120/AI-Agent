@@ -4,7 +4,8 @@
     <meta charset="UTF-8" />
     <!-- viewport-fit=cover: the Dialer draws to the screen edges and keeps its controls clear of notches itself (env(safe-area-inset-*)). -->
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-    <title>HaiVE Dialer</title>
+    <!-- Neutral until the app knows whose page this is (src/dialer/lib/brand.ts). -->
+    <title>Dialer</title>
     <meta name="description" content="Place recorded calls that Call Copilot transcribes, scores and summarises." />
     <link rel="manifest" href="/dialer/manifest.webmanifest" />
     <link rel="icon" type="image/svg+xml" href="/dialer/icons/icon.svg" />
@@ -37,7 +38,7 @@
   </head>
   <body>
     <div id="root"></div>
-    <noscript>HaiVE Dialer needs JavaScript turned on.</noscript>
+    <noscript>The Dialer needs JavaScript turned on.</noscript>
     <script type="module" src="/src/dialer/main.tsx"></script>
   </body>
 </html>

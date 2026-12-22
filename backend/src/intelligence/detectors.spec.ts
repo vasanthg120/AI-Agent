@@ -1,14 +1,19 @@
 import {
+  amountsByCurrency,
   BusinessRef,
   detectCallReviews,
   detectCallTrends,
   detectCustomers,
   detectDealRisks,
   detectInbox,
+  detectLowMargins,
+  detectOverdueBills,
   detectOverdueFollowUps,
   detectRevenuePace,
   detectSync,
+  OverdueBill,
   percentile,
+  QuoteMargin,
   PendingQuote,
   ReviewedCall,
 } from './detectors';
@@ -210,6 +215,93 @@ describe('detectOverdueFollowUps', () => {
     expect(insight.title).toBe('Ravi has 3 overdue follow-ups');
     expect(insight.evidence.map((e) => e.ref)).toEqual(['t1', 't2', 't0']);
     expect(insight.subjectUserId).toBe('u1');
+  });
+});
+
+describe('detectLowMargins', () => {
+  const quote = (id: string, quoteAmount: number, vendorCost: number, extra: Partial<QuoteMargin> = {}): QuoteMargin => ({
+    id,
+    label: `Q-${id}`,
+    customer: `Customer ${id}`,
+    currency: 'INR',
+    quoteAmount,
+    vendorCost,
+    profit: quoteAmount - vendorCost,
+    marginPct: Math.round(((quoteAmount - vendorCost) / quoteAmount) * 1000) / 10,
+    ...extra,
+  });
+
+  it('says nothing when every agreed quotation earns 5% or more', () => {
+    expect(detectLowMargins(business, [quote('a', 100_000, 95_000), quote('b', 100_000, 60_000)])).toEqual([]);
+  });
+
+  it('flags quotations under 5%, worst first, and a loss as high priority', () => {
+    const [insight] = detectLowMargins(business, [quote('ok', 100_000, 50_000), quote('thin', 100_000, 97_000), quote('loss', 50_000, 55_000)]);
+    expect(insight.kind).toBe('low_margin_quotes');
+    expect(insight.agent).toBe('finance');
+    expect(insight.priority).toBe('high');
+    expect(insight.title).toBe('2 agreed quotations earn less than 5% after vendor costs (1 at a loss)');
+    expect(insight.evidence.map((e) => e.ref)).toEqual(['loss', 'thin']);
+    expect(insight.evidence[0].value).toBe('-10.0% margin · quoted ₹50,000, vendor costs ₹55,000');
+    expect(insight.metrics).toEqual({ count: 2, lossCount: 1, lowestMarginPct: -10 });
+  });
+
+  it('is medium priority when nothing loses money, and shows each quotation in its own currency', () => {
+    const [insight] = detectLowMargins(business, [quote('usd', 1_000, 980, { currency: 'USD' })]);
+    expect(insight.priority).toBe('medium');
+    expect(insight.evidence[0].value).toContain('$1,000');
+  });
+
+  it('changes its fingerprint when a quotation starts losing money (a dismissed finding comes back)', () => {
+    const [before] = detectLowMargins(business, [quote('a', 100_000, 97_000)]);
+    const [after] = detectLowMargins(business, [quote('a', 100_000, 101_000)]);
+    expect(before.fingerprint).not.toBe(after.fingerprint);
+  });
+});
+
+describe('detectOverdueBills', () => {
+  const bill = (id: string, outstanding: number, dueDate?: string, extra: Partial<OverdueBill> = {}): OverdueBill => ({
+    id,
+    vendor: `Vendor ${id}`,
+    invoiceNumber: `INV-${id}`,
+    currency: 'INR',
+    outstanding,
+    dueDate,
+    paidAmountUnknown: false,
+    ...extra,
+  });
+
+  it('says nothing when no bill is owed', () => {
+    expect(detectOverdueBills(business, [], '2026-11-28')).toEqual([]);
+    expect(detectOverdueBills(business, [bill('a', 0, '2026-11-01')], '2026-11-28')).toEqual([]);
+  });
+
+  it('adds amounts only within a currency, oldest first, and is high priority past 30 days', () => {
+    const [insight] = detectOverdueBills(business, [bill('a', 10_000, '2026-11-20'), bill('b', 300, '2026-10-01', { currency: 'USD' }), bill('c', 5_000, '2026-11-25')], '2026-11-28');
+    expect(insight.kind).toBe('overdue_bills');
+    expect(insight.title).toBe('3 vendor bills are overdue: ₹15,000 and $300 still to pay');
+    expect(insight.priority).toBe('high');
+    expect(insight.evidence.map((e) => e.ref)).toEqual(['b', 'a', 'c']);
+    expect(insight.evidence[0].value).toBe('$300 owed · due 1 Oct (58 days late)');
+    expect(insight.metrics).toEqual({ count: 3, veryLateCount: 1 });
+  });
+
+  it('is medium when nothing is 30 days late, and less sure when a part payment has no amount', () => {
+    const [insight] = detectOverdueBills(business, [bill('a', 10_000, '2026-11-20', { paidAmountUnknown: true })], '2026-11-28');
+    expect(insight.priority).toBe('medium');
+    expect(insight.confidence).toBe(0.75);
+    expect(insight.whyItMatters).toContain('part-paid with no amount recorded');
+  });
+
+  it('lists a bill marked overdue without a due date, and never prices an unknown currency as another', () => {
+    const [insight] = detectOverdueBills(business, [bill('a', 700, undefined, { currency: 'UNKNOWN' })], '2026-11-28');
+    expect(insight.evidence[0].value).toBe('700 (no currency) owed · marked overdue, no due date');
+  });
+});
+
+describe('amountsByCurrency', () => {
+  it('totals per currency, largest first', () => {
+    expect(amountsByCurrency([{ currency: 'USD', value: 5 }, { currency: 'INR', value: 100 }, { currency: 'USD', value: 5 }])).toBe('₹100 and $10');
   });
 });
 

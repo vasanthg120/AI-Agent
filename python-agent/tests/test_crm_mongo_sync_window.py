@@ -257,7 +257,7 @@ class DiscoverSourceBusyCheckTests(unittest.TestCase):
         return {"_id": "src-1", "organizationId": "org-1", "label": "Hoops CRM", "provider": "hoops", "modules": [], "sync": {"window": HOOPS_TZ, **sync_overrides}}
 
     def _non_windowed_source(self, **sync_overrides):
-        return {"_id": "src-2", "organizationId": "org-1", "label": "Pantheras CRM", "provider": "prospectconnect", "modules": [], "sync": {**sync_overrides}}
+        return {"_id": "src-2", "organizationId": "org-1", "label": "Pantheras CRM", "provider": "pantheras", "modules": [], "sync": {**sync_overrides}}
 
     def _fake_adapter(self):
         adapter = MagicMock()

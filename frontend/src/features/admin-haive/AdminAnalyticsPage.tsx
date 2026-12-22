@@ -7,6 +7,7 @@ import { extractErrorMessage } from '@/utils/errors';
 import { AdminRangeControl } from './AdminRangeControl';
 import { AdminLineChart } from './components/AdminLineChart';
 import shared from './adminShared.module.css';
+import { formatCurrency } from '@/utils/format';
 
 const PIE_COLORS = ['#5b8def', '#4ade80', '#fbbf24', '#a78bfa', '#f87171', '#38bdf8'];
 
@@ -45,8 +46,8 @@ export function AdminAnalyticsPage() {
         </div>
       ) : (
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(160px, 1fr))', gap: 'var(--space-4)' }}>
-          <StatTile value={`$${metrics.mrrUsd.toFixed(2)}`} label="MRR" />
-          <StatTile value={`$${metrics.arrUsd.toFixed(2)}`} label="ARR" />
+          <StatTile value={formatCurrency(metrics.mrrUsd)} label="MRR" />
+          <StatTile value={formatCurrency(metrics.arrUsd)} label="ARR" />
           <StatTile value={metrics.activeCount} label="Active Subscriptions" />
           <StatTile value={metrics.trialingCount} label="Trialing" />
           <StatTile value={`${metrics.churnRatePct}%`} label="Churn Rate" />
@@ -56,7 +57,7 @@ export function AdminAnalyticsPage() {
 
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(360px, 1fr))', gap: 'var(--space-5)' }}>
         <SectionCard title="Revenue">
-          {loading || !analytics ? <Skeleton height={220} /> : <AdminLineChart data={analytics.revenueSeries} color="#5b8def" valueFormatter={(v) => `$${v.toFixed(0)}`} />}
+          {loading || !analytics ? <Skeleton height={220} /> : <AdminLineChart data={analytics.revenueSeries} color="#5b8def" valueFormatter={(v) => `$${Math.round(v).toLocaleString('en-US')}`} />}
         </SectionCard>
         <SectionCard title="Credits Sold vs Consumed">
           {loading || !analytics ? <Skeleton height={220} /> : <AdminLineChart data={analytics.creditUsageSeries} color="#4ade80" />}

@@ -7,7 +7,7 @@ import {
   Optional,
 } from '@nestjs/common';
 import { InjectConnection, InjectModel } from '@nestjs/mongoose';
-import { Connection, FilterQuery, Model } from 'mongoose';
+import { Connection, FilterQuery, isValidObjectId, Model } from 'mongoose';
 import { JOBS_COLLECTION } from '../customer-intelligence/customer-directory.service';
 import { VendorsService } from '../vendors/vendors.service';
 import { QuoteGridFsService } from './quote-gridfs.service';
@@ -428,6 +428,26 @@ export class QuotesService {
       .sort({ createdAt: -1 })
       .limit(10)
       .exec();
+  }
+
+  /** The organization's quotes whose number is any of these (case ignored), newest first. */
+  async findByQuoteNumbers(organizationId: string, quoteNumbers: string[]): Promise<QuoteDocument[]> {
+    const wanted = [...new Set(quoteNumbers.map((n) => n.trim()).filter(Boolean))].slice(0, 30);
+    if (!wanted.length) return [];
+    const pattern = `^(?:${wanted.map((n) => n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|')})$`;
+    return this.quoteModel.find({ organizationId, quoteNumber: { $regex: pattern, $options: 'i' } }).sort({ createdAt: -1 }).limit(20).exec();
+  }
+
+  /** The organization's quotes with these ids (others and invalid ids are ignored), in the order given. */
+  async findByIds(organizationId: string, ids: string[]): Promise<QuoteDocument[]> {
+    const valid = ids.filter((id) => isValidObjectId(id));
+    if (!valid.length) return [];
+    const found = await this.quoteModel.find({ organizationId, _id: { $in: valid } }).exec();
+    const byId = new Map(found.map((q) => [q._id.toString(), q]));
+    return valid.flatMap((id) => {
+      const q = byId.get(id);
+      return q ? [q as QuoteDocument] : [];
+    });
   }
 
   async getOne(organizationId: string, id: string, storeConstraint?: string, ownerConstraint?: string): Promise<QuoteDocument> {

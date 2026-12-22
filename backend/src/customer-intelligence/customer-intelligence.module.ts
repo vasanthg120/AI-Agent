@@ -9,6 +9,7 @@ import { CloudFilesModule } from '../cloud-files/cloud-files.module';
 import { GridFsService } from '../common/gridfs/gridfs.service';
 import { Decoration, DecorationSchema } from '../crm/schemas/decoration.schema';
 import { IntegrationsModule } from '../integrations/integrations.module';
+import { PantherasPosModule } from '../pantheras-pos/pantheras-pos.module';
 import { SquareModule } from '../square/square.module';
 import { UsersModule } from '../users/users.module';
 import { VendorsModule } from '../vendors/vendors.module';
@@ -56,6 +57,8 @@ import { TeamScopeModule } from '../team-activity/team-scope.module';
     // own squareSource()/sync() handling. One-directional (square.module.ts
     // never imports this module back), same safety shape as XeroModule above.
     SquareModule,
+    // Pantheras POS payments, the same way.
+    PantherasPosModule,
     ChatModule,
     IntegrationsModule,
     TeamScopeModule,

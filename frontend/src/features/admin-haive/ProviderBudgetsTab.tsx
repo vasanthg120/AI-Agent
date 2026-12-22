@@ -32,8 +32,8 @@ function BudgetCard({ budget, busy, onToggle, onRemove }: {
       <div className={`${styles.row} ${styles.between}`}>
         <span className={styles.title}>{budget.scopeId} · {budget.period}</span>
         <span className={styles.row}>
-          {!budget.enabled && <Badge>off</Badge>}
-          <Badge variant={budget.hardLimit ? 'accent' : 'neutral'}>{budget.hardLimit ? 'hard limit' : 'alert only'}</Badge>
+          {!budget.enabled && <Badge>Off</Badge>}
+          <Badge variant={budget.hardLimit ? 'accent' : 'neutral'}>{budget.hardLimit ? 'Hard limit' : 'Alert only'}</Badge>
         </span>
       </div>
       <span className={styles.muted}>

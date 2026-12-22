@@ -521,7 +521,7 @@
 .turnSeek:hover,
 .turnSeek:focus-visible {
   background: var(--color-accent);
-  color: #fff;
+  color: var(--color-accent-contrast);
   outline: none;
 }
 
@@ -538,7 +538,7 @@
 
 .turnActive .turnTime {
   background: var(--color-accent);
-  color: #fff;
+  color: var(--color-accent-contrast);
 }
 
 .mark {
@@ -560,4 +560,31 @@
   .copyButton {
     opacity: 1;
   }
+}
+
+/* What is missing from a call (no summary, lost audio). */
+.notices {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.notice {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 14px;
+  border: 1px solid var(--color-warning);
+  border-radius: 10px;
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.notice > svg {
+  flex-shrink: 0;
+  color: var(--color-warning);
+}
+
+.notice > span {
+  flex: 1;
 }

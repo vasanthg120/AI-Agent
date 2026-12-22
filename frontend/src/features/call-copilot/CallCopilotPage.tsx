@@ -62,6 +62,7 @@ export function CallCopilotPage() {
     recommendations,
     sentiment,
     warning,
+    online,
     error,
     summary,
     coaching,
@@ -91,6 +92,12 @@ export function CallCopilotPage() {
     if (status === 'ended') setSummaryOpen(true);
   }, [status]);
 
+  // The call could not start or go on: the microphone goes off with it.
+  useEffect(() => {
+    if (status === 'error') void recording.stop();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [status]);
+
   // Never leave a mic hot if the user navigates away mid-call.
   useEffect(() => {
     return () => {
@@ -117,7 +124,8 @@ export function CallCopilotPage() {
     // to unwind an already-started session at that point.
     const micError = await recording.start();
     if (micError) return;
-    startCall({ dealId: customer?.dealId, contextQuery: customer?.label ?? 'sales call' });
+    // The chosen customer is named by id; the server never looks for one by a similar name.
+    startCall({ dealId: customer?.dealId });
   };
 
   const handleEnd = () => {
@@ -209,7 +217,7 @@ export function CallCopilotPage() {
                   recommendations={recommendations}
                   sentiment={sentiment}
                   contextBlob={contextBlob}
-                  warning={warning}
+                  warning={online ? warning : 'You’re offline. Recording continues, and the audio is sent as soon as the connection is back.'}
                   customerLabel={customer?.label}
                   dealId={customer?.dealId}
                   languageLabel={languageLabel}
@@ -246,6 +254,8 @@ export function CallCopilotPage() {
           coachingPending={status === 'ended' && !coaching}
           coaching={coaching ?? undefined}
           onCoachingGenerated={(report) => useCallSessionStore.setState({ coaching: report })}
+          missingParts={summary?.missingParts}
+          onSummaryRetried={(result) => useCallSessionStore.setState({ summary: result })}
         />
 
         <CallSessionViewer

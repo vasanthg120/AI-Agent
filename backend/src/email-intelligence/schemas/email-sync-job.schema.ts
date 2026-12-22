@@ -78,6 +78,17 @@ export class EmailSyncJob {
   @Prop()
   error?: string;
 
+  // Refreshed while the run is alive, so a long run is told apart from a crashed one.
+  @Prop()
+  heartbeatAt?: Date;
+
+  // Pages of received mail read, and how far the mailbox was read by the end.
+  @Prop()
+  pagesRead?: number;
+
+  @Prop()
+  coveredThrough?: Date;
+
   // The start of the mailbox window this run read.
   @Prop()
   windowStart?: Date;

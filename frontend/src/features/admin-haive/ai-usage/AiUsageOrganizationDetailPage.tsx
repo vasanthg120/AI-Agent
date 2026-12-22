@@ -9,6 +9,7 @@ import { extractErrorMessage } from '@/utils/errors';
 import { formatFullDate } from '@/utils/date';
 import { ADMIN_ROUTES } from '@/constants/routes';
 import shared from '../adminShared.module.css';
+import { statusLabel } from '@/utils/format';
 
 const DAYS = 30;
 
@@ -55,7 +56,7 @@ export function AiUsageOrganizationDetailPage() {
           <div className={shared.headerRow}>
             <div>
               <h1 className={shared.pageTitle}>{detail.organizationName}</h1>
-              <p className={shared.pageSubtitle}>AI usage over the last {DAYS} days {detail.status && <Badge variant={detail.status === 'active' ? 'success' : 'neutral'}>{detail.status}</Badge>}</p>
+              <p className={shared.pageSubtitle}>AI usage over the last {DAYS} days {detail.status && <Badge variant={detail.status === 'active' ? 'success' : 'neutral'}>{statusLabel(detail.status)}</Badge>}</p>
             </div>
             <Button size="sm" variant="outline" leftIcon={<FiDownload />} loading={exporting} onClick={() => void handleExport()}>
               Export Users CSV

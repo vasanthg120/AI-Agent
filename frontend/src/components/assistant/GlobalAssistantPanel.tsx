@@ -15,6 +15,7 @@ import { ChatInput } from '@/features/chat/components/ChatInput';
 import type { ChatMessage } from '@/types';
 import { extractErrorMessage } from '@/utils/errors';
 import { assistantVoice } from './AssistantVoice';
+import { BrandSymbol } from '@/features/branding/BrandSymbol';
 import { HaiveStage } from './HaiveStage';
 import { BriefingCard, DEFAULT_QUESTIONS, STATUS_TEXT, SuggestedQuestions, VoiceControls } from './AssistantBriefing';
 import styles from './GlobalAssistantPanel.module.css';
@@ -85,7 +86,7 @@ export function GlobalAssistantPanel({ expanded, onToggleExpand }: { expanded: b
       <div className={styles.header}>
         <span className={styles.headerTitle}>
           <span className={clsx(styles.headerLogo, styles[`logo_${voiceState}`])}>
-            <img src="/haive-logo.png" alt="" className={styles.headerIcon} />
+            <BrandSymbol className={styles.headerIcon} />
           </span>
           <span className={styles.headerText}>
             Haive
@@ -126,7 +127,7 @@ export function GlobalAssistantPanel({ expanded, onToggleExpand }: { expanded: b
         ) : (
           <div className={styles.welcome}>
             <div>
-              <div className={styles.welcomeTitle}>Hi {user?.firstName ?? 'there'}</div>
+              <div className={styles.welcomeTitle}>Hi {[user?.firstName, user?.lastName].filter(Boolean).join(' ') || 'there'}</div>
               <p className={styles.welcomeSubtitle}>
                 {voiceEnabled ? 'Ask me anything about your business — tap the mic and speak, or type.' : 'Ask me anything about your business.'}
               </p>

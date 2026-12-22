@@ -77,7 +77,7 @@ export const SETTINGS_NAV: SettingsNavGroup[] = [
         module: 'branding',
         hint: 'Brand, industry, AI & domains',
         summary:
-          'Your logo, colours and name across the app, your industry setup, how your AI agents speak, custom domains and branded email — drafted, previewed and published.',
+          'Your logo, colours and name across the app, your industry setup, how your AI agents speak, custom domains and branded email.',
         keywords: ['brand', 'branding', 'white label', 'white-label', 'logo', 'colour', 'color', 'theme', 'domain', 'industry', 'co-brand', 'favicon', 'email', 'ai'],
         requireRoles: ['owner', 'admin'],
       },

@@ -7,6 +7,45 @@ export type FinanceDocumentDocument = FinanceDocument & Document<Types.ObjectId>
 // (owner/admin only) already means every viewer sees the whole org, so
 // there's no narrower scope to attach. A store-scoped view is a deliberate
 // deferral, not an oversight.
+// One entry in a document's payment history. Entries are only ever added: a
+// mistake is corrected with a 'reversal', so the history always adds up to
+// amountPaid / amountCredited.
+@Schema({ _id: true })
+export class FinancePaymentEntry {
+  _id: Types.ObjectId;
+
+  @Prop({ enum: ['payment', 'credit', 'reversal'], required: true })
+  kind: 'payment' | 'credit' | 'reversal';
+
+  @Prop({ required: true })
+  amount: number;
+
+  // "YYYY-MM-DD"
+  @Prop({ required: true })
+  paidOn: string;
+
+  @Prop()
+  method?: string;
+
+  @Prop()
+  reference?: string;
+
+  // kind 'reversal': the entry it takes back.
+  @Prop()
+  reversesPaymentId?: string;
+
+  // Sent by the client with the request: the same key is the same payment.
+  @Prop()
+  idempotencyKey?: string;
+
+  @Prop()
+  recordedBy?: string;
+
+  @Prop()
+  recordedAt: Date;
+}
+export const FinancePaymentEntrySchema = SchemaFactory.createForClass(FinancePaymentEntry);
+
 @Schema({ timestamps: true, collection: 'finance_documents' })
 export class FinanceDocument {
   @Prop({ required: true, index: true })
@@ -131,6 +170,29 @@ export class FinanceDocument {
   @Prop({ enum: ['paid', 'pending', 'overdue', 'partially_paid', 'cancelled'], default: 'pending', index: true })
   paymentStatus: 'paid' | 'pending' | 'overdue' | 'partially_paid' | 'cancelled';
 
+  // paymentStatus above is what the document or a person said; whether it is
+  // overdue today, and what is still owed, is worked out from the fields below
+  // and the due date (finance-calculations.ts).
+  //
+  // A credit note takes its amount off the totals instead of adding to them.
+  @Prop({ enum: ['invoice', 'credit_note'], default: 'invoice' })
+  documentKind: 'invoice' | 'credit_note';
+
+  // Unset = nobody has said (documents from before this field existed).
+  @Prop()
+  amountPaid?: number;
+
+  // Taken off what is owed without money changing hands (a vendor credit).
+  @Prop()
+  amountCredited?: number;
+
+  @Prop({ type: [FinancePaymentEntrySchema], default: [] })
+  payments: FinancePaymentEntry[];
+
+  // Fields a person corrected: reading the file again never overwrites them.
+  @Prop({ type: [String], default: [] })
+  correctedFields: string[];
+
   // AI-classified, plain string.
   @Prop({ index: true })
   expenseCategory?: string;
@@ -147,14 +209,18 @@ export class FinanceDocument {
   @Prop({ type: [String], default: [] })
   inconsistencyNotes: string[];
 
-  // ---- Phase 10b forward-pointers: land now, unpopulated until 10b's
-  // duplicate-detection logic ships — same pattern as Deal.lostReason/
-  // lostReasonSource landing in 9a ahead of 9b's UI/inference. ----
+  // Not written any more, and never read: whether a document repeats another is
+  // worked out from all of them (finance-duplicates.ts) and sent under these two
+  // names. Kept so documents that have them stay valid.
   @Prop({ default: false, index: true })
   possibleDuplicate: boolean;
 
   @Prop()
   duplicateOfDocumentId?: string;
+
+  // A person looked and said it is a different bill: it counts again.
+  @Prop({ default: false })
+  duplicateDismissed: boolean;
 
   // ---- RAG linkage ----
   @Prop()

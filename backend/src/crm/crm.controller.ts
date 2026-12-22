@@ -8,7 +8,7 @@ import { Permission } from '../common/permissions/permission.decorator';
 /**
  * Native CRM bridge — the exact route paths and request/response shapes
  * python-agent's crm_*_tool.py files already call against an external CRM
- * (see prospectconnect.py's native fallback). Every request body here is
+ * (see pantheras_crm.py's native fallback). Every request body here is
  * shaped by that pre-existing external contract, not by our own conventions
  * (mixed snake_case/camelCase, nested `data` objects) — bodies are read as
  * plain objects (untyped `Object` params skip the global ValidationPipe's

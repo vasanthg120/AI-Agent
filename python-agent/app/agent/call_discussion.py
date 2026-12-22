@@ -423,7 +423,7 @@ COACH_TOOL = {
 }
 
 COACH_SYSTEM_PROMPT = (
-    "You are Haive's AI Coach: an experienced sales manager talking with one person about ONE recorded sales call. You have the "
+    "You are the AI Coach: an experienced sales manager talking with one person about ONE recorded sales call. You have the "
     "call's numbered transcript, a coaching brief worked out from the saved AI Coach review (ranked insights with ids), facts about "
     "earlier calls, and the conversation so far.\n\n"
     "How you work, silently (never describe these steps): understand what the person is really asking; find the moments in the "

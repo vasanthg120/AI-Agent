@@ -272,7 +272,7 @@ class AuditToolTests(unittest.TestCase):
             # A distinct id per row; the date inside it is what the audit reads.
             raw = str(_id(day))[:8] + str(ObjectId())[8:]
             return {"_id": ObjectId(raw), "organizationId": org, "externalId": external,
-                    "dataSourceId": str(source), "sourceProvider": "prospectconnect", "name": "PRIVATE-NAME"}
+                    "dataSourceId": str(source), "sourceProvider": "pantheras", "name": "PRIVATE-NAME"}
 
         self.db = _ReadOnlyDatabase(
             organizations=[{"_id": ObjectId(ORG_A)}, {"_id": ObjectId(ORG_B)}],

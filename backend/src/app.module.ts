@@ -41,6 +41,7 @@ import { ZohoBooksModule } from './zohobooks/zohobooks.module';
 import { XeroModule } from './xero/xero.module';
 import { SquareModule } from './square/square.module';
 import { HubspotModule } from './hubspot/hubspot.module';
+import { PantherasPosModule } from './pantheras-pos/pantheras-pos.module';
 import { LangfuseModule } from './langfuse/langfuse.module';
 import { ZohoPayrollModule } from './zohopayroll/zohopayroll.module';
 import { MyobModule } from './myob/myob.module';
@@ -81,6 +82,7 @@ import { LiveDataModule } from './live-data/live-data.module';
 import { BrandingModule } from './branding/branding.module';
 import { PartnersModule } from './partners/partners.module';
 import { PartnerAdminModule } from './partner-admin/partner-admin.module';
+import { ContactModule } from './contact/contact.module';
 import { HealthController } from './health/health.controller';
 import { ModulePermissionInterceptor } from './common/permissions/module-permission.interceptor';
 
@@ -138,6 +140,7 @@ import { ModulePermissionInterceptor } from './common/permissions/module-permiss
     XeroModule,
     SquareModule,
     HubspotModule,
+    PantherasPosModule,
     MyobModule,
     SalesforceModule,
     LangfuseModule,
@@ -179,6 +182,8 @@ import { ModulePermissionInterceptor } from './common/permissions/module-permiss
     BrandingModule,
     PartnersModule,
     PartnerAdminModule,
+    // The public website's Contact Us form (no sign-in).
+    ContactModule,
   ],
   controllers: [HealthController],
   providers: [

@@ -1,6 +1,7 @@
 from qdrant_client.http import models as qmodels
 
 from app.rag import hybrid_search
+from app.rag.knowledge_access import CUSTOMER_SAFE, Purpose, knowledge_filter, log_blocked
 
 
 def _document_filter(user_id: str, organization_id: str | None = None) -> qmodels.Filter | None:
@@ -59,27 +60,19 @@ def retrieve_finance_documents_as_context(query: str, organization_id: str, top_
     return "\n\n".join(f"[{h['filename']}] {h['text']}" for h in hits)
 
 
-def _business_knowledge_filter(organization_id: str) -> qmodels.Filter:
-    # Org-wide, not per-uploader-private — same reasoning as
-    # _finance_document_filter above: a catalog/SOP/business profile is an
-    # organizational asset multiple people in one org legitimately need.
-    return qmodels.Filter(
-        must=[
-            qmodels.FieldCondition(
-                key="source_type",
-                match=qmodels.MatchAny(any=["business_knowledge_document", "business_profile"]),
-            ),
-            qmodels.FieldCondition(key="organization_id", match=qmodels.MatchValue(value=organization_id)),
-        ]
-    )
+def retrieve_business_knowledge(query: str, organization_id: str, top_k: int = 5, *, purpose: Purpose, user_id: str = "") -> list[dict]:
+    """Business Knowledge passages. `purpose` has no default on purpose: every caller says whether
+    the result is for an employee or ends up in front of a customer (see app.rag.knowledge_access)."""
+    hits = hybrid_search.search(query, knowledge_filter(organization_id, purpose=purpose, user_id=user_id), top_k=top_k)
+    if purpose == "customer":
+        log_blocked(query, organization_id, purpose=purpose, user_id=user_id)
+        # The filter already did this; a label that slipped past it still isn't quoted to a customer.
+        hits = [h for h in hits if h.get("audience") in CUSTOMER_SAFE]
+    return hits
 
 
-def retrieve_business_knowledge(query: str, organization_id: str, top_k: int = 5) -> list[dict]:
-    return hybrid_search.search(query, _business_knowledge_filter(organization_id), top_k=top_k)
-
-
-def retrieve_business_knowledge_as_context(query: str, organization_id: str, top_k: int = 5) -> str:
-    hits = retrieve_business_knowledge(query, organization_id, top_k=top_k)
+def retrieve_business_knowledge_as_context(query: str, organization_id: str, top_k: int = 5, *, purpose: Purpose, user_id: str = "") -> str:
+    hits = retrieve_business_knowledge(query, organization_id, top_k=top_k, purpose=purpose, user_id=user_id)
     if not hits:
         return ""
     return "\n\n".join(f"[{h['filename']}] {h['text']}" for h in hits)

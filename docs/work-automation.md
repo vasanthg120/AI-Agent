@@ -14,7 +14,7 @@ Status words used here, strictly:
 
 | Source | Status | What it reads / why not |
 |---|---|---|
-| Pantheras CRM (`prospectconnect`) | Implemented · Mocked · Real MongoDB (seeded data) | Deals and quotes owned by an employee (`Deal.ownerId`, `Quote.ownerUserId`, set by verified Deal Assignment mappings). Never matched by name. Not run against a live Pantheras account. |
+| Pantheras CRM (`pantheras`) | Implemented · Mocked · Real MongoDB (seeded data) | Deals and quotes owned by an employee (`Deal.ownerId`, `Quote.ownerUserId`, set by verified Deal Assignment mappings). Never matched by name. Not run against a live Pantheras account. |
 | Hoops CRM | Implemented · Mocked · Real MongoDB (seeded data) | Same adapter, `sourceProvider: hoops`. Not run against a live Hoops account. |
 | Outlook email (Email Intelligence) | Implemented · Mocked · Real MongoDB (seeded data) | Unanswered customer emails the existing AI classified as needing a company reply, and follow-up reminders. Closed only by a recorded reply. |
 | Gmail | Implemented · Mocked (python logic + adapter) | `gmail.readonly` + `gmail.send` are enough for threads, labels and snippets. Automated mail is dropped by headers/labels, the rest goes through a strict AI check (nothing is proposed if the AI is down). Closed only when the employee sent a later message in the thread. **No Gmail account is connected in this environment, so it has never run against real Gmail.** Off by default (enable "gmail" under Settings → Work automation). AI classification is not billed per call yet. |

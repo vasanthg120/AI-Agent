@@ -20,6 +20,8 @@ export function InboxAgentPanel({
   onOpenBox,
   onFollowUps,
   onRetry,
+  onRetryUnstored,
+  retryingUnstored,
   retrying,
 }: {
   syncState?: EmailSyncState;
@@ -29,12 +31,16 @@ export function InboxAgentPanel({
   onOpenBox: (box: InboxBox) => void;
   onFollowUps: () => void;
   onRetry: () => void;
+  onRetryUnstored: () => void;
+  retryingUnstored: boolean;
   retrying: boolean;
 }) {
   const health = syncState?.health;
   const failing = health?.status === 'failing';
   const lastRead = syncState?.lastSyncedAt ?? health?.lastSuccessAt;
   const boxes = counts?.boxes;
+  const catchingUp = failing ? null : syncState?.catchingUp;
+  const unstored = syncState?.unstored?.count ?? 0;
   const total = boxes ? Object.values(boxes).reduce((sum, n) => sum + n, 0) : 0;
   const junk = boxes?.junk ?? 0;
   const answered = (boxes?.replied ?? 0) + (boxes?.awaiting_customer ?? 0);
@@ -71,6 +77,30 @@ export function InboxAgentPanel({
             </span>
           </div>
           <Button type="button" size="sm" variant="secondary" leftIcon={<FiRefreshCw />} loading={retrying} onClick={onRetry}>
+            Try again now
+          </Button>
+        </div>
+      )}
+
+      {catchingUp && (
+        <div className={styles.notice} role="status">
+          Catching up on older mail: read up to {dayjs(catchingUp.readThrough).format('D MMM YYYY, h:mm A')}
+          {catchingUp.stored > 0 ? `, ${n(catchingUp.stored)} emails saved so far` : ''}. It continues by itself.
+        </div>
+      )}
+
+      {unstored > 0 && (
+        <div className={styles.alert} role="alert">
+          <div className={styles.alertText}>
+            <strong>
+              {n(unstored)} email{unstored === 1 ? '' : 's'} could not be saved
+            </strong>
+            <span>
+              {syncState?.unstored?.oldestAt ? `The oldest arrived ${dayjs(syncState.unstored.oldestAt).format('D MMM, h:mm A')}. ` : ''}
+              {syncState?.unstored?.givenUp === unstored ? 'Automatic tries have stopped.' : 'It is tried again by itself.'} The mail is still in Outlook.
+            </span>
+          </div>
+          <Button type="button" size="sm" variant="secondary" leftIcon={<FiRefreshCw />} loading={retryingUnstored} onClick={onRetryUnstored}>
             Try again now
           </Button>
         </div>

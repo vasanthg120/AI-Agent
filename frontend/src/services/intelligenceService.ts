@@ -12,7 +12,7 @@ export type InsightStatus = 'open' | 'resolved' | 'dismissed';
 export interface Evidence {
   label: string;
   value: string;
-  source: 'deals' | 'quotes' | 'emails' | 'calls' | 'tasks' | 'sync' | 'revenue';
+  source: 'deals' | 'quotes' | 'emails' | 'calls' | 'tasks' | 'sync' | 'revenue' | 'finance';
   link?: string;
   ref?: string;
   at?: number | null;

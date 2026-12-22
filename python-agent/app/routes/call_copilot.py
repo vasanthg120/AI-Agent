@@ -77,6 +77,8 @@ def _record_speech(user: dict, service: str, audio_bytes: int, *, success: bool,
 class ContextRequest(BaseModel):
     sessionId: str
     query: str
+    # The backend reads the picked customer itself, by id, and asks here only for Business Knowledge.
+    source: Literal["all", "business_knowledge"] = "all"
     dealId: str | None = None
     contactId: str | None = None
 
@@ -93,7 +95,7 @@ def get_context(body: ContextRequest, user: dict = Depends(get_current_user)):
     same as this tool's own docstring already documents it's built for),
     which already merges CRM + shared documents + business knowledge +
     Mem0 memory into one context blob."""
-    tool_input = {"query": body.query, "source": "all"}
+    tool_input = {"query": body.query, "source": body.source}
     context = {"user_id": user["sub"], "organization_id": user.get("organizationId")}
     if governance_config.ENABLED:
         from app.agent.governance import gate
@@ -365,6 +367,7 @@ def evaluate(body: EvaluateRequest, user: dict = Depends(get_current_user)) -> d
         body.summary,
         organization_id=user.get("organizationId"),
         user_id=user["sub"],
+        **attribution.from_token(user),
     )
     return {"evaluation": evaluation, **legacy_fields(evaluation)}
 
@@ -473,6 +476,7 @@ def voice_script(body: VoiceScriptRequest, user: dict = Depends(get_current_user
                 [s.model_dump() for s in body.sections],
                 organization_id=user.get("organizationId"),
                 user_id=user["sub"],
+                **attribution.from_token(user),
             )
         except Exception as exc:  # noqa: BLE001 - worded for the person; the cause is logged
             logger.warning("Coach narration %s for session %s failed: %s", body.languageCode, body.sessionId, exc)

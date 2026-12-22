@@ -16,6 +16,9 @@ class Settings:
     # jwt_secret when unset, same fallback the Node side uses, so the two
     # stay compatible even if only one side sets this explicitly.
     encryption_key: str = os.environ.get("ENCRYPTION_KEY", "")
+    # Earlier ENCRYPTION_KEY values (comma separated), read-only, for data
+    # written before a key rotation. Same value as the backend's.
+    encryption_key_previous: str = os.environ.get("ENCRYPTION_KEY_PREVIOUS", "")
 
     # No anthropic_api_key field — the Anthropic API key is no longer read
     # from the environment at all. It's a platform-wide credential stored

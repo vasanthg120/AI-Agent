@@ -143,6 +143,54 @@ def _received(token: str, date_filter: str, top: int, max_items: int) -> tuple[l
         return _walk("/me/mailFolders/inbox/messages", token, params, max_items)
     messages, truncated = _walk("/me/messages", token, params, max_items)
     return [m for m in messages if m.get("parentFolderId") not in not_inbound and not m.get("isDraft")], truncated
+
+
+def _one_page(path: str, token: str, field: str, since: str, until: str | None, select: str, limit: int, cursor: str | None) -> dict:
+    """One page of a folder, OLDEST first, for a sync that remembers how far it
+    got. `through` is the time of the last message on the page (before any
+    filtering): everything up to it has been handed over, so the next page can
+    be asked for by time, which stays right when messages are deleted or moved
+    in between. `nextCursor` (Graph's own link) is only needed when one page
+    was not enough to get past a single instant."""
+    params = {
+        "$filter": f"{field} ge {since}" + (f" and {field} lt {until}" if until else ""),
+        "$select": select,
+        "$orderby": f"{field} asc",
+        "$top": max(1, min(limit, 500)),
+    }
+    try:
+        try:
+            messages, cursor_next = ms_graph.graph_get_page(path, token, {**params, "$expand": _REPLY_HEADERS_EXPAND}, cursor)
+        except HTTPError as exc:
+            # The same fallback as _walk: a mailbox that refuses the reply headers is read without them.
+            if cursor or exc.response is None or exc.response.status_code != 400:
+                raise
+            messages, cursor_next = ms_graph.graph_get_page(path, token, params, None)
+    except ms_graph.CursorExpired:
+        return {"messages": [], "cursorExpired": True, "nextCursor": None, "through": None}
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from exc
+    return {
+        "messages": messages,
+        "cursorExpired": False,
+        "nextCursor": cursor_next,
+        "through": messages[-1].get(field) if messages else None,
+    }
+
+
+def _received_page(token: str, since: str, limit: int, cursor: str | None) -> dict:
+    """_received, one page at a time."""
+    not_inbound = set(ms_graph.folder_ids(token).values())
+    path = "/me/messages" if not_inbound else "/me/mailFolders/inbox/messages"
+    if cursor and not cursor.startswith(f"{ms_graph.GRAPH_BASE}{path}?") and cursor.startswith(f"{ms_graph.GRAPH_BASE}/"):
+        # A link from before the folder list could (or could not) be read: start that instant again.
+        return {"messages": [], "cursorExpired": True, "nextCursor": None, "through": None}
+    page = _one_page(path, token, "receivedDateTime", since, None, _INBOX_SELECT, limit, cursor)
+    if not_inbound:
+        page["messages"] = [m for m in page["messages"] if m.get("parentFolderId") not in not_inbound and not m.get("isDraft")]
+    return page
+
+
 # One sync/import never walks more than this many messages per folder; when a
 # mailbox has more in the window the response says so (`truncated`).
 _MAX_SYNC_MESSAGES = 2000
@@ -189,7 +237,9 @@ def todays_emails(user: dict = Depends(get_current_user)):
 
 
 @router.get("/outlook/messages-since")
-def messages_since(since: str, user: dict = Depends(get_current_user)):
+def messages_since(
+    since: str, order: str = "desc", limit: int = 250, cursor: str | None = None, user: dict = Depends(get_current_user)
+):
     """Parameterized sibling of todays_emails() for Phase 14b's scheduled
     Email Intelligence poller (backend/src/email-intelligence/
     email-intelligence-poller.service.ts) — NestJS computes the lookback
@@ -209,10 +259,27 @@ def messages_since(since: str, user: dict = Depends(get_current_user)):
     /me/messages includes Sent Items, so every sync was quietly spending
     part of its $top budget (and a chunk of every mailbox owner's "new mail"
     count) on their own already-sent replies instead of new inbound
-    customer mail, sometimes crowding out the real thing entirely."""
+    customer mail, sometimes crowding out the real thing entirely.
+
+    `order=asc` returns ONE page, oldest first, with `through`/`nextCursor` to
+    go on from (see _one_page): what the sync uses, so that no mailbox is too
+    large to be read completely. Without it the route answers as it always did
+    (the newest messages, at most _MAX_SYNC_MESSAGES)."""
     token = outlook_store.get_valid_access_token(user.get("sub", ""))
     if not token:
         return {"connected": False, "emails": []}
+
+    if order == "asc":
+        page = _received_page(token, since, limit, cursor)
+        return {
+            "connected": True,
+            "emails": [_map_message(m) for m in page["messages"]],
+            "nextCursor": page["nextCursor"],
+            "cursorExpired": page["cursorExpired"],
+            "through": page["through"],
+            "truncated": bool(page["nextCursor"]),
+            "mailboxAddresses": ms_graph.mailbox_addresses(token),
+        }
 
     # Paged: every message in the window is returned (Graph's @odata.nextLink
     # is followed), not just the newest page - a busy mailbox used to lose
@@ -227,16 +294,36 @@ def messages_since(since: str, user: dict = Depends(get_current_user)):
 
 
 @router.get("/outlook/sent-since")
-def sent_since(since: str, user: dict = Depends(get_current_user)):
+def sent_since(
+    since: str,
+    until: str | None = None,
+    order: str = "desc",
+    limit: int = 250,
+    cursor: str | None = None,
+    user: dict = Depends(get_current_user),
+):
     """Sent Items since `since`, id-light (conversationId + sentAt only) —
     powers EmailIntelligenceSyncService's external-reply detection: a
     conversationId here that matches a still-pending inbound item means that
     email was replied to directly in the real Outlook client, not through
     this app's own approve/send flow, and should stop counting as missed.
-    Same connected:false convention as the routes above."""
+    Same connected:false convention as the routes above; `order=asc` pages
+    through the folder exactly as messages-since does."""
     token = outlook_store.get_valid_access_token(user.get("sub", ""))
     if not token:
         return {"connected": False, "items": []}
+
+    if order == "asc":
+        page = _one_page("/me/mailFolders/sentitems/messages", token, "sentDateTime", since, until, _SENT_SELECT, limit, cursor)
+        return {
+            "connected": True,
+            "items": [_map_sent_message(m) for m in page["messages"]],
+            "nextCursor": page["nextCursor"],
+            "cursorExpired": page["cursorExpired"],
+            "through": page["through"],
+            "truncated": bool(page["nextCursor"]),
+            "mailboxAddresses": ms_graph.mailbox_addresses(token),
+        }
 
     messages, truncated = _walk(
         "/me/mailFolders/sentitems/messages",
@@ -320,7 +407,8 @@ def history(folder: str, since: str, until: str | None = None, user: dict = Depe
     one folder ("inbox" or "sent") between `since` and `until`, walked page by
     page. Metadata and the short preview only - same shape as the sync routes
     above, so nothing new is exposed. `truncated` is True when the window held
-    more than the per-import cap; the caller then imports a shorter window."""
+    more than the per-import cap; `oldest` is then how far back this answer
+    reached, and the caller asks again with it as `until` to go further."""
     if folder not in ("inbox", "sent"):
         raise HTTPException(400, "folder must be 'inbox' or 'sent'")
     token = outlook_store.get_valid_access_token(user.get("sub", ""))
@@ -345,7 +433,8 @@ def history(folder: str, since: str, until: str | None = None, user: dict = Depe
             raise HTTPException(status, "Outlook refused access to this mailbox. Reconnect Outlook on the Integrations page.") from exc
         raise HTTPException(502, "Outlook could not be read right now. Please try again in a minute.") from exc
     mapper = _map_message if folder == "inbox" else _map_sent_message
-    return {"connected": True, "messages": [mapper(m) for m in messages], "truncated": truncated, "mailboxAddresses": ms_graph.mailbox_addresses(token)}
+    oldest = min((m[field] for m in messages if m.get(field)), default=None)
+    return {"connected": True, "messages": [mapper(m) for m in messages], "truncated": truncated, "oldest": oldest, "mailboxAddresses": ms_graph.mailbox_addresses(token)}
 
 
 @router.get("/outlook/message/{message_id}/body")

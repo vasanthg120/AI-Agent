@@ -21,7 +21,7 @@ interface AdminAuthState {
 // adminAxiosClient.ts for how this token gets attached to admin API calls.
 export const useAdminAuthStore = create<AdminAuthState>()(
   persist(
-    (set) => ({
+    (set, get) => ({
       admin: null,
       accessToken: null,
       isAuthenticated: false,
@@ -40,9 +40,11 @@ export const useAdminAuthStore = create<AdminAuthState>()(
       },
 
       logout() {
-        // Stateless JWT, no server-side session to revoke (see
-        // AdminAuthService — no jti/sessions tracking) — clearing local
-        // state is the entire logout.
+        // Revokes the token on the server too (AdminAccount.tokenVersion), so a
+        // copied token stops working at sign-out, not only when it expires.
+        // Local state is cleared either way: a failed call never keeps anyone signed in.
+        const token = get().accessToken;
+        if (token) void adminAuthService.logout(token).catch(() => undefined);
         set({ admin: null, accessToken: null, isAuthenticated: false });
       },
 

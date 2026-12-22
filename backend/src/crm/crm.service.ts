@@ -12,9 +12,9 @@ import { Tag, TagDocument } from './schemas/tag.schema';
 /**
  * Native CRM backing store — implements the same request/response shapes
  * python-agent's crm_*_tool.py files already send/expect against an external
- * CRM (see prospectconnect.py), so those tool files need no changes: an org
+ * CRM (see pantheras_crm.py), so those tool files need no changes: an org
  * with no external CRM connected gets routed here instead (see
- * prospectconnect.py's native fallback), and everything downstream (the
+ * pantheras_crm.py's native fallback), and everything downstream (the
  * sales_consultant persona, the RAG business sync job) keeps working
  * unmodified.
  */

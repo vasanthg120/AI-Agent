@@ -36,6 +36,15 @@ export class CallTranscriptSegment {
   @Prop({ default: () => new Date() })
   recordedAt: Date;
 
+  // A live part's words: 'pending' while the audio is saved but not transcribed yet, 'failed' when that
+  // didn't work (tried again when the part is re-sent and as the call ends). Absent on uploads and older calls.
+  @Prop({ enum: ['pending', 'done', 'failed'] })
+  transcription?: 'pending' | 'done' | 'failed';
+
+  // Its words have been through a live analysis (so a late part is still picked up, whatever its number).
+  @Prop()
+  analyzed?: boolean;
+
   // Diarization label ("0"/"1", per Sarvam's batch STT speaker_id) — only
   // ever set for an uploaded recording processed with diarization; always
   // undefined for a live call (single-mic capture has no speaker channel to
@@ -237,6 +246,30 @@ export class CallSession {
   @Prop()
   contextBlob?: string;
 
+  // Which records that context was read from (by id), and how many of each it found.
+  @Prop({ type: Object })
+  contextRefs?: Record<string, string | number | undefined>;
+
+  // The picked customer couldn't be used (deleted, or not this business's): the call was analysed without one.
+  @Prop()
+  contextError?: string;
+
+  // When the last live audio part arrived (or the call started): how a dropped call is told from a live one.
+  @Prop()
+  lastPartAt?: Date;
+
+  // Someone is ending this call now. Claimed atomically, so it is summarised and charged once.
+  @Prop()
+  finalizingAt?: Date;
+
+  // Parts the browser recorded that never arrived (a connection that didn't come back): the transcript has gaps there.
+  @Prop({ type: [Number], default: undefined })
+  missingParts?: number[];
+
+  // The end-of-call summary couldn't be written (it can be run again).
+  @Prop()
+  summaryError?: string;
+
   @Prop({ type: [CallTranscriptSegment], default: [] })
   transcript: CallTranscriptSegment[];
 
@@ -383,3 +416,5 @@ export class CallSession {
 
 export const CallSessionSchema = SchemaFactory.createForClass(CallSession);
 CallSessionSchema.index({ organizationId: 1, userId: 1, createdAt: -1 });
+// Finding dropped live calls (call-recovery.service.ts).
+CallSessionSchema.index({ status: 1, lastPartAt: 1 }, { partialFilterExpression: { status: 'active' } });

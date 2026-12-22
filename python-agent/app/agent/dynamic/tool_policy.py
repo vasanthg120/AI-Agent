@@ -41,12 +41,15 @@ MEMORY_WRITE = "memory_write"
 BUSINESS_WRITE = "business_write"
 
 TOOL_CLASSIFICATION: dict[str, str] = {
+    "business_insights": READ_ONLY,
+    "call_reviews": READ_ONLY,
     "crm_account": READ_ONLY,
     "crm_deal": READ_ONLY,
     "crm_note": READ_ONLY,
     "crm_product": READ_ONLY,
     "crm_quote": READ_ONLY,
     "crm_source_records": READ_ONLY,
+    "crm_pipeline_summary": READ_ONLY,
     "crm_tag": READ_ONLY,
     "employee_lookup": READ_ONLY,
     "gmail_lookup": READ_ONLY,

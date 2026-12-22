@@ -129,11 +129,19 @@ class ExecuteToolWiringTests(unittest.TestCase):
         mock_handler.assert_not_called()
 
     def test_the_same_blocked_tool_runs_normally_on_the_main_chat_path_zero_behavior_change(self):
+        # The sub-agent policy must not touch the main chat path. Since the
+        # platform outbound-approval gate (app.tools.outbound_gate), an email
+        # on the main path also needs a person's approval; one is supplied here
+        # so this test still isolates the sub-agent policy (the gate itself is
+        # covered by tests/test_outbound_action_approval.py).
+        from app.tools.outbound_gate import PREAPPROVED_CONTEXT_KEY
+
         fake_db = FakeDb()
         exec_patch, rate_patch = self._patched_infra(fake_db)
         mock_handler = Mock(return_value="Email sent to x@example.com.")
+        approved_chat = {**CHAT_CONTEXT, PREAPPROVED_CONTEXT_KEY: "test"}
         with exec_patch, rate_patch, patch.dict(registry._HANDLERS, {"send_email": mock_handler}):
-            result = registry.execute_tool("send_email", {"to": "x@example.com", "subject": "s", "body": "b"}, CHAT_CONTEXT)
+            result = registry.execute_tool("send_email", {"to": "x@example.com", "subject": "s", "body": "b"}, approved_chat)
 
         mock_handler.assert_called_once()
         self.assertEqual(result, "Email sent to x@example.com.")

@@ -13,6 +13,8 @@ import { heuristicBusinessName } from '../crm/customer-grouping.util';
 import { DataSourcesService, currencyOf } from '../data-sources/data-sources.service';
 import { CRM_PROVIDERS } from '../data-sources/provider-catalog';
 import { SyncWindow, windowOpensLabel, windowSchedule } from '../data-sources/sync-window';
+import { PANTHERAS_POS, PANTHERAS_POS_LABEL, PANTHERAS_POS_SYNC_STATE } from '../pantheras-pos/pantheras-pos-payments';
+import { PantherasPosSyncService } from '../pantheras-pos/pantheras-pos-sync.service';
 import { SquareReconciliationService } from '../square/square-reconciliation.service';
 import { UsersService } from '../users/users.service';
 import {
@@ -465,17 +467,21 @@ function noteNames(note: string | undefined, number: string | undefined): boolea
 
 /** Links a payment to the customer's quote, invoice and job — only by an identifier the payment itself carries (reference_id, the Square Invoice's number, or a document number written in its note). Never by amount. The quote is resolved from whichever document matched: the quote's own number, an invoice raised from it, or a job converted from it. A number shared by two documents is ambiguous and links to neither. */
 export function linkGatewayPayment(
-  payment: Pick<GatewayPaymentRecord, 'transactionReference' | 'details'> | string | undefined,
+  payment: (Pick<GatewayPaymentRecord, 'transactionReference' | 'details'> & { provider?: string }) | string | undefined,
   docs: { quotes: { id: string; number?: string }[]; invoices: { id: string; number?: string; quotationId?: string }[]; jobs: { id: string; number: string; quotationId: string }[] },
 ): Pick<GatewayPaymentLinks, 'quote' | 'invoice' | 'job'> {
   const refs = typeof payment === 'string' || payment === undefined ? [(payment ?? '').trim().toLowerCase()].filter(Boolean) : paymentReferences(payment);
   const note = typeof payment === 'object' ? payment.details?.note : undefined;
   if (refs.length === 0 && !note) return {};
   const byRef = (n?: string) => !!n && refs.includes(n.trim().toLowerCase());
+  // The POS's reference is always a QUOTATION number (often a bare "102"), so it never names a job or an invoice that
+  // happens to carry the same digits; those are reached through the quote instead.
+  const quoteOnly = typeof payment === 'object' && payment.provider === PANTHERAS_POS;
+  const byDocRef = (n?: string) => !quoteOnly && byRef(n);
   const only = <T,>(rows: T[]): T | undefined => (rows.length === 1 ? rows[0] : undefined);
   const direct = only(docs.quotes.filter((q) => byRef(q.number)));
-  const invoice = only(docs.invoices.filter((i) => byRef(i.number) || noteNames(note, i.number))) ?? (direct ? docs.invoices.find((i) => i.quotationId === direct.id) : undefined);
-  const job = only(docs.jobs.filter((j) => byRef(j.number) || noteNames(note, j.number))) ?? (direct ? docs.jobs.find((j) => j.quotationId === direct.id) : undefined);
+  const invoice = only(docs.invoices.filter((i) => byDocRef(i.number) || noteNames(note, i.number))) ?? (direct ? docs.invoices.find((i) => i.quotationId === direct.id) : undefined);
+  const job = only(docs.jobs.filter((j) => byDocRef(j.number) || noteNames(note, j.number))) ?? (direct ? docs.jobs.find((j) => j.quotationId === direct.id) : undefined);
   const quoteOf = (id?: string) => (id ? docs.quotes.find((q) => q.id === id) : undefined);
   const quote = direct ?? quoteOf(invoice?.quotationId) ?? quoteOf(job?.quotationId);
   // An invoice raised from the resolved quote belongs to it too, even when the payment only named the quote's job.
@@ -484,7 +490,7 @@ export function linkGatewayPayment(
 }
 
 /** Display names for known providers; an unknown provider keeps its recorded name. */
-export const GATEWAY_PROVIDER_LABEL: Record<string, string> = { square: 'Square', stripe: 'Stripe', xero: 'Xero', zohobooks: 'Zoho Books', myob: 'MYOB' };
+export const GATEWAY_PROVIDER_LABEL: Record<string, string> = { square: 'Square', stripe: 'Stripe', [PANTHERAS_POS]: PANTHERAS_POS_LABEL, xero: 'Xero', zohobooks: 'Zoho Books', myob: 'MYOB' };
 
 /** The money a customer's gateway payments settle against ONE invoice: only transactions whose reference is exactly that invoice's number, in the invoice's currency, net of refunds. Never inferred from an amount. Minor units in, major units out. */
 export function gatewayPaidOnInvoice(invoiceNumber: string | undefined, invoiceCurrency: string, payments: GatewayPaymentRecord[]): number {
@@ -790,6 +796,7 @@ export class CustomerDirectoryService {
     private squareReconciliation: SquareReconciliationService,
     // Signals the payment reconciliation after a CRM sync (optional: absent in unit tests that build this by hand).
     @Optional() private paymentEvents?: PaymentEvents,
+    @Optional() private pantherasPos?: PantherasPosSyncService,
   ) {
     this.pythonAgentUrl = config.get<string>('pythonAgentUrl') ?? 'http://localhost:8000';
   }
@@ -804,7 +811,7 @@ export class CustomerDirectoryService {
         .find({ organizationId, ...filter }, projection ? { projection } : undefined)
         .limit(MAX_RECORDS)
         .toArray();
-    const [sourceDocs, deals, quotes, invoices, contacts, payments, analyses, openTasks, statusDocs, jobDocs, profileDocs, gatewayPaymentDocs, squareCredentialDocs] = await Promise.all([
+    const [sourceDocs, deals, quotes, invoices, contacts, payments, analyses, openTasks, statusDocs, jobDocs, profileDocs, gatewayPaymentDocs, gatewayCredentialDocs, posStateDocs] = await Promise.all([
       find('crm_data_sources', {}, { label: 1, provider: 1, status: 1, sync: 1, metadata: 1, isDefault: 1 }),
       find(
         'crm_deals',
@@ -910,7 +917,9 @@ export class CustomerDirectoryService {
       // of its own (it connects via integration_credentials), so this is
       // what gives it a real connected/disconnected state for the
       // synthesized source entry below, instead of only ever "connected".
-      find('integration_credentials', { provider: 'square' }, { provider: 1 }),
+      // Pantheras POS connects the same way.
+      find('integration_credentials', { provider: { $in: ['square', PANTHERAS_POS] } }, { provider: 1 }),
+      find(PANTHERAS_POS_SYNC_STATE, {}, { lastSuccessAt: 1, lastStatus: 1, lastError: 1 }),
     ]);
 
     const sources = sourceDocs.map((s) => {
@@ -954,9 +963,9 @@ export class CustomerDirectoryService {
     // Kept even if currently disconnected but still holding history — same
     // "disconnecting never deletes data" rule list()'s own source filter
     // already applies to every CRM.
-    const squareConnected = squareCredentialDocs.length > 0;
-    // Only Square's own payments say anything about Square (ledger payments from Xero/Zoho Books/MYOB share the list).
-    const squarePaymentDocs = gatewayPaymentDocs.filter((doc) => !isAccountingProvider(doc.provider));
+    const squareConnected = gatewayCredentialDocs.some((c) => c.provider === 'square');
+    // Only Square's own payments say anything about Square (Pantheras POS and ledger payments share the list).
+    const squarePaymentDocs = gatewayPaymentDocs.filter((doc) => !isAccountingProvider(doc.provider) && doc.provider !== PANTHERAS_POS);
     if (squareConnected || squarePaymentDocs.length > 0) {
       const squareLastSyncedAt = squarePaymentDocs.reduce<Date | undefined>((latest, doc) => {
         const at = doc.lastSyncedAt;
@@ -970,6 +979,21 @@ export class CustomerDirectoryService {
         canSync: squareConnected,
         lastSyncAt: squareLastSyncedAt,
         lastError: undefined,
+        schedule: undefined,
+      });
+    }
+    // Pantheras POS — synthesized the same way, and kept for its history after a disconnect.
+    const posConnected = gatewayCredentialDocs.some((c) => c.provider === PANTHERAS_POS);
+    if (posConnected || gatewayPaymentDocs.some((doc) => doc.provider === PANTHERAS_POS)) {
+      const state = posStateDocs[0];
+      sources.push({
+        id: PANTHERAS_POS,
+        label: PANTHERAS_POS_LABEL,
+        provider: PANTHERAS_POS,
+        active: posConnected,
+        canSync: posConnected,
+        lastSyncAt: asDate(state?.lastSuccessAt),
+        lastError: state?.lastStatus === 'error' ? text(state.lastError) || 'The last sync failed.' : undefined,
         schedule: undefined,
       });
     }
@@ -1377,7 +1401,8 @@ export class CustomerDirectoryService {
         // So selecting "Square" in the source dropdown narrows to exactly
         // the customers who have a matched Gateway Payment — same generic
         // sourceIds-based filtering select()/list() already do for a CRM.
-        ...(gatewayPayments.length > 0 ? ['square'] : []),
+        ...(gatewayPayments.some((r) => r.provider !== PANTHERAS_POS) ? ['square'] : []),
+        ...(gatewayPayments.some((r) => r.provider === PANTHERAS_POS) ? [PANTHERAS_POS] : []),
       ];
       // Whatever only moves with the clock is left out, so a day passing doesn't make a saved analysis stale.
       const factsHash = createHash('sha256')
@@ -2013,6 +2038,9 @@ export class CustomerDirectoryService {
           let result: Record<string, unknown> | undefined;
           if (source.provider === 'square') {
             await this.squareReconciliation.reconcileOrganization(organizationId);
+            result = { status: 'ok' };
+          } else if (source.provider === PANTHERAS_POS && this.pantherasPos) {
+            await this.pantherasPos.sync(organizationId);
             result = { status: 'ok' };
           } else {
             result = (await this.dataSources.syncNow(organizationId, source.id)) as Record<string, unknown> | undefined;

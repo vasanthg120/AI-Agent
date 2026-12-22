@@ -76,7 +76,7 @@ describe('Job documents — PDF generation (real Mongo)', () => {
 
   const seedJob = async () => {
     const source = (
-      await connection.collection('crm_data_sources').insertOne({ organizationId: org, key: 'prospectconnect', provider: 'prospectconnect', label: 'Pantheras CRM', status: 'active' })
+      await connection.collection('crm_data_sources').insertOne({ organizationId: org, key: 'pantheras', provider: 'pantheras', label: 'Pantheras CRM', status: 'active' })
     ).insertedId.toString();
     const quoteId = (
       await connection.collection('crm_quotes').insertOne({

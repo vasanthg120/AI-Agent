@@ -1,3 +1,4 @@
+import { sendStoredFile } from '../common/stored-files';
 import { FileInterceptor } from '@nestjs/platform-express';
 import { Body, Controller, Get, Param, Patch, Post, Query, Res, UploadedFile, UseGuards, UseInterceptors } from '@nestjs/common';
 import { Response } from 'express';
@@ -76,7 +77,6 @@ export class ProductsController {
   @Roles('owner', 'admin', 'manager', 'consultant')
   async getImage(@CurrentUser() user: JwtPayload, @Param('id') id: string, @Res() res: Response) {
     const { stream, filename, mimeType } = await this.productsService.getImageStream(user.organizationId, id);
-    res.set({ 'Content-Type': mimeType, 'Content-Disposition': `inline; filename="${filename}"` });
-    stream.pipe(res);
+    sendStoredFile(res, { stream, filename, mimeType }, true);
   }
 }

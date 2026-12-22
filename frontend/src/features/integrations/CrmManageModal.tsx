@@ -19,6 +19,8 @@ const TRIGGER: Record<string, string> = { live: 'Page opened', scheduled: 'Autom
 
 const when = (iso?: string) =>
   iso ? new Date(iso).toLocaleString(undefined, { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' }) : '—';
+// Records deleted in the CRM that a read moved out of HaiVE's live data (kept in crm_archived_records).
+const removedCount = (run_: { removed?: Record<string, number> }) => Object.values(run_.removed ?? {}).reduce((a, b) => a + b, 0);
 const dateOnly = (iso: string) => new Date(iso).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' });
 
 export const HEALTH: Record<string, { label: string; variant: 'success' | 'danger' | 'neutral' | 'accent' }> = {
@@ -86,7 +88,7 @@ export function CrmManageModal({ integration, onClose, onReconnect }: Props) {
   const disconnect = () => {
     if (
       !window.confirm(
-        `Disconnect ${label}? HaiVE stops ${push ? 'receiving' : 'syncing'} its records. What’s already here stays viewable, and you can reconnect at any time.`,
+        `Disconnect ${label}? Its records stop ${push ? 'arriving' : 'syncing'}. What’s already here stays viewable, and you can reconnect at any time.`,
       )
     )
       return;
@@ -276,7 +278,28 @@ export function CrmManageModal({ integration, onClose, onReconnect }: Props) {
                       <td>{TRIGGER[run_.trigger] ?? run_.trigger}</td>
                       <td>
                         {run_.processed.toLocaleString()} processed
-                        {run_.failed > 0 && <span className={styles.muted}> · {run_.failed} skipped</span>}
+                        {removedCount(run_) > 0 && <span className={styles.muted}> · {removedCount(run_)} deleted in {label}</span>}
+                        {run_.failed > 0 &&
+                          (run_.failures && run_.failures.length > 0 ? (
+                            <details className={styles.details}>
+                              <summary className={styles.muted}>· {run_.failed} skipped</summary>
+                              <ul className={styles.technical}>
+                                {run_.failures.map((f, i) => (
+                                  <li key={i}>
+                                    {f.module}
+                                    {f.record ? ` “${f.record}”` : ''}: {f.reason}
+                                  </li>
+                                ))}
+                              </ul>
+                            </details>
+                          ) : (
+                            <span className={styles.muted}> · {run_.failed} skipped</span>
+                          ))}
+                        {run_.notes?.map((note, i) => (
+                          <div key={i} className={styles.muted}>
+                            {note}
+                          </div>
+                        ))}
                       </td>
                       <td>
                         {run_.status === 'ok' ? (

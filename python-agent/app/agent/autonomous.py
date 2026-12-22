@@ -35,7 +35,7 @@ def run_autonomous_task(
     per-org runs unattended now, so any tool call this goal makes (CRM
     lookups especially) must resolve THIS org's credentials, not silently
     fall back to the single .env-global CRM regardless of which org's
-    workflow actually fired — see app.integrations.prospectconnect.
+    workflow actually fired — see app.integrations.pantheras_crm.
     resolve_credentials's tiered resolution."""
     result = run_agent(
         {

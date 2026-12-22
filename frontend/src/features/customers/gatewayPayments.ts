@@ -65,6 +65,6 @@ export function cardLabel(p: GatewayPaymentRecord): string {
 
 /** The gateway's real name ("Square"); an unknown provider keeps its own recorded name — never a generic label. */
 export function providerLabel(provider: string): string {
-  const known: Record<string, string> = { square: 'Square', stripe: 'Stripe' };
+  const known: Record<string, string> = { square: 'Square', stripe: 'Stripe', pantheras_pos: 'Pantheras POS' };
   return known[provider.toLowerCase()] ?? provider;
 }

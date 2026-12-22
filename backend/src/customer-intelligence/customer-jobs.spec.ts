@@ -193,7 +193,7 @@ describe('Jobs (real Mongo)', () => {
     const source = (
       await connection
         .collection('crm_data_sources')
-        .insertOne({ organizationId, key: 'prospectconnect', provider: 'prospectconnect', label: 'Pantheras CRM', status: 'active' })
+        .insertOne({ organizationId, key: 'pantheras', provider: 'pantheras', label: 'Pantheras CRM', status: 'active' })
     ).insertedId.toString();
     const deal = (
       await connection.collection('crm_deals').insertOne({

@@ -60,6 +60,7 @@ services:
       args:
         VITE_API_URL: ${VITE_API_URL:-}
         VITE_SOCKET_URL: ${VITE_SOCKET_URL:-}
+        VITE_SITE_URL: ${VITE_SITE_URL:-}
     ports: !override
       - "127.0.0.1:5173:80"
     logging: *logging

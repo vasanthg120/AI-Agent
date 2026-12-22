@@ -1,4 +1,4 @@
-from app.integrations import prospectconnect
+from app.integrations import pantheras_crm
 
 SPEC = {
     "name": "crm_tag",
@@ -23,7 +23,7 @@ def run(tool_input: dict, context: dict) -> str:
     organization_id = context.get("organization_id")
     if not organization_id:
         return "No organization context available."
-    base_url, api_key = prospectconnect.resolve_credentials(organization_id, context.get("user_id", ""))
+    base_url, api_key = pantheras_crm.resolve_credentials(organization_id, context.get("user_id", ""))
     if not base_url or not api_key:
         return "No CRM is connected yet. Ask the user to connect one via the Integrations page."
 
@@ -33,4 +33,4 @@ def run(tool_input: dict, context: dict) -> str:
         "name": tool_input.get("name") or "",
         "module_name": tool_input.get("module_name") or "contact",
     }
-    return prospectconnect.post(base_url, api_key, "/tag/fetchTagList", payload)
+    return pantheras_crm.post(base_url, api_key, "/tag/fetchTagList", payload)

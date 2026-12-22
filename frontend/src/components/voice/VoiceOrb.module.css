@@ -45,7 +45,7 @@
     0 6px 22px color-mix(in srgb, var(--glow) 40%, transparent);
 }
 
-.core img {
+.mark {
   width: 56%;
   height: 56%;
   object-fit: contain;

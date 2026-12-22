@@ -22,7 +22,7 @@
 
 .trigger:hover {
   background: var(--brand-accent-primary);
-  color: white;
+  color: var(--color-text-inverse);
 }
 
 .triggerLabeled {

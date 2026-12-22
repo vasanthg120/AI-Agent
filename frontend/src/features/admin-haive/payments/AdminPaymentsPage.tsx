@@ -6,7 +6,9 @@ import { billingAdminService, type AdminPaymentRecord } from '@/services/billing
 import { extractErrorMessage } from '@/utils/errors';
 import { formatFullDate } from '@/utils/date';
 import { formatCurrency } from '@/utils/currency';
+import { OrganizationCell } from '../components/OrganizationCell';
 import shared from '../adminShared.module.css';
+import { statusLabel } from '@/utils/format';
 
 const STATUSES = ['created', 'authorized', 'captured', 'failed', 'refunded', 'partially_refunded'];
 const PROVIDERS = ['razorpay', 'stripe', 'cashfree'];
@@ -35,16 +37,16 @@ function FilterDropdown({ label, value, options, onChange }: { label: string; va
             fontSize: 'var(--text-sm)',
           }}
         >
-          {value ?? label}
+          {value ? statusLabel(value) : label}
         </button>
       }
-      items={[{ id: 'all', label: `All ${label.toLowerCase()}`, onSelect: () => onChange(undefined) }, ...options.map((o) => ({ id: o, label: o, onSelect: () => onChange(o) }))]}
+      items={[{ id: 'all', label: label === 'Status' ? 'All statuses' : `All ${label.toLowerCase()}s`, onSelect: () => onChange(undefined) }, ...options.map((o) => ({ id: o, label: statusLabel(o), onSelect: () => onChange(o) }))]}
     />
   );
 }
 
 export function AdminPaymentsPage() {
-  const [organizationId, setOrganizationId] = useState('');
+  const [search, setSearch] = useState('');
   const [status, setStatus] = useState<string | undefined>(undefined);
   const [provider, setProvider] = useState<string | undefined>(undefined);
   const [range, setRange] = useState<DateRange>({});
@@ -56,7 +58,7 @@ export function AdminPaymentsPage() {
       setLoading(true);
       billingAdminService
         .listPayments({
-          organizationId: organizationId || undefined,
+          search: search.trim() || undefined,
           status,
           provider,
           dateFrom: range.dateFrom,
@@ -68,7 +70,7 @@ export function AdminPaymentsPage() {
         .finally(() => setLoading(false));
     }, 250);
     return () => clearTimeout(timeout);
-  }, [organizationId, status, provider, range]);
+  }, [search, status, provider, range]);
 
   return (
     <div className={shared.page}>
@@ -82,10 +84,11 @@ export function AdminPaymentsPage() {
       <div className={shared.toolbar}>
         <Input
           className={shared.searchInput}
-          placeholder="Filter by organization id..."
+          placeholder="Search by organization…"
+          aria-label="Search by organization"
           leftIcon={<FiSearch />}
-          value={organizationId}
-          onChange={(event) => setOrganizationId(event.target.value)}
+          value={search}
+          onChange={(event) => setSearch(event.target.value)}
         />
         <FilterDropdown label="Status" value={status} options={STATUSES} onChange={setStatus} />
         <FilterDropdown label="Gateway" value={provider} options={PROVIDERS} onChange={setProvider} />
@@ -125,20 +128,20 @@ export function AdminPaymentsPage() {
               rows.map((p) => (
                 <tr key={p._id}>
                   <td>{formatFullDate(p.createdAt)}</td>
-                  <td className={shared.mono}>{p.organizationId}</td>
-                  <td>{p.type}</td>
-                  <td>{p.provider}</td>
+                  <OrganizationCell id={p.organizationId} name={p.organizationName} />
+                  <td>{statusLabel(p.type)}</td>
+                  <td>{statusLabel(p.provider)}</td>
                   <td>
                     {formatCurrency(p.amount, p.currency)}
                     {p.simulated && (
                       <span style={{ marginLeft: 6 }}>
-                        <Badge variant="warning">simulated</Badge>
+                        <Badge variant="warning">Simulated</Badge>
                       </span>
                     )}
                   </td>
                   <td>{p.creditsGranted.toLocaleString()}</td>
                   <td>
-                    <Badge variant={STATUS_VARIANT[p.status] ?? 'neutral'}>{p.status}</Badge>
+                    <Badge variant={STATUS_VARIANT[p.status] ?? 'neutral'}>{statusLabel(p.status)}</Badge>
                   </td>
                 </tr>
               ))}

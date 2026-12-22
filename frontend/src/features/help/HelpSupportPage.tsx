@@ -9,6 +9,7 @@ import {
   FiChevronDown,
   FiCommand,
   FiLifeBuoy,
+  FiMail,
   FiMessageCircle,
   FiSearch,
   FiSettings,
@@ -18,6 +19,7 @@ import {
 import { axiosClient } from '@/api/axiosClient';
 import { Button, PageHeader } from '@/components/ui';
 import { ROUTES } from '@/constants/routes';
+import { useBranding } from '@/features/branding/BrandingProvider';
 import { useAuthStore } from '@/stores/authStore';
 import { useUiStore } from '@/stores/uiStore';
 import { hasRole } from '@/utils/roles';
@@ -133,6 +135,8 @@ export function HelpSupportPage() {
   const setCommandPaletteOpen = useUiStore((state) => state.setCommandPaletteOpen);
   const canManageOrg = hasRole(user, 'owner') || hasRole(user, 'admin');
   const status = useSystemStatus();
+  const { branding } = useBranding();
+  const support = branding && branding.mode !== 'haive' ? branding.support : undefined;
 
   const categories = useMemo(
     () =>
@@ -319,6 +323,27 @@ export function HelpSupportPage() {
       )}
 
       <div className={styles.support}>
+        {/* The organization's own help contacts, from its published branding. */}
+        {(support?.email || support?.website) && (
+          <div className={styles.supportCard}>
+            <span className={styles.supportIcon} aria-hidden>
+              <FiMail />
+            </span>
+            <strong>Contact {branding!.companyName ?? branding!.applicationName}</strong>
+            <p>Get in touch with your support team directly.</p>
+            {support.email && (
+              <a className={styles.go} href={`mailto:${support.email}`}>
+                {support.email}
+              </a>
+            )}
+            {support.website && (
+              <a className={styles.go} href={support.website} target="_blank" rel="noreferrer">
+                Visit the website <FiArrowRight aria-hidden />
+              </a>
+            )}
+          </div>
+        )}
+
         <div className={styles.supportCard}>
           <span className={styles.supportIcon} aria-hidden>
             <FiMessageCircle />

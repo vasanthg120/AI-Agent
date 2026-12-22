@@ -1,3 +1,7 @@
+import { AuditModule } from '../audit/audit.module';
+import { FinanceExchangeRatesController } from './finance-exchange-rates.controller';
+import { FinanceExchangeRatesService } from './finance-exchange-rates.service';
+import { FinanceExchangeRate, FinanceExchangeRateSchema } from './schemas/finance-exchange-rate.schema';
 import { HttpModule } from '@nestjs/axios';
 import { Module } from '@nestjs/common';
 import { MongooseModule } from '@nestjs/mongoose';
@@ -28,8 +32,10 @@ import { FinanceSummaryService } from './finance-summary.service';
       { name: FinanceDocument.name, schema: FinanceDocumentSchema },
       { name: FinancePreset.name, schema: FinancePresetSchema },
       { name: FinanceSummary.name, schema: FinanceSummarySchema },
+      { name: FinanceExchangeRate.name, schema: FinanceExchangeRateSchema },
     ]),
     AuthModule,
+    AuditModule,
     UsersModule,
     NotificationsModule,
     // Reuses ReservationService.reserve/settle/release for the "Generate
@@ -56,7 +62,7 @@ import { FinanceSummaryService } from './finance-summary.service';
     // Also now covers the Phase 12 on-demand summary call.
     HttpModule.register({ timeout: 60_000 }),
   ],
-  controllers: [FinanceDocumentsController, FinanceDashboardController, FinancePresetController],
+  controllers: [FinanceDocumentsController, FinanceDashboardController, FinancePresetController, FinanceExchangeRatesController],
   providers: [
     FinanceDocumentsService,
     GridFsService,
@@ -65,6 +71,7 @@ import { FinanceSummaryService } from './finance-summary.service';
     FinanceDashboardService,
     FinancePresetService,
     FinanceSummaryService,
+    FinanceExchangeRatesService,
   ],
 })
 export class FinanceModule {}

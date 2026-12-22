@@ -78,6 +78,34 @@
   }
 }
 
+/* An organization's own colour (lib/brand.ts): the same roles as above, in both sets. */
+:root[data-dialer-brand] {
+  --brand-accent-primary: var(--dialer-brand);
+  --brand-accent-secondary: var(--dialer-brand-ink);
+  --color-accent: var(--dialer-brand);
+  --color-accent-hover: color-mix(in srgb, var(--dialer-brand) 86%, black);
+  --color-accent-muted: color-mix(in srgb, var(--dialer-brand) 16%, transparent);
+  --color-accent-contrast: var(--dialer-brand-text);
+  --color-text-inverse: var(--dialer-brand-text);
+  --color-bg-hover: color-mix(in srgb, var(--dialer-brand) 8%, transparent);
+  --color-bg-active: color-mix(in srgb, var(--dialer-brand) 14%, transparent);
+  --dialer-accent-ink: var(--dialer-brand-ink);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root[data-dialer-brand] {
+    --brand-accent-primary: var(--dialer-brand-dark);
+    --color-accent: var(--dialer-brand-dark);
+    --color-accent-hover: color-mix(in srgb, var(--dialer-brand-dark) 86%, white);
+    --color-accent-muted: color-mix(in srgb, var(--dialer-brand-dark) 24%, transparent);
+    --color-accent-contrast: var(--dialer-brand-dark-text);
+    --color-text-inverse: var(--dialer-brand-dark-text);
+    --color-bg-hover: color-mix(in srgb, var(--dialer-brand-dark) 12%, transparent);
+    --color-bg-active: color-mix(in srgb, var(--dialer-brand-dark) 20%, transparent);
+    --dialer-accent-ink: var(--dialer-brand-dark);
+  }
+}
+
 *,
 *::before,
 *::after {

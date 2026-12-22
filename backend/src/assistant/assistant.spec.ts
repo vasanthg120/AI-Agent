@@ -25,7 +25,7 @@ const BRIEFING = {
 
 function facts(overrides: Partial<BriefingFacts> = {}): BriefingFacts {
   return {
-    person: { firstName: 'Vasanth', sees: 'all_businesses' },
+    person: { fullName: 'Vasanth G', sees: 'all_businesses' },
     now: { date: '2026-11-23', weekday: 'Monday', timeOfDay: 'morning', timeZone: 'Asia/Kolkata' },
     language: 'en',
     businesses: [],
@@ -354,7 +354,7 @@ describe('BriefingFactsService', () => {
 
   it('an owner: the business’s own figures, rounded; empty businesses left out; a forecast marked as one', async () => {
     const f = await build(true).service.build(who, {}, at);
-    expect(f.person).toEqual({ firstName: 'Vasanth', sees: 'business' });
+    expect(f.person).toEqual({ fullName: 'Vasanth G', sees: 'business' });
     expect(f.now).toMatchObject({ date: '2026-11-23', timeOfDay: 'morning' });
     expect(f.businesses.map((b) => b.name)).toEqual(['Fully Promoted T.Nagar']);
     expect(f.businesses[0]).toMatchObject({

@@ -55,6 +55,11 @@ class FollowupPrioritiesResponse(BaseModel):
     aiSummary: str
 
 
+def _facts(payload: dict) -> dict:
+    """The payload without the credit hold it is charged to, which is nothing the model should read."""
+    return {k: v for k, v in payload.items() if k != "request_id"}
+
+
 # The request body is the deterministic follow-up/deal/quote/customer-risk
 # payload NestJS's ai-followup-summary.service.ts already assembled —
 # accepted as a raw dict, same reason /customer-activity/analyze and
@@ -64,7 +69,9 @@ class FollowupPrioritiesResponse(BaseModel):
 @router.post("/business-intelligence/followups/analyze", response_model=FollowupPrioritiesResponse)
 def analyze_followups(payload: dict, user: dict = Depends(get_current_user)):
     return FollowupPrioritiesResponse(
-        **analyze_followup_priorities(payload, organization_id=user.get("organizationId"), user_id=user.get("sub", ""))
+        **analyze_followup_priorities(
+            _facts(payload), organization_id=user.get("organizationId"), user_id=user.get("sub", ""), request_id=str(payload.get("request_id") or "")
+        )
     )
 
 
@@ -90,5 +97,7 @@ class VendorCustomerCompareResponse(BaseModel):
 @router.post("/business-intelligence/vendor-profitability/compare", response_model=VendorCustomerCompareResponse)
 def compare_vendor_customer(payload: dict, user: dict = Depends(get_current_user)):
     return VendorCustomerCompareResponse(
-        **compare_vendor_customer_pricing(payload, organization_id=user.get("organizationId"), user_id=user.get("sub", ""))
+        **compare_vendor_customer_pricing(
+            _facts(payload), organization_id=user.get("organizationId"), user_id=user.get("sub", ""), request_id=str(payload.get("request_id") or "")
+        )
     )

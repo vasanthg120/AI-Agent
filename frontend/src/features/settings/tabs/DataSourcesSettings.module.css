@@ -40,7 +40,7 @@
   flex-wrap: wrap;
   padding: var(--space-4);
   border-radius: var(--radius-md);
-  background: rgba(248, 113, 113, 0.1);
+  background: var(--color-danger-soft);
   font-size: var(--text-sm);
 }
 
@@ -131,7 +131,7 @@
   gap: 6px;
   font-size: var(--text-sm);
   line-height: 1.5;
-  color: var(--color-danger);
+  color: var(--color-danger-ink);
 }
 
 .syncError svg {
@@ -329,7 +329,7 @@
 
 .iconButton:hover {
   background: var(--color-bg-hover);
-  color: var(--color-danger);
+  color: var(--color-danger-ink);
 }
 
 .moduleGrid {
@@ -369,7 +369,7 @@
 }
 
 .metricOk svg {
-  color: var(--color-success);
+  color: var(--color-success-ink);
 }
 
 .metricNo {

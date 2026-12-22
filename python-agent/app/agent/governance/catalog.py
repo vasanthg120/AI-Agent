@@ -23,7 +23,9 @@ APPROVAL_CATEGORIES = ("communication", "crm_write", "financial", "integration")
 
 # tool -> (integration, data category, approval category of a write)
 TOOLS: dict[str, tuple[str, str, str]] = {
+    "business_insights": ("internal", "business_data", "integration"),
     "calendar_tool": ("outlook", "calendar", "integration"),
+    "call_reviews": ("internal", "employees", "integration"),
     "crm_account": ("crm", "crm", "crm_write"),
     "crm_contact": ("crm", "crm", "crm_write"),
     "crm_create_task": ("crm", "crm", "crm_write"),
@@ -32,6 +34,7 @@ TOOLS: dict[str, tuple[str, str, str]] = {
     "crm_product": ("crm", "crm", "crm_write"),
     "crm_quote": ("crm", "crm", "crm_write"),
     "crm_source_records": ("crm", "crm", "crm_write"),
+    "crm_pipeline_summary": ("crm", "crm", "crm_write"),
     "crm_tag": ("crm", "crm", "crm_write"),
     "employee_lookup": ("internal", "employees", "integration"),
     "gmail_lookup": ("gmail", "email", "integration"),

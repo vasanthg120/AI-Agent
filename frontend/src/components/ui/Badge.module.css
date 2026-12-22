@@ -20,20 +20,20 @@
   color: var(--color-accent);
 }
 .success {
-  background: rgba(74, 222, 128, 0.14);
-  color: var(--color-success);
+  background: var(--color-success-soft);
+  color: var(--color-success-ink);
 }
 .warning {
-  background: rgba(251, 191, 36, 0.14);
-  color: var(--color-warning);
+  background: var(--color-warning-soft);
+  color: var(--color-warning-ink);
 }
 .danger {
-  background: rgba(248, 113, 113, 0.14);
-  color: var(--color-danger);
+  background: var(--color-danger-soft);
+  color: var(--color-danger-ink);
 }
 .info {
-  background: rgba(96, 165, 250, 0.14);
-  color: var(--color-info);
+  background: var(--color-info-soft);
+  color: var(--color-info-ink);
 }
 
 .dot {

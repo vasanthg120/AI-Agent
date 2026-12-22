@@ -3,7 +3,7 @@ import toast from 'react-hot-toast';
 import { FiZap } from 'react-icons/fi';
 import { Button } from '@/components/ui';
 import { extractErrorMessage } from '@/utils/errors';
-import { formatINR as money } from '@/utils/currency';
+import { formatAmountIn } from '@/utils/currency';
 import type { FinanceSummaryResult } from '@/services/financeDashboardService';
 import styles from '../finance.module.css';
 
@@ -65,7 +65,7 @@ export function FinanceSummaryPanel({
                     <span className={styles.listItemTitle}>{p.vendorName}</span>
                     <span className={styles.listItemMeta}>{p.rationale}</span>
                   </div>
-                  {p.amount !== undefined && <span className={styles.listItemMeta}>{money(p.amount)}</span>}
+                  {p.amount !== undefined && p.currency && <span className={styles.listItemMeta}>{formatAmountIn(p.amount, p.currency)}</span>}
                 </div>
               ))}
             </div>

@@ -19,8 +19,9 @@ venv/
 # Env / secrets
 .env
 .env.local
-!.env.example
 .env.*
+# Example files are kept (after .env.*, which would otherwise ignore them again).
+!.env.example
 *.local
 backend/.env
 python-agent/.env
@@ -50,3 +51,20 @@ __pycache__/
 
 # Deploy state kept on the server by deploy.sh
 .deploy/
+
+# Redis snapshots (local queue/cache data, never source)
+*.rdb
+*.aof
+appendonlydir/
+
+# Database dumps and backups
+*.archive
+*.archive.gz
+*.bson
+*.dump
+
+# Keys and certificates
+*.pem
+*.key
+*.p12
+*.pfx

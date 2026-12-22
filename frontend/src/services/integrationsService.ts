@@ -160,7 +160,7 @@ export interface EndpointTestResult {
 // auth template + modules[].actions[]) and the backend creates the
 // credential plus every resource/endpoint in one call. Mirrors backend/src/
 // integrations/dto/import-connector-manifest.dto.ts field-for-field so a
-// real connector spec (like ProspectConnect's) can be pasted with no
+// real connector spec (like Pantheras CRM's) can be pasted with no
 // reshaping. The manifest itself never carries a live secret — see
 // ImportConnectorManifestSecrets below.
 export interface ManifestAction {

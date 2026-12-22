@@ -4,7 +4,7 @@ import toast from 'react-hot-toast';
 import { FiDownload } from 'react-icons/fi';
 import { Badge, Modal, Skeleton } from '@/components/ui';
 import { extractErrorMessage } from '@/utils/errors';
-import { formatINR as money } from '@/utils/currency';
+import { formatAmountIn } from '@/utils/currency';
 import { vendorProfitabilityService, type VendorProfitabilityPaymentStatus } from '@/services/vendorProfitabilityService';
 import { financeDocumentsService } from '@/services/financeDocumentsService';
 import panelStyles from './VendorProfitabilityPanel.module.css';
@@ -58,6 +58,7 @@ export function VendorProfitabilityDetailModal({ dealId, onClose }: VendorProfit
                 Vendor Quote {no}
               </Badge>
             ))}
+            {data.costStatus === 'incomplete' && <Badge variant="warning">Vendor costs incomplete — profit will be lower</Badge>}
             {data.currencyMismatch && <Badge variant="warning">Currency mismatch — excluded from totals</Badge>}
           </div>
 
@@ -67,18 +68,18 @@ export function VendorProfitabilityDetailModal({ dealId, onClose }: VendorProfit
             <div className={styles.stat}>
               <span className={styles.statLabel}>Customer Revenue</span>
               <span className={styles.statValue}>
-                {money(data.customerRevenue)} {data.customerRevenueCurrency !== 'INR' ? data.customerRevenueCurrency : ''}
+                {formatAmountIn(data.customerRevenue, data.customerRevenueCurrency)}
               </span>
             </div>
             <div className={styles.stat}>
               <span className={styles.statLabel}>Vendor Cost</span>
               <span className={styles.statValue}>
-                {money(data.vendorCost)} {data.vendorCostCurrency !== 'INR' ? data.vendorCostCurrency : ''}
+                {data.costStatus === 'none' ? '—' : formatAmountIn(data.vendorCost, data.vendorCostCurrency)}
               </span>
             </div>
             <div className={styles.stat}>
               <span className={styles.statLabel}>Gross Profit</span>
-              <span className={styles.statValue}>{data.currencyMismatch ? '—' : money(data.grossProfit ?? 0)}</span>
+              <span className={styles.statValue}>{formatAmountIn(data.currencyMismatch ? null : data.grossProfit, data.customerRevenueCurrency)}</span>
             </div>
             <div className={styles.stat}>
               <span className={styles.statLabel}>Gross Margin</span>
@@ -90,7 +91,7 @@ export function VendorProfitabilityDetailModal({ dealId, onClose }: VendorProfit
             </div>
             <div className={styles.stat}>
               <span className={styles.statLabel}>Actual Vendor Cost Paid</span>
-              <span className={styles.statValue}>{money(data.actualVendorCostPaid ?? 0)}</span>
+              <span className={styles.statValue}>{formatAmountIn(data.actualVendorCostPaid ?? 0, data.vendorCostCurrency)}</span>
             </div>
           </div>
 
@@ -119,7 +120,7 @@ export function VendorProfitabilityDetailModal({ dealId, onClose }: VendorProfit
                       {doc.vendorName ?? 'Unknown vendor'} — {doc.invoiceNumber ?? doc.originalFilename}
                     </span>
                     <span className={styles.docMeta}>
-                      {money(doc.paymentAmount)} {doc.currency !== 'INR' ? doc.currency : ''} · {doc.paymentStatus.replace('_', ' ')}
+                      {formatAmountIn(doc.paymentAmount, doc.currency)} · {doc.paymentStatus.replace('_', ' ')}
                       {doc.dueDate ? ` · due ${doc.dueDate}` : ''}
                     </span>
                     {doc.aiSummary && <span className={styles.docSummary}>{doc.aiSummary}</span>}
@@ -150,7 +151,7 @@ export function VendorProfitabilityDetailModal({ dealId, onClose }: VendorProfit
                       {q.customerName ?? 'Unknown customer'} — {q.quoteNumber ?? q.id}
                     </span>
                     <span className={styles.docMeta}>
-                      {money(q.quoteAmount)} {q.currency !== 'INR' ? q.currency : ''} · {q.clientApprovalStatus} · paid {money(q.paidAmount)}
+                      {formatAmountIn(q.quoteAmount, q.currency)} · {q.clientApprovalStatus} · paid {formatAmountIn(q.paidAmount, q.currency)}
                     </span>
                     {q.items.length > 0 && (
                       <span className={styles.docMeta}>

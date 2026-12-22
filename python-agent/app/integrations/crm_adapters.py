@@ -22,7 +22,7 @@ from urllib.parse import urlparse
 
 import requests
 
-from app.integrations import oauth_refresh, prospectconnect
+from app.integrations import oauth_refresh, pantheras_crm
 from app.memory import integration_store
 
 logger = logging.getLogger(__name__)
@@ -156,12 +156,18 @@ class Adapter:
     # walk) set this; sync_source hands back what was saved (`state`) and saves it
     # again after a successful run.
     keeps_state = False
+    # Reads its whole list on every sync, so a record a complete read no longer returns
+    # was deleted in the CRM (crm_mongo_sync._archive_all_deleted). Only an adapter that
+    # can tell a complete read from one cut short sets it, by adding the module to `complete`.
+    tracks_deletions = False
 
     def __init__(self, source: dict):
         self.source = source
         self.organization_id = source["organizationId"]
         self.mappings = source.get("fieldMappings") or {}
         self.state: dict = {}
+        # Modules this run read to the end of the CRM's list (see tracks_deletions).
+        self.complete: set[str] = set()
 
     def pages(self, module: str) -> Iterator[list[dict]]:  # pragma: no cover - interface
         raise NotImplementedError
@@ -189,23 +195,34 @@ class Adapter:
         return None
 
 
-class ProspectConnectAdapter(Adapter):
-    """Pantheras CRM (connector id "prospectconnect"). Its API is POST-with-body throughout; the deal list
+class PantherasCrmAdapter(Adapter):
+    """Pantheras CRM (connector id "pantheras"). Its API is POST-with-body throughout; the deal list
     asks for fields by name, and its amount field is requested as "value" but
     returned as "monetary_value" (an API quirk, see crm_deal_tool)."""
 
-    provider = "prospectconnect"
+    provider = "pantheras"
     modules = ("deals", "quotes", "contacts")
+    tracks_deletions = True
+
+    def pages(self, module: str) -> Iterator[list[dict]]:
+        # Each list ends on an empty or short page. A read that used all MAX_PAGES may have
+        # been cut short, so only one that ended sooner counts as complete.
+        read = 0
+        for rows in self._pages(module):
+            read += 1
+            yield rows
+        if read < MAX_PAGES:
+            self.complete.add(module)
 
     def _credentials(self) -> tuple[str, str]:
-        creds = prospectconnect.resolve_external_credentials(self.organization_id)
+        creds = pantheras_crm.resolve_external_credentials(self.organization_id)
         if not creds:
             # Never fall back to HaiVE's own backend here: that would copy HaiVE's
             # own records into this CRM's data source.
             raise AdapterError("The CRM is not connected (no credentials found).")
         return creds
 
-    def pages(self, module: str) -> Iterator[list[dict]]:
+    def _pages(self, module: str) -> Iterator[list[dict]]:
         base_url, api_key = self._credentials()
         if module == "deals":
             requested = {"value" if f == "monetary_value" else f for f in _top_level_fields(self.mappings.get("deals"))}
@@ -214,7 +231,7 @@ class ProspectConnectAdapter(Adapter):
             requested |= {"name", "value", "deal_status", "expected_closing_date", "stage_id", "pipeline_id", "sales_person", "products"}
             requested.discard("id")
             for page in range(MAX_PAGES):
-                body = prospectconnect.post_json(
+                body = pantheras_crm.post_json(
                     base_url,
                     api_key,
                     "/deal/getDealsByBusinessId",
@@ -230,7 +247,7 @@ class ProspectConnectAdapter(Adapter):
         elif module == "quotes":
             start_after = 0
             for _ in range(MAX_PAGES):
-                body = prospectconnect.post_json(
+                body = pantheras_crm.post_json(
                     base_url, api_key, "/quotes/getQuotes", {"limit": PAGE_SIZE, "search": "", "startAfter": start_after}
                 )
                 rows = [q for q in body.get("quotes") or [] if isinstance(q, dict)]
@@ -244,7 +261,7 @@ class ProspectConnectAdapter(Adapter):
             # The full contact object is large: ask only for the mapped fields and the name parts.
             requested = set(_top_level_fields(self.mappings.get("contacts"))) | {"id", "first_name", "last_name", "date_created"}
             for page in range(MAX_PAGES):
-                body = prospectconnect.post_json(
+                body = pantheras_crm.post_json(
                     base_url,
                     api_key,
                     "/contact/search/contact",
@@ -587,7 +604,7 @@ class HoopsAdapter(Adapter):
 
 
 ADAPTERS: dict[str, type[Adapter]] = {
-    "prospectconnect": ProspectConnectAdapter,
+    "pantheras": PantherasCrmAdapter,
     "hubspot": HubSpotAdapter,
     "salesforce": SalesforceAdapter,
     "zoho": ZohoAdapter,

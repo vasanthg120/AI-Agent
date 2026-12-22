@@ -1,6 +1,7 @@
 import { Body, Controller, Get, Param, Post, Query, UseGuards } from '@nestjs/common';
 import { AdminJwtAuthGuard } from '../common/guards/admin-jwt-auth.guard';
 import { BillingAdminService } from './billing-admin.service';
+import { OrganizationNamesService } from './organization-names.service';
 import { SetOrganizationStatusDto } from './dto/set-organization-status.dto';
 import { PermissionExempt } from '../common/permissions/permission.decorator';
 
@@ -13,7 +14,10 @@ import { PermissionExempt } from '../common/permissions/permission.decorator';
 @PermissionExempt('platform')
 @Controller('billing/admin')
 export class BillingAdminController {
-  constructor(private adminService: BillingAdminService) {}
+  constructor(
+    private adminService: BillingAdminService,
+    private organizationNames: OrganizationNamesService,
+  ) {}
 
   @Get('overview')
   overview(@Query('days') days?: string) {
@@ -79,7 +83,7 @@ export class BillingAdminController {
   }
 
   @Get('transactions')
-  transactions(
+  async transactions(
     @Query('organizationId') organizationId?: string,
     @Query('type') type?: string,
     @Query('limit') limit?: string,
@@ -88,9 +92,11 @@ export class BillingAdminController {
     @Query('dateTo') dateTo?: string,
     @Query('minAmount') minAmount?: string,
     @Query('maxAmount') maxAmount?: string,
+    @Query('search') search?: string,
   ) {
-    return this.adminService.listTransactions({
+    const transactions = await this.adminService.listTransactions({
       organizationId,
+      organizationIds: search?.trim() ? await this.organizationNames.idsMatching(search) : undefined,
       type,
       limit: limit ? Number.parseInt(limit, 10) : undefined,
       skip: skip ? Number.parseInt(skip, 10) : undefined,
@@ -99,11 +105,13 @@ export class BillingAdminController {
       minAmount: minAmount ? Number.parseFloat(minAmount) : undefined,
       maxAmount: maxAmount ? Number.parseFloat(maxAmount) : undefined,
     });
+    return this.organizationNames.attach(transactions.map((t) => t.toObject()));
   }
 
   @Get('payments')
-  payments(
+  async payments(
     @Query('organizationId') organizationId?: string,
+    @Query('search') search?: string,
     @Query('status') status?: string,
     @Query('provider') provider?: string,
     @Query('limit') limit?: string,
@@ -111,8 +119,9 @@ export class BillingAdminController {
     @Query('dateFrom') dateFrom?: string,
     @Query('dateTo') dateTo?: string,
   ) {
-    return this.adminService.listPayments({
+    const payments = await this.adminService.listPayments({
       organizationId,
+      organizationIds: search?.trim() ? await this.organizationNames.idsMatching(search) : undefined,
       status,
       provider,
       limit: limit ? Number.parseInt(limit, 10) : undefined,
@@ -120,5 +129,6 @@ export class BillingAdminController {
       dateFrom,
       dateTo,
     });
+    return this.organizationNames.attach(payments.map((p) => p.toObject()));
   }
 }

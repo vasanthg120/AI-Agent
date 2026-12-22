@@ -33,6 +33,7 @@ function excludedLabel(line: QuoteCostingLine, quoteCurrency: string): string {
   const reasons: Record<CostingExclusion, string> = {
     processing: 'Still being read — not counted yet',
     extraction_failed: 'Couldn’t be read — open it to retry or type the amount in',
+    amount_missing: 'No amount found — open it and type the amount in',
     cancelled: 'Cancelled — not counted',
     currency_mismatch: `In ${line.document.currency}, the quote is in ${quoteCurrency} — not counted`,
     duplicate: 'Same bill uploaded twice — counted once',
@@ -202,15 +203,24 @@ function QuoteCostingDetail({
               value={money(data.totals.vendorCost)}
               note={`${data.totals.includedCount} document${data.totals.includedCount === 1 ? '' : 's'}`}
             />
-            <Total label="Profit" value={money(data.totals.profit)} tone={data.totals.profit < 0 ? 'bad' : 'good'} strong />
+            <Total
+              label={data.totals.costStatus === 'incomplete' ? 'Profit so far' : 'Profit'}
+              value={money(data.totals.profit)}
+              note={data.totals.costStatus === 'none' ? 'no vendor cost yet' : data.totals.costStatus === 'incomplete' ? 'costs incomplete' : undefined}
+              tone={data.totals.profit === null ? undefined : data.totals.profit < 0 ? 'bad' : data.totals.costStatus === 'incomplete' ? 'warn' : 'good'}
+              strong
+            />
             <Total
               label="Margin"
               value={pct(data.totals.marginPct)}
               note="profit ÷ quote"
-              tone={data.totals.marginPct === null ? undefined : data.totals.marginPct < 0 ? 'bad' : data.totals.marginPct < 5 ? 'warn' : 'good'}
+              tone={data.totals.marginPct === null ? undefined : data.totals.marginPct < 0 ? 'bad' : data.totals.marginPct < 5 || data.totals.costStatus === 'incomplete' ? 'warn' : 'good'}
             />
             <Total label="Markup" value={pct(data.totals.markupPct)} note="profit ÷ costs" />
           </div>
+          {data.totals.costStatus === 'incomplete' && (
+            <p className={styles.notice}>Some vendor costs aren’t counted yet, so the real profit and margin will be lower than shown.</p>
+          )}
           <p className={styles.muted}>
             Compared as written on each document, GST included
             {data.totals.vendorTax > 0 && <> · GST on the counted vendor documents: {money(data.totals.vendorTax)}</>}
@@ -303,7 +313,7 @@ function DocumentRow({
   onRemove: () => void;
 }) {
   const doc = line.document;
-  const status = PAYMENT_STATUS[doc.paymentStatus] ?? { label: doc.paymentStatus, variant: 'neutral' as BadgeVariant };
+  const status = PAYMENT_STATUS[doc.effectiveStatus ?? doc.paymentStatus] ?? { label: doc.paymentStatus, variant: 'neutral' as BadgeVariant };
   const details = [doc.invoiceNumber && `Invoice ${doc.invoiceNumber}`, formatDate(doc.invoiceDate)].filter(Boolean).join(' · ');
 
   return (

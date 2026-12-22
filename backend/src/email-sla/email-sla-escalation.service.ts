@@ -5,6 +5,7 @@ import { InjectModel } from '@nestjs/mongoose';
 import { Model } from 'mongoose';
 import { NotificationsService } from '../notifications/notifications.service';
 import { UsersService } from '../users/users.service';
+import { EmailSlaService } from './email-sla.service';
 import { EmailEscalationRule, EmailEscalationRuleDocument } from './schemas/email-escalation-rule.schema';
 import { EmailSlaEvent, EmailSlaEventDocument } from './schemas/email-sla-event.schema';
 import { EmailSlaRecord, EmailSlaRecordDocument } from './schemas/email-sla-record.schema';
@@ -31,6 +32,7 @@ export class EmailSlaEscalationService {
     private notifications: NotificationsService,
     private usersService: UsersService,
     private config: ConfigService,
+    private slaService: EmailSlaService,
   ) {}
 
   listRules(organizationId: string) {
@@ -121,6 +123,7 @@ export class EmailSlaEscalationService {
     record.escalationLevel = nextLevel;
     record.escalatedAt = now;
     await record.save();
+    await this.slaService.showOnEmail(record);
     await this.eventModel.create({
       organizationId: record.organizationId,
       recordId: record._id.toString(),

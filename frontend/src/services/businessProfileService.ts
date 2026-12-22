@@ -12,6 +12,12 @@ export interface BusinessProfile {
   industry?: string;
   website?: string;
   branches: string[];
+  address?: string;
+  contactEmail?: string;
+  contactPhone?: string;
+  operatingHours?: string;
+  communicationTone?: string;
+  aiInstructions?: string;
   products: string[];
   services: string[];
   brands: string[];

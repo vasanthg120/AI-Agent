@@ -54,7 +54,7 @@ Two points that narrow or widen Phase 7.7's description:
 * **Wider:** before 11-02, even a correct `.env` CRM was searchable by every organization. No wrong credential was
   needed.
 * **Narrower:** with no organization, only a **legacy `crm` apiKey connection** could be returned. The loop that
-  reads newer connections (`prospectconnect`, bearer, custom headers) required an organization. Hoops, Gorilla Dash
+  reads newer connections (`pantheras`, bearer, custom headers) required an organization. Hoops, Gorilla Dash
   and the data-source adapters always passed their own organization.
 
 ### 2.3 Other paths in the same period
@@ -117,7 +117,7 @@ organization's credential, its records would still look consistent.
 | Pair | Relationship | CRM | Deals | Quotes | Contacts | Accounts | Total ids | First inserted |
 |---|---|---|---|---|---|---|---|---|
 | ORG03 + ORG05 | Sub-accounts of one parent (ORG02) | Hoops | 374 | 374 | 755 | 698 | 2,201 | 2026-11-19 |
-| ORG01 + ORG05 | **None recorded** | ProspectConnect | 108 | 111 | 525 | | 744 | 2026-10-20 |
+| ORG01 + ORG05 | **None recorded** | Pantheras CRM | 108 | 111 | 525 | | 744 | 2026-10-20 |
 | ORG01 + ORG02 | **None recorded** | Gorilla Dash | 289 | | 284 | | 573 | 2026-10-26 |
 
 That is 3,518 ids in 7,036 documents. `crm_activities` derived from them aren't counted.

@@ -65,7 +65,7 @@ logger = logging.getLogger(__name__)
 _DEAL_ACTIVITY_FIELDS = ("dealStatus", "monetaryValue", "expectedClosingDate", "stageId", "externalOwnerRef")
 _QUOTE_ACTIVITY_FIELDS = ("quoteStatus", "clientApprovalStatus", "quoteAmount", "quoteNumber")
 _MAX_FIELD_SAMPLES = 20
-_SYNCABLE = ("prospectconnect", "hubspot", "salesforce", "zoho", "gorilladash", "hoops")
+_SYNCABLE = ("pantheras", "hubspot", "salesforce", "zoho", "gorilladash", "hoops")
 
 
 def _now() -> datetime:
@@ -429,7 +429,7 @@ def _deal_update(source, store_id, raw, existing_by_external_id, owner_mapping_b
     return UpdateOne({**_source_filter(source), "externalId": external_id}, update, upsert=True)
 
 
-def _sync_deals(source: dict, adapter, seen_fields: set) -> int:
+def _sync_deals(source: dict, adapter, seen_fields: set, tally: "_Tally | None" = None) -> int:
     db = get_db()
     organization_id = source["organizationId"]
     store_id = _default_store_id(organization_id)
@@ -478,8 +478,12 @@ def _sync_deals(source: dict, adapter, seen_fields: set) -> int:
                 tz_name=tz_name,
             )
             if not op:
+                if tally:
+                    tally.skip("deals", d, (source.get("fieldMappings") or {}).get("deals"))
                 continue
             external_id = str(to_canonical(d, (source.get("fieldMappings") or {}).get("deals")).get("externalId"))
+            if tally:
+                tally.seen("deals", external_id)
             pairs.append((op, _deal_activity(source, d, existing_by_external_id.get(external_id), first_import, tz_name)))
         operations = [op for op, _rows in pairs]
         if operations:
@@ -559,7 +563,7 @@ def _quote_update(source, raw, deal_native_id_by_external_id, existing_by_extern
     )
 
 
-def _sync_quotes(source: dict, adapter, seen_fields: set) -> int:
+def _sync_quotes(source: dict, adapter, seen_fields: set, tally: "_Tally | None" = None) -> int:
     db = get_db()
     organization_id = source["organizationId"]
     deal_native_id_by_external_id = {
@@ -597,9 +601,13 @@ def _sync_quotes(source: dict, adapter, seen_fields: set) -> int:
                 source, raw, deal_native_id_by_external_id, existing_by_external_id, quote_owner_mapping_by_ref, adapter.charges(raw)
             )
             if not op:
+                if tally:
+                    tally.skip("quotes", raw, mapping)
                 continue
             operations.append(op)
             c = to_canonical(raw, mapping)
+            if tally:
+                tally.seen("quotes", str(c.get("externalId")))
             deal_ref = c.get("dealRef")
             if isinstance(deal_ref, dict):
                 deal_ref = deal_ref.get("id") or deal_ref.get("_id")
@@ -626,7 +634,7 @@ def _sync_quotes(source: dict, adapter, seen_fields: set) -> int:
 # ---- contacts & accounts -------------------------------------------------------
 
 
-def _sync_simple(source: dict, adapter, module: str, collection: str, seen_fields: set) -> int:
+def _sync_simple(source: dict, adapter, module: str, collection: str, seen_fields: set, tally: "_Tally | None" = None) -> int:
     db = get_db()
     mapping = (source.get("fieldMappings") or {}).get(module) or {}
     synced = 0
@@ -637,7 +645,11 @@ def _sync_simple(source: dict, adapter, module: str, collection: str, seen_field
         for raw in rows:
             c = to_canonical(raw, mapping)
             if not c.get("externalId"):
+                if tally:
+                    tally.skip(module, raw, mapping)
                 continue
+            if tally:
+                tally.seen(module, str(c["externalId"]))
             fields = {k: v for k, v in c.items() if v not in (None, "") and k not in ("externalId", "createdAt")}
             if module == "contacts" and not fields.get("name"):
                 fields["name"] = fields.get("email") or "Unnamed contact"
@@ -747,6 +759,108 @@ class _Recording:
             yield rows
 
 
+# ---- skipped records and records deleted in the CRM ---------------------------------
+#
+# A record the mapping can't give an ID to can't be stored (it would have nothing to be
+# matched on next time). It used to vanish silently; now each sync run says how many were
+# skipped and why (crm_sync_runs.failed / .failures, shown in Integrations -> History).
+#
+# A record deleted in the CRM used to stay in HaiVE for ever, still counted on every
+# dashboard. For an adapter that reads its whole list every time (tracks_deletions — today
+# Pantheras CRM), a record HaiVE holds that a complete read no longer returned is moved to
+# crm_archived_records (kept whole, so it can be looked at or put back) and leaves the live
+# collections, which every reader — dashboards, reports, the AI — then agrees on. Guards:
+# only after a read that reached the end of the list (not one cut short by its page limit,
+# and never an incremental or sample read); never when the read returned nothing; and never
+# more than _MAX_REMOVED_SHARE of a module's records in one run (a token that suddenly sees
+# less is far likelier than a mass deletion) — that is recorded on the run for a person to look at.
+
+_MAX_FAILURE_SAMPLES = 20
+_MAX_REMOVED_SHARE = 0.2
+_MAX_REMOVED_ALWAYS_ALLOWED = 10
+_COLLECTIONS = {"deals": "crm_deals", "quotes": "crm_quotes", "contacts": "crm_contacts", "accounts": "crm_accounts"}
+
+
+class _Tally:
+    """What one sync run did with each record: the IDs it stored, and the ones it couldn't."""
+
+    def __init__(self):
+        self.failed = 0
+        self.failures: list[dict] = []
+        self.ids: dict[str, set[str]] = {}
+        self.removed: dict[str, int] = {}
+        self.notes: list[str] = []
+
+    def seen(self, module: str, external_id: str) -> None:
+        self.ids.setdefault(module, set()).add(external_id)
+
+    def skip(self, module: str, raw: dict, mapping: dict | None) -> None:
+        self.failed += 1
+        if len(self.failures) >= _MAX_FAILURE_SAMPLES:
+            return
+        path = (mapping or {}).get("externalId")
+        label = to_canonical(raw, {"name": (mapping or {}).get("name")}).get("name") if (mapping or {}).get("name") else None
+        self.failures.append(
+            {
+                "module": module,
+                "reason": f"No record ID in the mapped field '{path}'" if path else "No field is mapped as the record ID",
+                **({"record": str(label)[:80]} if label else {}),
+            }
+        )
+
+
+def _archive_deleted(source: dict, module: str, seen_ids: set[str], tally: _Tally) -> int:
+    db = get_db()
+    collection = _COLLECTIONS[module]
+    if not seen_ids:
+        tally.notes.append(f"{module}: the CRM returned none, so nothing was treated as deleted.")
+        return 0
+    stored = list(db[collection].find({**_source_filter(source), "externalId": {"$exists": True}}, {"externalId": 1}))
+    missing = [d["_id"] for d in stored if str(d.get("externalId")) not in seen_ids]
+    if not missing:
+        return 0
+    if len(missing) > max(_MAX_REMOVED_ALWAYS_ALLOWED, int(len(stored) * _MAX_REMOVED_SHARE)):
+        note = (
+            f"{module}: {len(missing)} of {len(stored)} records HaiVE holds weren't returned by the CRM — more than expected, "
+            "so none were removed. Check the connection's access; they are removed once a read confirms it."
+        )
+        logger.warning("CRM sync of %s: %s", source.get("label"), note)
+        tally.notes.append(note)
+        return 0
+    now = _now()
+    records = list(db[collection].find({"_id": {"$in": missing}, **_source_filter(source)}))
+    db.crm_archived_records.insert_many(
+        [
+            {
+                **_source_filter(source),
+                "collection": collection,
+                "externalId": r.get("externalId"),
+                "reason": "deleted_in_crm",
+                "archivedAt": now,
+                "record": r,
+            }
+            for r in records
+        ]
+    )
+    result = db[collection].delete_many({"_id": {"$in": [r["_id"] for r in records]}, **_source_filter(source)})
+    tally.removed[module] = result.deleted_count
+    logger.info("CRM sync of %s: %d %s deleted in the CRM were archived", source.get("label"), result.deleted_count, module)
+    return result.deleted_count
+
+
+def _archive_all_deleted(source: dict, adapter, tally: _Tally, modules: list[str]) -> None:
+    if not getattr(adapter, "tracks_deletions", False) or adapter.incremental or adapter.sample_only:
+        return
+    for module in modules:
+        if module not in _COLLECTIONS or module not in getattr(adapter, "complete", set()):
+            continue
+        try:
+            _archive_deleted(source, module, tally.ids.get(module, set()), tally)
+        except Exception as exc:  # noqa: BLE001 - the records are already synced; removal is retried next run
+            logger.warning("Archiving %s deleted in %s failed: %s", module, source.get("label"), exc)
+            tally.notes.append(f"{module}: records deleted in the CRM couldn't be removed this time ({exc.__class__.__name__}).")
+
+
 def _save_samples(source: dict, samples: dict[str, list[dict]]) -> None:
     import json
 
@@ -782,7 +896,7 @@ def describe_failure(exc: Exception) -> dict:
     return {"message": message, "kind": kind, "detail": detail}
 
 
-def _record_run(source: dict, started: datetime, trigger: str, status_: str, counts: dict, failure: dict | None = None) -> None:
+def _record_run(source: dict, started: datetime, trigger: str, status_: str, counts: dict, failure: dict | None = None, tally: _Tally | None = None) -> None:
     try:
         get_db().crm_sync_runs.insert_one(
             {
@@ -792,6 +906,11 @@ def _record_run(source: dict, started: datetime, trigger: str, status_: str, cou
                 "startedAt": started,
                 "finishedAt": _now(),
                 "counts": counts,
+                **(
+                    {"failed": tally.failed, "failures": tally.failures, "removed": tally.removed, "notes": tally.notes}
+                    if tally
+                    else {}
+                ),
                 **({"error": failure["message"], "errorKind": failure["kind"], "errorDetail": failure["detail"]} if failure else {}),
             }
         )
@@ -949,6 +1068,7 @@ def sync_source(source: dict, modules: tuple[str, ...] | None = None, trigger: s
         db.crm_data_sources.update_one({"_id": source["_id"]}, {"$set": {"sync.lastStatus": "running", "sync.runningSince": _now()}})
     counts: dict[str, int] = {}
     seen: dict[str, set] = {}
+    tally = _Tally()
     # Incremental CRMs: fetch only what changed since the *start* of the last
     # successful full run (not the newest timestamp seen — records edited while
     # that run was in progress would otherwise be skipped).
@@ -974,13 +1094,14 @@ def sync_source(source: dict, modules: tuple[str, ...] | None = None, trigger: s
                 continue  # this CRM (or its mapping) doesn't provide the module
             seen[module] = set()
             if module == "deals":
-                counts["deals"] = _sync_deals(source, adapter, seen[module])
+                counts["deals"] = _sync_deals(source, adapter, seen[module], tally)
             elif module == "quotes":
-                counts["quotes"] = _sync_quotes(source, adapter, seen[module])
+                counts["quotes"] = _sync_quotes(source, adapter, seen[module], tally)
             elif module == "contacts":
-                counts["contacts"] = _sync_simple(source, adapter, "contacts", "crm_contacts", seen[module])
+                counts["contacts"] = _sync_simple(source, adapter, "contacts", "crm_contacts", seen[module], tally)
             elif module == "accounts":
-                counts["accounts"] = _sync_simple(source, adapter, "accounts", "crm_accounts", seen[module])
+                counts["accounts"] = _sync_simple(source, adapter, "accounts", "crm_accounts", seen[module], tally)
+        _archive_all_deleted(source, adapter, tally, list(seen))
     except Exception as exc:  # recorded on the source, never raised into the scheduler
         # The organization is the data source's own. Does nothing with monitoring off.
         monitoring.job_failure("crm_sync", exc, organization_id=source.get("organizationId"))
@@ -998,12 +1119,19 @@ def sync_source(source: dict, modules: tuple[str, ...] | None = None, trigger: s
                 }
             },
         )
-        _record_run(source, started, trigger, "error", counts, failure)
+        _record_run(source, started, trigger, "error", counts, failure, tally)
         return {"status": "error", "error": failure["message"], "errorKind": failure["kind"], **counts}
 
     _save_samples(source, adapter.samples)
-    _record_run(source, started, trigger, "ok", counts)
-    update = {"sync.lastStatus": "ok", "sync.lastSyncAt": _now(), "sync.lastSuccessAt": _now(), "sync.lastCounts": counts}
+    _record_run(source, started, trigger, "ok", counts, tally=tally)
+    update = {
+        "sync.lastStatus": "ok",
+        "sync.lastSyncAt": _now(),
+        "sync.lastSuccessAt": _now(),
+        "sync.lastCounts": counts,
+        "sync.lastFailed": tally.failed,
+        "sync.lastRemoved": tally.removed,
+    }
     if adapter.incremental and modules is None:
         update["sync.cursor"] = started
         if adapter.keeps_state:

@@ -1,0 +1,138 @@
+.hero {
+  padding-bottom: clamp(48px, 7vw, 80px);
+}
+
+.body {
+  padding: clamp(48px, 7vw, 96px) 0 var(--mk-section);
+}
+
+.grid {
+  display: grid;
+  grid-template-columns: 260px minmax(0, 1fr);
+  gap: clamp(32px, 6vw, 96px);
+  align-items: start;
+}
+
+.toc {
+  position: sticky;
+  top: calc(var(--mk-header-h) + 32px);
+  font-size: 14px;
+}
+
+.tocTitle {
+  margin: 0 0 12px;
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--mk-muted);
+}
+
+.toc ol {
+  display: grid;
+  gap: 2px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  border-left: 1px solid var(--mk-line);
+}
+
+.toc a {
+  display: block;
+  margin-left: -1px;
+  padding: 6px 14px;
+  border-left: 2px solid transparent;
+  color: var(--mk-ink-2);
+  text-decoration: none;
+  transition: color 0.2s var(--mk-ease), border-color 0.2s var(--mk-ease);
+}
+
+.toc a:hover {
+  color: var(--mk-ink);
+  border-left-color: var(--mk-secondary);
+}
+
+.article {
+  max-width: 760px;
+  color: var(--mk-ink-2);
+  font-size: 16.5px;
+  line-height: 1.75;
+}
+
+.section {
+  padding: 8px 0 36px;
+  scroll-margin-top: calc(var(--mk-header-h) + 24px);
+}
+
+.section + .section {
+  padding-top: 36px;
+  border-top: 1px solid var(--mk-line);
+}
+
+.section h2 {
+  display: flex;
+  align-items: baseline;
+  gap: 14px;
+  margin: 0 0 14px;
+  font-size: 22px;
+  font-weight: 650;
+  letter-spacing: -0.02em;
+  color: var(--mk-ink);
+}
+
+.num {
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--mk-secondary);
+  font-variant-numeric: tabular-nums;
+}
+
+.section p {
+  margin: 0 0 14px;
+}
+
+.section ul {
+  margin: 0 0 14px;
+  padding-left: 22px;
+}
+
+.section li {
+  margin-bottom: 6px;
+}
+
+.section li::marker {
+  color: var(--mk-secondary);
+}
+
+.placeholder {
+  padding: 1px 6px;
+  border-radius: 6px;
+  font-weight: 600;
+  color: var(--mk-accent);
+  background: rgba(217, 111, 31, 0.16);
+  border: 1px dashed rgba(217, 111, 31, 0.5);
+}
+
+.hero .placeholder {
+  color: var(--mk-on-dark);
+  background: rgba(217, 111, 31, 0.25);
+}
+
+@media (max-width: 900px) {
+  .grid {
+    grid-template-columns: 1fr;
+  }
+  .toc {
+    position: static;
+    padding: 20px;
+    border-radius: 16px;
+    background: var(--mk-light);
+  }
+  .toc ol {
+    border-left: 0;
+  }
+  .toc a {
+    padding: 6px 0;
+    border-left: 0;
+  }
+}

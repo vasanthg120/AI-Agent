@@ -25,6 +25,8 @@ export class AdminJwtStrategy extends PassportStrategy(Strategy, 'admin-jwt') {
       jwtFromRequest: ExtractJwt.fromAuthHeaderAsBearerToken(),
       ignoreExpiration: false,
       secretOrKey: secret,
+      // Only the algorithm this app signs with (no algorithm confusion).
+      algorithms: ['HS256'],
     });
   }
 
@@ -37,6 +39,10 @@ export class AdminJwtStrategy extends PassportStrategy(Strategy, 'admin-jwt') {
     }
     const account = await this.adminAccountModel.findById(payload.sub).exec();
     if (!account || account.active === false) {
+      throw new UnauthorizedException();
+    }
+    // Signed out everywhere since this token was issued (logout, deactivation, role change).
+    if ((payload.tv ?? 0) !== (account.tokenVersion ?? 0)) {
       throw new UnauthorizedException();
     }
     return { sub: account._id.toString(), email: account.email, isAdminAccount: true, role: adminRoleOf(account) };

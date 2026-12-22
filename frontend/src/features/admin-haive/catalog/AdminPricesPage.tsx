@@ -119,7 +119,7 @@ export function AdminPricesPage() {
                   <td>{c.usdToCurrencyRate}</td>
                   <td>{c.isDefault ? <Badge variant="accent">Default</Badge> : <Button size="sm" variant="ghost" onClick={() => makeDefault(c)}>Set default</Button>}</td>
                   <td>
-                    <Badge variant={c.active ? 'success' : 'neutral'}>{c.active ? 'active' : 'inactive'}</Badge>
+                    <Badge variant={c.active ? 'success' : 'neutral'}>{c.active ? 'Active' : 'Inactive'}</Badge>
                   </td>
                   <td>
                     <Button size="sm" variant="secondary" onClick={() => toggleActive(c)}>

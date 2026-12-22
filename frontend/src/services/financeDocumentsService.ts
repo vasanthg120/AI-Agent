@@ -17,6 +17,30 @@ export interface BankDetails {
   accountHolderName?: string;
 }
 
+export type FinancePaymentKind = 'payment' | 'credit' | 'reversal';
+
+/** One entry of a document's payment history. A mistake is taken back by a reversal, never deleted. */
+export interface FinancePayment {
+  _id: string;
+  kind: FinancePaymentKind;
+  amount: number;
+  paidOn: string;
+  method?: string;
+  reference?: string;
+  reversesPaymentId?: string;
+}
+
+export interface RecordPaymentPayload {
+  kind: FinancePaymentKind;
+  amount?: number;
+  paidOn?: string;
+  method?: string;
+  reference?: string;
+  reversesPaymentId?: string;
+  // The same key is the same payment, so pressing twice records it once.
+  idempotencyKey: string;
+}
+
 export interface FinanceDocument {
   _id: string;
   organizationId: string;
@@ -51,6 +75,18 @@ export interface FinanceDocument {
   department?: string;
   costCenter?: string;
   paymentStatus: (typeof PAYMENT_STATUSES)[number];
+  // Worked out by the server for today: overdue follows from the due date and
+  // what is still owed, not from what the document said when it was read.
+  effectiveStatus?: (typeof PAYMENT_STATUSES)[number];
+  paidAmount?: number;
+  outstandingAmount?: number;
+  // Marked "partially paid" without saying how much.
+  paidAmountUnknown?: boolean;
+  documentKind?: 'invoice' | 'credit_note';
+  amountPaid?: number;
+  amountCredited?: number;
+  payments?: FinancePayment[];
+  duplicateDismissed?: boolean;
   expenseCategory?: string;
   otherFinancialInfo: Record<string, unknown>;
   aiSummary?: string;
@@ -68,6 +104,16 @@ export interface FinanceDocument {
 // Preview shape for the Vendor Quote <-> Customer Quote linking flow — a
 // human confirms one of these before anything is saved (see
 // FinanceDocumentReviewModal.tsx's CustomerQuoteLink section).
+export type QuoteSuggestionReason = 'po_number' | 'mentioned' | 'same_vendor';
+
+/** A customer quotation the bill is probably a cost of, for a person to confirm (backend finance/quote-suggestions.ts). */
+export interface QuoteSuggestion extends CustomerQuoteMatch {
+  reason: QuoteSuggestionReason;
+  detail: string;
+  // The costing counts a bill only in the quotation's currency.
+  currencyMatches: boolean;
+}
+
 export interface CustomerQuoteMatch {
   quoteId: string;
   quoteNumber?: string;
@@ -94,12 +140,17 @@ export interface FinanceFilters {
   amountMin?: number;
   amountMax?: number;
   quoteLink?: 'linked' | 'unlinked';
+  currency?: string[];
+  documentKind?: 'invoice' | 'credit_note';
 }
 
 // Finance AI quote costing (backend finance/quote-costing.ts): every vendor
 // document linked to one customer quote, and what the quote earns once they
 // are paid. Amounts as written on the documents, GST included.
-export type CostingExclusion = 'processing' | 'extraction_failed' | 'cancelled' | 'currency_mismatch' | 'duplicate';
+export type CostingExclusion = 'processing' | 'extraction_failed' | 'amount_missing' | 'cancelled' | 'currency_mismatch' | 'duplicate';
+
+// 'none': no vendor cost is known yet. 'incomplete': some documents aren't counted yet, so the profit shown is too high.
+export type CostStatus = 'complete' | 'incomplete' | 'none';
 
 export interface QuoteCostingLine {
   document: FinanceDocument;
@@ -117,9 +168,11 @@ export interface QuoteCosting {
     currency: string;
     vendorCost: number;
     vendorTax: number;
-    profit: number;
+    // null until at least one vendor cost counts.
+    profit: number | null;
     marginPct: number | null;
     markupPct: number | null;
+    costStatus: CostStatus;
     includedCount: number;
     excludedCount: number;
   };
@@ -147,6 +200,9 @@ export interface UpdateFinanceDocumentPayload {
   costCenter?: string;
   paymentStatus?: (typeof PAYMENT_STATUSES)[number];
   expenseCategory?: string;
+  amountPaid?: number;
+  documentKind?: 'invoice' | 'credit_note';
+  duplicateDismissed?: boolean;
 }
 
 export interface ListFinanceDocumentsResult {
@@ -195,6 +251,12 @@ export const financeDocumentsService = {
     return data;
   },
 
+  // Bookkeeping only: writes down a payment, a vendor credit or a reversal. No money moves.
+  async recordPayment(id: string, payload: RecordPaymentPayload): Promise<FinanceDocument> {
+    const { data } = await axiosClient.post<FinanceDocument>(`/finance/documents/${id}/payments`, payload);
+    return data;
+  },
+
   async retryExtraction(id: string): Promise<FinanceDocument> {
     const { data } = await axiosClient.post<FinanceDocument>(`/finance/documents/${id}/retry-extraction`);
     return data;
@@ -204,6 +266,12 @@ export const financeDocumentsService = {
   // Empty array is a normal "not found" result, not an error.
   async searchCustomerQuote(quoteNumber: string): Promise<CustomerQuoteMatch[]> {
     const { data } = await axiosClient.get<CustomerQuoteMatch[]>('/finance/documents/quote-lookup', { params: { quoteNumber } });
+    return data;
+  },
+
+  // Quotations this bill is probably a cost of (by PO number, a number it mentions, the vendor's other bills). Never links.
+  async suggestQuotes(id: string): Promise<QuoteSuggestion[]> {
+    const { data } = await axiosClient.get<QuoteSuggestion[]>(`/finance/documents/${id}/quote-suggestions`);
     return data;
   },
 

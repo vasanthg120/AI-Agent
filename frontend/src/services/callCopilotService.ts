@@ -1,6 +1,7 @@
 import { axiosClient } from '@/api/axiosClient';
 import { getCallCopilotSocket } from '@/api/socketClient';
 import { useAuthStore } from '@/stores/authStore';
+import { LiveCall, type CallSocket } from './liveCall';
 
 // Waiting on an AI Coach review started from the button: the server allows a
 // run 5 minutes (plus a minute's slack before it counts as abandoned).
@@ -332,6 +333,13 @@ export interface CallSummaryResult {
   concernsRaised: string[];
   keyTakeaways: string[];
   followUpActions: CallFollowUpAction[];
+  // Why there is no summary, when writing it failed: it can be tried again.
+  summaryError?: string;
+}
+
+/** A live call's summary, with how much of its audio never arrived. */
+export interface LiveCallSummary extends CallSummaryResult {
+  missingParts?: number;
 }
 
 export interface CallSessionDetail extends CallSummaryResult, Partial<CoachingReport> {
@@ -354,6 +362,10 @@ export interface CallSessionDetail extends CallSummaryResult, Partial<CoachingRe
   updatedAt?: string;
   // Why processing failed, in words for the user (status 'error').
   errorMessage?: string;
+  // Numbers of the live call's audio parts that never reached the server.
+  missingParts?: number[];
+  // Why the customer's details could not be given to the AI for this call.
+  contextError?: string;
   // The recording is saved, so processing can be run again.
   retryable?: boolean;
   // The language it was transcribed in; absent on calls saved before 2026-11-11.
@@ -436,7 +448,9 @@ export interface CallCopilotCallbacks {
   onContextReady: (contextBlob: string) => void;
   onTranscript: (sequence: number, text: string) => void;
   onAnalysis: (result: { sentiment?: string; events: CallEvent[]; recommendations: CallRecommendation[] }) => void;
-  onSummary: (result: CallSummaryResult) => void;
+  onSummary: (result: LiveCallSummary) => void;
+  /** The connection dropped (false) or the call was picked up again (true). Recording goes on either way. */
+  onConnection?: (online: boolean) => void;
   // Optional and separate from onSummary — arrives a few seconds later
   // (fire-and-forget on the server, see call-copilot.gateway.ts's onEnd),
   // never blocks or delays the existing summary callback above.
@@ -642,6 +656,12 @@ export const callCopilotService = {
     return data;
   },
 
+  /** Writes the summary of an ended call again, when it failed the first time. */
+  async retrySummary(sessionId: string): Promise<CallSessionDetail> {
+    const { data } = await axiosClient.post<CallSessionDetail>(`/call-copilot/sessions/${sessionId}/summary`, {}, { timeout: 180_000 });
+    return data;
+  },
+
   // "Generate coaching report" for a call with no report. The server starts the
   // review in the background (a long call takes over a minute — more than a
   // proxy holds one request open), so this waits on the session until the
@@ -748,47 +768,44 @@ export const callCopilotService = {
    * controller) but for a whole call session's lifetime instead of one
    * turn. */
   startCall(params: StartCallParams, callbacks: CallCopilotCallbacks): CallController {
-    const token = useAuthStore.getState().accessToken ?? '';
-    const socket = getCallCopilotSocket(token);
-    if (!socket.connected) socket.connect();
-
+    const socket = getCallCopilotSocket(useAuthStore.getState().accessToken ?? '');
     let unsubscribe: (() => void) | null = null;
-
-    const onStarted = (payload: { sessionId: string }) => {
-      callbacks.onStarted?.(payload.sessionId);
-      // Registered synchronously within this handler — socket.io dispatches
-      // queued packets on the same connection strictly in arrival order, so
-      // this catches call:contextReady (emitted immediately after
-      // call:started server-side) even though it wasn't listening yet when
-      // that packet arrived.
-      unsubscribe = subscribeToSession(payload.sessionId, callbacks);
+    // Before the call exists, every refusal is about starting it.
+    const onStartError = (payload: { message: string; sessionId?: string }) => {
+      if (!call.id && !payload.sessionId) callbacks.onError(new Error(payload.message));
     };
-    // A fatal call:start failure never carries a sessionId (the session was
-    // never created) — always shown, same as subscribeToSession's own
-    // unscoped-error handling.
-    const onStartError = (payload: { message: string }) => {
-      if (!('sessionId' in payload)) callbacks.onError(new Error(payload.message));
-    };
-
-    socket.on('call:started', onStarted);
+    const call = new LiveCall(socket as unknown as CallSocket, params, {
+      onStarted: (sessionId) => {
+        callbacks.onStarted?.(sessionId);
+        // Registered synchronously here: socket.io hands over a connection's messages in the order
+        // they arrived, so this catches call:contextReady, sent straight after call:started.
+        unsubscribe = subscribeToSession(sessionId, {
+          ...callbacks,
+          onSummary: (result) => {
+            call.close();
+            callbacks.onSummary(result);
+          },
+          onError: (err) => {
+            // A reconnect refused because the sign-in was being renewed: the call reconnects by itself.
+            if (err.message !== 'Unauthorized') callbacks.onError(err);
+          },
+        });
+      },
+      onConnection: callbacks.onConnection,
+      onTranscript: callbacks.onTranscript,
+      onError: callbacks.onError,
+    });
     socket.on('call:error', onStartError);
-    socket.emit('call:start', params);
 
     return {
       async sendAudioSegment(blob: Blob, sequence: number, languageCode: string) {
-        const buffer = await blob.arrayBuffer();
-        socket.emit('call:audioSegment', {
-          sequence,
-          audio: buffer,
-          mimeType: blob.type || 'audio/webm',
-          languageCode,
-        });
+        call.add(sequence, { audio: await blob.arrayBuffer(), mimeType: blob.type || 'audio/webm', languageCode });
       },
       end() {
-        socket.emit('call:end');
+        call.end();
       },
       disconnect() {
-        socket.off('call:started', onStarted);
+        call.close();
         socket.off('call:error', onStartError);
         unsubscribe?.();
       },

@@ -4,18 +4,20 @@
 // never eagerly at app load.
 
 self.addEventListener('push', (event) => {
-  let payload = { title: 'HaiVE', body: '' };
+  let payload = { title: 'New notification', body: '' };
   try {
     if (event.data) payload = event.data.json();
   } catch {
     // Non-JSON push payload — fall back to the default above rather than
     // dropping the notification entirely.
   }
+  // The organization's own picture, when the server sends one (white label).
+  const icon = typeof payload.icon === 'string' && payload.icon.startsWith('https://') ? payload.icon : '/haive-logo.png';
   event.waitUntil(
     self.registration.showNotification(payload.title, {
       body: payload.body,
-      icon: '/haive-logo.png',
-      badge: '/haive-logo.png',
+      icon,
+      badge: icon,
       // Where a tap goes (Haive's briefings: /dashboard?haive=<slot>); none = the app as it is.
       data: { url: typeof payload.url === 'string' && payload.url.startsWith('/') ? payload.url : null },
     }),
