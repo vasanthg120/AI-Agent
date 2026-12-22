@@ -166,7 +166,7 @@ jobs:
           aws ec2 authorize-security-group-ingress --group-id "${{ vars.EC2_SECURITY_GROUP_ID }}" \
             --ip-permissions "IpProtocol=tcp,FromPort=${{ secrets.EC2_PORT || 22 }},ToPort=${{ secrets.EC2_PORT || 22 }},IpRanges=[{CidrIp=$ip/32,Description=github-actions-deploy}]"
       - name: Deploy ${{ github.sha }}
-        uses: appleboy/ssh-action@v1.2.2
+        uses: appleboy/ssh-action@v1.2.5
         env:
           SHA: ${{ github.sha }}
         with:
