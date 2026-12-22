@@ -21,6 +21,13 @@
   max-width: 78%;
 }
 
+/* 78% of a phone is too narrow for a reply with a table or a list. */
+@media (max-width: 640px) {
+  .column {
+    max-width: 92%;
+  }
+}
+
 .rowUser .column {
   align-items: flex-end;
 }

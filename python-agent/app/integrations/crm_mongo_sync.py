@@ -362,7 +362,7 @@ def _closed_at(new_closing: str | None, old_closing: str | None, tz_name: str | 
     return now
 
 
-def _deal_update(source, store_id, raw, existing_by_external_id, owner_mapping_by_ref, owner_label_by_ref, details=None, products=None, tz_name=None):
+def _deal_update(source, store_id, raw, existing_by_external_id, owner_mapping_by_ref, owner_label_by_ref, details=None, products=None, tz_name=None, first_import=False):
     c = to_canonical(raw, (source.get("fieldMappings") or {}).get("deals"))
     external_id = c.get("externalId")
     if not external_id:
@@ -394,7 +394,11 @@ def _deal_update(source, store_id, raw, existing_by_external_id, owner_mapping_b
     # When the deal was closed (closedAt, see the backend's deal.schema.ts) — the date
     # its revenue counts on. Set when a deal stored earlier changes to won/lost (see
     # _closed_at), cleared when it reopens. A deal that first arrives already closed
-    # has no known closing time, so none is set (its closing date stands in).
+    # has no known closing time, so none is set (its closing date stands in) — unless
+    # it has no closing date either and this isn't the first import: then it was
+    # closed since the last sync, so it's dated when the sync saw it (as its activity
+    # row is, _deal_activity). Without that it had no date at all, and every
+    # "won this month" figure and dashboard silently left it out.
     # The expected closing date is left as the CRM has it. Until 2026-11-25 it was
     # stamped with today here instead, but the next sync wrote the CRM's forecast
     # back, so a deal expected in July and won in November went back to July.
@@ -404,6 +408,8 @@ def _deal_update(source, store_id, raw, existing_by_external_id, owner_mapping_b
             fields["closedAt"] = _closed_at(raw_closing, existing.get("expectedClosingDate"), tz_name)
         else:
             unset["closedAt"] = ""
+    elif existing is None and new_status in ("won", "lost") and not raw_closing and not first_import:
+        fields["closedAt"] = _now()
 
     owner = c.get("owner")
     if owner:
@@ -476,6 +482,7 @@ def _sync_deals(source: dict, adapter, seen_fields: set, tally: "_Tally | None" 
                 adapter.details("deals", d),
                 adapter.products(d),
                 tz_name=tz_name,
+                first_import=first_import,
             )
             if not op:
                 if tally:

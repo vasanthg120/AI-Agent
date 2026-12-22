@@ -182,7 +182,7 @@ export function VoiceInputModal({ open, onClose }: VoiceInputModalProps) {
 
       setPhase('sending');
       const activeAgentId = useChatStore.getState().activeAgentId;
-      await useChatStore.getState().sendMessage(text, activeAgentId ?? undefined);
+      await useChatStore.getState().sendMessage(text, activeAgentId ?? undefined, undefined, { voice: true });
       const conversationId = useChatStore.getState().activeConversationId;
       if (!conversationId) throw new Error('No response was received.');
       const reply = await waitForAssistantReply(conversationId);

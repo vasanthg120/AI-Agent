@@ -3,7 +3,7 @@ import { useSearchParams } from 'react-router-dom';
 import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query';
 import clsx from 'clsx';
 import toast from 'react-hot-toast';
-import { motion } from 'framer-motion';
+import { AnimatePresence, motion } from 'framer-motion';
 import {
   FiAlertCircle,
   FiBarChart2,
@@ -13,6 +13,7 @@ import {
   FiCloud,
   FiCreditCard,
   FiDownload,
+  FiEyeOff,
   FiFileText,
   FiPercent,
   FiTag,
@@ -74,6 +75,16 @@ const TAB_ITEMS = [
   { id: 'documents', label: 'Documents', icon: <FiFileText /> },
 ];
 
+// Which widgets each tab holds: a tab whose widgets are all hidden says so, instead of showing nothing.
+const TAB_WIDGETS: Record<string, string[]> = {
+  overview: ['summary', 'monthlyExpenseTrend'],
+  spending: ['vendorSpending', 'categorySpending', 'microsoftSubscriptionCosts', 'deliveryShippingCosts', 'taxBreakdown', 'paymentMethodBreakdown'],
+  documents: ['recentDocuments'],
+};
+
+// Tabs glide in from the side they are on; everything else eases in the same way.
+const EASE = [0.16, 1, 0.3, 1] as const;
+
 const amount = (a: AmountSummary) => formatAmounts(a.byCurrency, a.currency);
 // The same name can appear once per currency: its amounts are never added together.
 const ranked = (b: Breakdown) =>
@@ -91,6 +102,8 @@ interface DrillDown {
 // pipeline data (see Phase 10a plan notes).
 export function FinancePage() {
   const queryClient = useQueryClient();
+  // Read live, not once: the buttons below appear as soon as the signed-in user is known.
+  const user = useAuthStore((s) => s.user);
   const [searchParams, setSearchParams] = useSearchParams();
   const [filters, setFilters] = useState<FinanceFilters>({});
   const [hiddenWidgets, setHiddenWidgets] = useState<string[]>([]);
@@ -115,7 +128,7 @@ export function FinancePage() {
       next.delete('openDocumentId');
       return next;
     }, { replace: true });
-  }, [searchParams]);
+  }, [searchParams, setSearchParams]);
 
   // Real-time nudge: the upload pipeline notifies owners/admins via the
   // existing notification socket channel once extraction completes: a
@@ -139,7 +152,9 @@ export function FinancePage() {
 
   const { data: presets = [] } = useQuery({ queryKey: ['finance-presets'], queryFn: () => financeDashboardService.listPresets() });
 
-  const { data, isLoading, isFetching } = useQuery({
+  // isPlaceholderData: the figures shown are still the previous filters' while the new ones load. Only then is the
+  // page dimmed — the 60-second refresh used to dim it every minute while nothing had changed.
+  const { data, isLoading, isPlaceholderData } = useQuery({
     queryKey: ['finance-dashboard-overview', filters],
     queryFn: () => financeDashboardService.getOverview(filters),
     refetchInterval: 60_000,
@@ -147,6 +162,16 @@ export function FinancePage() {
   });
 
   const isVisible = (key: string) => !hiddenWidgets.includes(key);
+  const tabAllHidden = (TAB_WIDGETS[activeTab] ?? []).every((key) => !isVisible(key));
+  const showTabWidgets = () => setHiddenWidgets((hidden) => hidden.filter((key) => !(TAB_WIDGETS[activeTab] ?? []).includes(key)));
+
+  // A payment the AI summary points to opens in the same review window as a document row.
+  const openDocumentById = (id: string) => {
+    financeDocumentsService
+      .getOne(id)
+      .then(setReviewDoc)
+      .catch((error) => toast.error(extractErrorMessage(error)));
+  };
 
   const handleApplyPreset = (preset: FinancePreset) => {
     setFilters(preset.filters);
@@ -241,7 +266,7 @@ export function FinancePage() {
         actions={
           <>
             <MultiSelectDropdown label="Hidden Widgets" options={WIDGET_OPTIONS} selected={hiddenWidgets} onChange={setHiddenWidgets} />
-            {can(useAuthStore.getState().user, 'finance', 'export') && (
+            {can(user, 'finance', 'export') && (
               <Dropdown
                 trigger={
                   <Button type="button" variant="ghost" size="sm" leftIcon={<FiDownload />}>
@@ -266,7 +291,7 @@ export function FinancePage() {
         onSaveNew={(name) => void handleSavePreset(name)}
       />
 
-      {can(useAuthStore.getState().user, 'finance', 'create') && (
+      {can(user, 'finance', 'create') && (
         <SectionCard title="Upload Vendor Payment Documents" icon={FiUpload}>
           <FinanceDocumentUpload
             onDocumentReady={(doc) => {
@@ -278,8 +303,8 @@ export function FinancePage() {
       )}
 
       <QuoteCostingSection
-        canUpload={can(useAuthStore.getState().user, 'finance', 'create')}
-        canEdit={can(useAuthStore.getState().user, 'finance', 'edit')}
+        canUpload={can(user, 'finance', 'create')}
+        canEdit={can(user, 'finance', 'edit')}
         onOpenDocument={setReviewDoc}
         onDocumentsChanged={refreshOverview}
       />
@@ -296,9 +321,9 @@ export function FinancePage() {
         <>
           <motion.div
             className={styles.aiInsightCard}
-            initial={{ opacity: 0, scale: 0.98 }}
-            animate={{ opacity: 1, scale: 1 }}
-            transition={{ duration: 0.35, ease: [0.16, 1, 0.3, 1] }}
+            initial={{ opacity: 0, y: 8 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ duration: 0.4, ease: EASE }}
           >
             <span className={styles.aiInsightIcon}>
               <FiZap />
@@ -313,16 +338,37 @@ export function FinancePage() {
             <Tabs items={TAB_ITEMS} activeId={activeTab} onChange={setActiveTab} />
           </div>
 
+          <AnimatePresence mode="wait" initial={false}>
           <motion.div
             key={activeTab}
-            className={clsx(styles.tabContent, isFetching && styles.fetching)}
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            transition={{ duration: 0.22, ease: [0.16, 1, 0.3, 1] }}
+            className={clsx(styles.tabContent, isPlaceholderData && styles.fetching)}
+            aria-busy={isPlaceholderData}
+            initial={{ opacity: 0, y: 10 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: -6 }}
+            transition={{ duration: 0.24, ease: EASE }}
           >
             {activeTab === 'overview' && (
+              <FinanceSummaryPanel summary={data.aiGeneratedSummary} onGenerate={handleGenerateSummary} onOpenDocument={openDocumentById} />
+            )}
+
+            {tabAllHidden && (
+              <SectionCard title="Hidden widgets" icon={FiEyeOff}>
+                <EmptyState
+                  icon={FiEyeOff}
+                  title="Everything on this tab is hidden"
+                  description="These widgets were turned off under Hidden Widgets."
+                  action={
+                    <Button type="button" size="sm" variant="secondary" onClick={showTabWidgets}>
+                      Show them again
+                    </Button>
+                  }
+                />
+              </SectionCard>
+            )}
+
+            {activeTab === 'overview' && (
               <>
-                <FinanceSummaryPanel summary={data.aiGeneratedSummary} onGenerate={handleGenerateSummary} />
 
                 {isVisible('summary') && (
                   <SectionCard title="Summary" icon={FiBarChart2}>
@@ -442,9 +488,9 @@ export function FinancePage() {
                         type="button"
                         className={styles.docRow}
                         onClick={() => setReviewDoc(d)}
-                        initial={{ opacity: 0 }}
-                        animate={{ opacity: 1 }}
-                        transition={{ duration: 0.25, delay: Math.min(i, 10) * 0.03 }}
+                        initial={{ opacity: 0, y: 6 }}
+                        animate={{ opacity: 1, y: 0 }}
+                        transition={{ duration: 0.3, ease: EASE, delay: Math.min(i, 10) * 0.03 }}
                       >
                         <span className={styles.docIcon}>
                           <FiFileText />
@@ -462,6 +508,7 @@ export function FinancePage() {
               </SectionCard>
             )}
           </motion.div>
+          </AnimatePresence>
         </>
       )}
 
@@ -469,7 +516,7 @@ export function FinancePage() {
         <ExchangeRatesModal
           reportingCurrency={data.reportingCurrency}
           currencies={data.currencies}
-          canEdit={can(useAuthStore.getState().user, 'finance', 'edit')}
+          canEdit={can(user, 'finance', 'edit')}
           onClose={() => setRatesOpen(false)}
           onChanged={refreshOverview}
         />

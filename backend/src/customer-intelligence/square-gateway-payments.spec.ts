@@ -155,39 +155,24 @@ describe('Gateway Payments on the Customers directory (real Mongo)', () => {
       expect(sources.find((s) => s.id === 'square')).toBeUndefined();
     });
 
-    it('appears connected once Square is connected, even with zero payments yet', async () => {
+    // A payment system, not where customers come from: the Customers page lists only CRMs as sources
+    // (customer-directory.service.ts, isCustomerSource). Its payments still show, and it still syncs (below).
+    it('is never listed as a customer source, even when connected', async () => {
       await connectSquare(org);
 
       const { sources } = await service.list(org, {});
 
-      const square = sources.find((s) => s.id === 'square');
-      expect(square).toMatchObject({ label: 'Square', connected: true, canSync: true, customers: 0 });
+      expect(sources.find((s) => s.id === 'square')).toBeUndefined();
     });
 
-    it('stays listed (disconnected) when it holds payment history even after disconnecting — never silently dropped', async () => {
+    it('is not listed for its payment history either, while the payment still reaches the customer', async () => {
       await contact(org, 'akash@example.com');
       await transaction(org, 'pay_1', { matchedEmailKey: 'akash@example.com', amount: 100, paymentStatus: 'completed' });
-      // No connectSquare() — simulates "was connected, synced, then disconnected."
 
-      const { sources } = await service.list(org, {});
+      const { sources, items } = await service.list(org, {});
 
-      const square = sources.find((s) => s.id === 'square');
-      expect(square).toMatchObject({ connected: false, canSync: false });
-      expect(square!.customers).toBe(1);
-    });
-
-    it('shows the most recent lastSyncedAt across every Square transaction as the source\'s own lastSyncAt', async () => {
-      await connectSquare(org);
-      await contact(org, 'akash@example.com');
-      const older = daysAgo(5);
-      const newer = daysAgo(1);
-      await transaction(org, 'pay_older', { matchedEmailKey: 'akash@example.com', amount: 100, paymentStatus: 'completed', lastSyncedAt: older });
-      await transaction(org, 'pay_newer', { matchedEmailKey: 'akash@example.com', amount: 200, paymentStatus: 'completed', lastSyncedAt: newer });
-
-      const { sources } = await service.list(org, {});
-
-      const square = sources.find((s) => s.id === 'square');
-      expect(square!.lastSyncAt).toEqual(newer);
+      expect(sources.find((s) => s.id === 'square')).toBeUndefined();
+      expect(items.find((c) => c.email === 'akash@example.com')?.sources).not.toContain('Square');
     });
 
     it('selecting Square in the source filter narrows to exactly the customers with a matched Gateway Payment', async () => {

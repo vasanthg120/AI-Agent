@@ -288,6 +288,8 @@ export class ChatService {
     attachmentIds?: string[],
     // What the person has open (ChatContextService), for this turn only.
     pageContext?: string,
+    // The reply will be spoken aloud: python-agent answers as speech, not formatted text.
+    voice?: boolean,
   ) {
     const conversation = await this.getOrCreateConversation(userId, organizationId, message, conversationId, agentId);
     onConversationId?.(conversation._id.toString());
@@ -305,6 +307,7 @@ export class ChatService {
       attachmentIds,
       organizationId,
       pageContext,
+      voice,
     );
 
     return this.finishTurn(conversation, agentReply);
@@ -475,6 +478,7 @@ export class ChatService {
     attachmentIds?: string[],
     organizationId?: string,
     pageContext?: string,
+    voice?: boolean,
   ): Promise<AgentReply> {
     const startedAt = new Date();
     // Once python-agent has started answering, a failure is a streaming one.
@@ -483,7 +487,7 @@ export class ChatService {
       const response = await firstValueFrom(
         this.http.post(
           `${this.agentUrl}/chat/stream`,
-          { user_id: userId, conversation_id: conversationId, message, agent_id: agentId, attachment_ids: attachmentIds ?? [], ...(pageContext ? { page_context: pageContext } : {}) },
+          { user_id: userId, conversation_id: conversationId, message, agent_id: agentId, attachment_ids: attachmentIds ?? [], ...(pageContext ? { page_context: pageContext } : {}), ...(voice ? { voice: true } : {}) },
           { headers: { Authorization: `Bearer ${userJwt}` }, responseType: 'stream' },
         ),
       );

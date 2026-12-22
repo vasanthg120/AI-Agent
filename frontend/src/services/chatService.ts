@@ -238,6 +238,8 @@ export const chatService = {
     isNewConversation: boolean,
     agentId?: string,
     attachmentIds?: string[],
+    // The reply will be spoken aloud (voice chat): answered as speech, not formatted text.
+    voice?: boolean,
   ): StreamController {
     const token = useAuthStore.getState().accessToken ?? '';
     const socket = getSocket(token);
@@ -421,6 +423,7 @@ export const chatService = {
       conversationId: isNewConversation ? undefined : conversationId,
       agentId,
       attachmentIds: attachmentIds?.length ? attachmentIds : undefined,
+      voice: voice || undefined,
       // What the person has open (a call, a finding, a deal): the server describes it, if they may see it.
       context: usePageContextStore.getState().context ?? undefined,
     });

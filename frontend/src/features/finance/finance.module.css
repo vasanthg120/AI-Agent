@@ -189,9 +189,14 @@
   gap: var(--space-6);
 }
 
+.tabContent {
+  transition: opacity var(--duration-normal) var(--ease-out);
+}
+
+/* New filters loading: the old figures fade back until the new ones arrive. */
 .fetching {
-  opacity: 0.6;
-  transition: opacity 0.15s ease;
+  opacity: 0.55;
+  pointer-events: none;
 }
 
 .fadeCaption {
@@ -202,13 +207,14 @@
 
 .aiInsightCard {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   gap: var(--space-3);
-  padding: var(--space-4);
-  border-radius: var(--radius-md);
-  background: var(--color-bg-surface);
-  border: 1px solid var(--color-border);
-  border-left: 3px solid var(--brand-accent-primary);
+  padding: var(--space-4) var(--space-5);
+  border-radius: var(--radius-lg);
+  background:
+    linear-gradient(135deg, color-mix(in srgb, var(--brand-accent-primary) 7%, transparent), transparent 60%),
+    var(--color-bg-surface);
+  border: 1px solid color-mix(in srgb, var(--brand-accent-primary) 22%, var(--color-border));
   /* First real consumer of this token — reserved for the app's most
      "AI-forward" moments rather than sprinkled everywhere. */
   box-shadow: var(--shadow-glow);
@@ -237,15 +243,152 @@
    own header row holding the Generate/Regenerate action. Mirrors
    deal-performance.module.css's identical .aiSummaryCard/.aiSummaryHeader. */
 .aiSummaryCard {
+  position: relative;
   display: flex;
   flex-direction: column;
-  gap: var(--space-2);
-  padding: var(--space-4);
-  border-radius: var(--radius-md);
-  background: var(--color-bg-surface);
-  border: 1px solid var(--color-border);
-  border-left: 3px solid var(--brand-accent-primary);
+  gap: var(--space-3);
+  padding: var(--space-5);
+  border-radius: var(--radius-lg);
+  background:
+    radial-gradient(120% 80% at 0% 0%, color-mix(in srgb, var(--brand-accent-primary) 9%, transparent), transparent 55%),
+    var(--color-bg-surface);
+  border: 1px solid color-mix(in srgb, var(--brand-accent-primary) 22%, var(--color-border));
   box-shadow: var(--shadow-glow);
+}
+
+.aiSummaryHeading {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  min-width: 0;
+}
+
+.aiSummaryTitle {
+  font-size: var(--text-md);
+  font-weight: 700;
+  color: var(--color-text-primary);
+}
+
+.aiSummaryText {
+  margin: 0;
+  font-size: var(--text-sm);
+  line-height: 1.65;
+  color: var(--color-text-primary);
+  max-width: 78ch;
+}
+
+.summaryLoading,
+.summaryResult {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+/* Payments to prioritize beside the anomalies on a wide screen, stacked on a narrow one. */
+.summaryColumns {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(320px, 100%), 1fr));
+  gap: var(--space-4);
+  margin-top: var(--space-1);
+}
+
+.summaryColumns .sectionTitle {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.countPill {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 20px;
+  height: 18px;
+  padding: 0 6px;
+  border-radius: var(--radius-full);
+  background: var(--color-accent-muted);
+  color: var(--color-accent);
+  font-size: 11px;
+  letter-spacing: 0;
+}
+
+.countPill[data-tone='anomaly'] {
+  background: var(--color-warning-soft);
+  color: var(--color-warning-ink);
+}
+
+.summaryItem {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  width: 100%;
+  padding: var(--space-3);
+  border-radius: var(--radius-md);
+  border: 1px solid var(--color-border);
+  background: var(--color-bg-surface);
+  font-family: inherit;
+  font-size: var(--text-sm);
+  text-align: left;
+  color: inherit;
+  transition: border-color var(--duration-normal) var(--ease-out), box-shadow var(--duration-normal) var(--ease-out),
+    transform var(--duration-normal) var(--ease-out);
+}
+
+.summaryItem[data-tone='anomaly'] {
+  border-color: color-mix(in srgb, var(--color-warning) 35%, var(--color-border));
+}
+
+button.summaryItem {
+  cursor: pointer;
+}
+
+button.summaryItem:hover,
+button.summaryItem:focus-visible {
+  outline: none;
+  border-color: color-mix(in srgb, var(--color-accent) 40%, var(--color-border));
+  box-shadow: var(--shadow-md);
+  transform: translateY(-1px);
+}
+
+button.summaryItem:hover .rankChevron {
+  transform: translateX(3px);
+  color: var(--color-accent);
+}
+
+.summaryItem .listItemMain {
+  flex: 1;
+}
+
+.summaryItemIcon {
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 30px;
+  border-radius: 9px;
+  background: var(--color-bg-active);
+  color: var(--color-accent);
+  font-size: 14px;
+}
+
+.summaryItemIcon[data-tone='anomaly'] {
+  background: var(--color-warning-soft);
+  color: var(--color-warning-ink);
+}
+
+/* Wraps instead of cutting a vendor's name off. */
+.summaryItemTitle {
+  color: var(--color-text-primary);
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.summaryItemAmount {
+  flex-shrink: 0;
+  font-weight: 700;
+  color: var(--color-text-primary);
+  font-variant-numeric: tabular-nums;
 }
 
 .aiSummaryHeader {
@@ -257,8 +400,15 @@
 }
 
 .tabBar {
+  position: sticky;
+  top: 0;
+  z-index: 5;
+  margin: 0 calc(-1 * var(--space-2));
+  padding: var(--space-2) var(--space-2) var(--space-1);
   border-bottom: 1px solid var(--color-border);
-  padding-bottom: var(--space-1);
+  background: color-mix(in srgb, var(--color-bg-app) 88%, transparent);
+  backdrop-filter: blur(8px);
+  overflow-x: auto;
 }
 
 .uploadDropZone {
@@ -471,5 +621,25 @@
 @media (max-width: 640px) {
   .page {
     padding: var(--space-4);
+  }
+
+  .aiSummaryCard {
+    padding: var(--space-4);
+  }
+
+  .aiSummaryHeader > :last-child {
+    width: 100%;
+  }
+
+  .docRow {
+    padding: var(--space-3);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .docRow,
+  .summaryItem,
+  .rankChevron {
+    transition: none;
   }
 }

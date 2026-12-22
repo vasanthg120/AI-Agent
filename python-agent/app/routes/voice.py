@@ -5,6 +5,7 @@ from pydantic import BaseModel, Field, field_validator
 from app.config import settings
 from app.integrations.sarvam_client import SarvamApiError, SUPPORTED_LANGUAGES, transcribe_audio
 from app.integrations.tts import DEFAULT_PROVIDER, PERSONALITIES, TtsError, VoiceAvailability, get_provider
+from app.integrations.tts.speakable import to_speakable
 from app.observability import service_usage
 from app.security import get_current_user
 
@@ -68,7 +69,9 @@ async def transcribe(
 
 
 class SpeakRequest(BaseModel):
-    text: str = Field(..., min_length=1, max_length=2500)
+    # Raw reply text, markdown and all: cleaned into speech by to_speakable,
+    # which also cuts it to what one engine call takes (MAX_SPOKEN_CHARS).
+    text: str = Field(..., min_length=1, max_length=20000)
     languageCode: str
     # Which engine speaks, which of its voices, and in what manner — all
     # resolved by NestJS from the caller's Voice & Accent configuration (see
@@ -90,14 +93,19 @@ class SpeakRequest(BaseModel):
 @router.post("/voice/speak")
 def speak(body: SpeakRequest, user: dict = Depends(get_current_user)):
     model = settings.elevenlabs_tts_model if body.provider == "elevenlabs" else settings.sarvam_tts_model
+    # Say the words, not the formatting: "#", "|", "**", "---" and emoji
+    # would otherwise be read out as symbols.
+    text = to_speakable(body.text)
+    if not text:
+        raise HTTPException(400, "Nothing to speak.")
     try:
-        result = get_provider(body.provider).synthesize(body.text, body.voiceRef, body.languageCode, body.personality)
+        result = get_provider(body.provider).synthesize(text, body.voiceRef, body.languageCode, body.personality)
     except TtsError as err:
-        _record_speech(user, body.provider, "text_to_speech", model, "characters", len(body.text), success=False)
+        _record_speech(user, body.provider, "text_to_speech", model, "characters", len(text), success=False)
         raise HTTPException(err.status_code or 502, err.user_message) from None
 
     _record_speech(
-        user, body.provider, "text_to_speech", model, "characters", len(body.text),
+        user, body.provider, "text_to_speech", model, "characters", len(text),
         success=True, output=("audio_bytes", len(result.audio)),
     )
     # media_type comes from the provider — Sarvam returns WAV, ElevenLabs MP3.

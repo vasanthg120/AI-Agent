@@ -1,12 +1,12 @@
 import { useMemo, useState } from 'react';
 import type { ReactNode } from 'react';
-import { motion } from 'framer-motion';
+import { AnimatePresence, motion } from 'framer-motion';
 import clsx from 'clsx';
 import { useNavigate } from 'react-router-dom';
 import { keepPreviousData, useMutation, useQuery } from '@tanstack/react-query';
 import toast from 'react-hot-toast';
 import dayjs from 'dayjs';
-import { FiTrendingUp, FiPackage, FiArrowUpRight, FiTarget, FiZap, FiHelpCircle, FiDownload, FiSearch } from 'react-icons/fi';
+import { FiTrendingUp, FiPackage, FiArrowUpRight, FiTarget, FiZap, FiHelpCircle, FiDownload, FiSearch, FiX } from 'react-icons/fi';
 import type { IconType } from 'react-icons';
 import { AnimatedNumber, Badge, Card, EmptyState, Skeleton } from '@/components/ui';
 import { extractErrorMessage } from '@/utils/errors';
@@ -129,11 +129,14 @@ function StatCard({
 // — never a manually-entered figure.
 export function VendorProfitabilitySection({ dateFrom, dateTo }: { dateFrom: string; dateTo: string }) {
   const navigate = useNavigate();
-  const [aiResult, setAiResult] = useState<VendorCustomerCompareResult | null>(null);
+  // The comparison is for the period it was asked about: another date range hides it rather than showing stale advice.
+  const [aiResult, setAiResult] = useState<{ period: string; result: VendorCustomerCompareResult } | null>(null);
   const [viewingId, setViewingId] = useState<string | null>(null);
   const [query, setQuery] = useState('');
   const [sortMode, setSortMode] = useState<SortMode>('newest');
   const filters = { dateFrom, dateTo };
+  const period = `${dateFrom}|${dateTo}`;
+  const comparison = aiResult?.period === period ? aiResult.result : null;
 
   const { data, isLoading } = useQuery({
     queryKey: ['dash-vendor-profitability-transactions', filters],
@@ -149,8 +152,9 @@ export function VendorProfitabilitySection({ dateFrom, dateTo }: { dateFrom: str
   };
 
   const aiCompare = useMutation({
-    mutationFn: () => vendorProfitabilityService.requestAiComparison(filters),
-    onSuccess: (result) => setAiResult(result),
+    mutationFn: (asked: { dateFrom: string; dateTo: string }) =>
+      vendorProfitabilityService.requestAiComparison(asked).then((result) => ({ period: `${asked.dateFrom}|${asked.dateTo}`, result })),
+    onSuccess: (answer) => setAiResult(answer),
     onError: (err) => toast.error(extractErrorMessage(err)),
   });
 
@@ -177,7 +181,10 @@ export function VendorProfitabilitySection({ dateFrom, dateTo }: { dateFrom: str
     const rows = (data?.rows ?? []).filter(
       (r) =>
         !q ||
-        [r.customerName, r.vendorName, r.customerQuoteNo, r.vendorInvoiceNumber].some((f) => f?.toLowerCase().includes(q)),
+        // Each invoice inside the row too: a quote with three vendors is found by any of them.
+        [r.customerName, r.vendorName, r.customerQuoteNo, r.vendorInvoiceNumber, ...r.invoices.flatMap((inv) => [inv.vendorName, inv.vendorInvoiceNumber])].some(
+          (f) => f?.toLowerCase().includes(q),
+        ),
     );
     return sortRows(rows, sortMode);
   }, [data, query, sortMode]);
@@ -248,15 +255,91 @@ export function VendorProfitabilitySection({ dateFrom, dateTo }: { dateFrom: str
           </div>
           {hasRows && (
             <div className={panelStyles.headerActions}>
-              <button type="button" className={panelStyles.aiBtn} disabled={aiCompare.isPending} onClick={() => aiCompare.mutate()}>
-                <FiZap size={13} />
-                {aiCompare.isPending ? 'Comparing…' : 'AI Compare'}
+              <button
+                type="button"
+                className={panelStyles.aiBtn}
+                disabled={aiCompare.isPending}
+                aria-busy={aiCompare.isPending}
+                onClick={() => aiCompare.mutate({ dateFrom, dateTo })}
+              >
+                <FiZap size={13} className={aiCompare.isPending ? panelStyles.aiBtnPulse : undefined} />
+                {aiCompare.isPending ? 'Comparing…' : comparison ? 'Compare again' : 'AI Compare'}
               </button>
             </div>
           )}
         </div>
 
         <div className={panelStyles.divider} />
+
+        {/* Right under the button that asked for it (it used to land below the whole table, out of sight). */}
+        <AnimatePresence initial={false}>
+          {aiCompare.isPending && !comparison && (
+            <motion.div
+              key="ai-loading"
+              className={panelStyles.aiPanel}
+              initial={{ opacity: 0, height: 0 }}
+              animate={{ opacity: 1, height: 'auto' }}
+              exit={{ opacity: 0, height: 0 }}
+              transition={{ duration: 0.3, ease: [0.16, 1, 0.3, 1] }}
+            >
+              <span className={biStyles.aiInsightLabel}>
+                <FiZap size={14} className={panelStyles.aiBtnPulse} /> Comparing quotes with vendor costs…
+              </span>
+              <Skeleton height={14} />
+              <Skeleton height={14} width="70%" />
+            </motion.div>
+          )}
+          {comparison && (
+            <motion.div
+              key="ai-result"
+              className={panelStyles.aiPanel}
+              initial={{ opacity: 0, height: 0 }}
+              animate={{ opacity: 1, height: 'auto' }}
+              exit={{ opacity: 0, height: 0 }}
+              transition={{ duration: 0.35, ease: [0.16, 1, 0.3, 1] }}
+            >
+              <div className={panelStyles.aiPanelHeader}>
+                <span className={biStyles.aiInsightLabel}>
+                  <FiZap size={14} /> AI Pricing Comparison
+                </span>
+                <button type="button" className={panelStyles.aiClose} onClick={() => setAiResult(null)} aria-label="Close the AI comparison">
+                  <FiX />
+                </button>
+              </div>
+              <p className={panelStyles.aiNarrative}>{comparison.aggregateNarrative}</p>
+              {(comparison.flaggedTransactions.length > 0 || comparison.transactionNotes.length > 0) && (
+                <div className={panelStyles.aiColumns}>
+                  {comparison.flaggedTransactions.length > 0 && (
+                    <div className={panelStyles.aiGroup}>
+                      <span className={panelStyles.aiGroupTitle} data-tone="flag">
+                        Flagged for review <span className={panelStyles.aiCount}>{comparison.flaggedTransactions.length}</span>
+                      </span>
+                      {comparison.flaggedTransactions.map((f, i) => (
+                        <div key={`${f.dealId}-${i}`} className={panelStyles.aiItem} data-tone="flag">
+                          <span className={panelStyles.aiItemTitle}>{transactionName(f.dealId)}</span>
+                          <span className={panelStyles.aiItemText}>{f.reason}</span>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                  {comparison.transactionNotes.length > 0 && (
+                    <div className={panelStyles.aiGroup}>
+                      <span className={panelStyles.aiGroupTitle}>
+                        Notes <span className={panelStyles.aiCount}>{comparison.transactionNotes.length}</span>
+                      </span>
+                      {comparison.transactionNotes.map((n, i) => (
+                        <div key={`${n.dealId}-${i}`} className={panelStyles.aiItem}>
+                          <span className={panelStyles.aiItemTitle}>{transactionName(n.dealId)}</span>
+                          <span className={panelStyles.aiItemText}>{n.commentary}</span>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              )}
+            </motion.div>
+          )}
+        </AnimatePresence>
 
         {isLoading || !data ? (
           <Skeleton height={140} />
@@ -307,11 +390,11 @@ export function VendorProfitabilitySection({ dateFrom, dateTo }: { dateFrom: str
                     <tr>
                       <th>Customer Name</th>
                       <th>Customer Quote No</th>
-                      <th>Customer Quote Amount</th>
+                      <th className={panelStyles.num}>Customer Quote Amount</th>
                       <th>Vendor Invoices</th>
-                      <th>Vendor Cost</th>
-                      <th>Profit</th>
-                      <th>Profit Margin</th>
+                      <th className={panelStyles.num}>Vendor Cost</th>
+                      <th className={panelStyles.num}>Profit</th>
+                      <th className={panelStyles.num}>Profit Margin</th>
                       <th>Quote Date</th>
                       <th>Status</th>
                     </tr>
@@ -326,9 +409,7 @@ export function VendorProfitabilitySection({ dateFrom, dateTo }: { dateFrom: str
                       >
                         <td className={panelStyles.dealCell}>{r.customerName ?? '—'}</td>
                         <td>{r.customerQuoteNo ?? '—'}</td>
-                        <td>
-                          {formatAmountIn(r.customerQuoteAmount, r.quoteCurrency)}
-                        </td>
+                        <td className={panelStyles.num}>{formatAmountIn(r.customerQuoteAmount, r.quoteCurrency)}</td>
                         <td>
                           <ul className={panelStyles.invoiceList}>
                             {r.invoices.map((inv) => (
@@ -359,16 +440,16 @@ export function VendorProfitabilitySection({ dateFrom, dateTo }: { dateFrom: str
                             ))}
                           </ul>
                         </td>
-                        <td>
+                        <td className={panelStyles.num}>
                           {r.costStatus === 'none' ? '—' : formatAmountIn(r.vendorInvoiceAmount, r.vendorCurrency)}
                           {r.invoices.some((inv) => !inv.included) && (
                             <div className={panelStyles.invoiceMeta}>{r.invoices.filter((inv) => !inv.included).length} not counted</div>
                           )}
                         </td>
-                        <td className={r.profitAmount !== null && r.profitAmount < 0 ? panelStyles.loss : undefined}>
+                        <td className={clsx(panelStyles.num, r.profitAmount !== null && r.profitAmount < 0 && panelStyles.loss)}>
                           <ProfitCell row={r} />
                         </td>
-                        <td>
+                        <td className={panelStyles.num}>
                           {r.profitMarginPct !== null ? (
                             <span className={clsx(panelStyles.marginChip, marginClass(r.profitMarginPct))}>{r.profitMarginPct}%</span>
                           ) : (
@@ -388,50 +469,6 @@ export function VendorProfitabilitySection({ dateFrom, dateTo }: { dateFrom: str
           </>
         )}
       </Card>
-
-      {aiResult && (
-        <motion.div
-          className={biStyles.aiSummaryCard}
-          initial={{ opacity: 0 }}
-          animate={{ opacity: 1 }}
-          transition={{ duration: 0.35, ease: [0.16, 1, 0.3, 1] }}
-        >
-          <span className={biStyles.aiInsightLabel}>
-            <FiZap size={14} /> AI Pricing Comparison
-          </span>
-          <span className={biStyles.aiInsightText}>{aiResult.aggregateNarrative}</span>
-          {aiResult.flaggedTransactions.length > 0 && (
-            <div className={biStyles.section}>
-              <span className={biStyles.sectionTitle}>Flagged for Review</span>
-              {aiResult.flaggedTransactions.map((f) => (
-                <div key={f.dealId} className={biStyles.listItem}>
-                  <div className={biStyles.listItemMain}>
-                    <span className={biStyles.listItemTitle}>
-                      {transactionName(f.dealId)}
-                    </span>
-                    <span className={biStyles.listItemMeta}>{f.reason}</span>
-                  </div>
-                </div>
-              ))}
-            </div>
-          )}
-          {aiResult.transactionNotes.length > 0 && (
-            <div className={biStyles.section}>
-              <span className={biStyles.sectionTitle}>Transaction Notes</span>
-              {aiResult.transactionNotes.map((n) => (
-                <div key={n.dealId} className={biStyles.listItem}>
-                  <div className={biStyles.listItemMain}>
-                    <span className={biStyles.listItemTitle}>
-                      {transactionName(n.dealId)}
-                    </span>
-                    <span className={biStyles.listItemMeta}>{n.commentary}</span>
-                  </div>
-                </div>
-              ))}
-            </div>
-          )}
-        </motion.div>
-      )}
     </div>
   );
 }

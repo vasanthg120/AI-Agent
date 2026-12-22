@@ -154,46 +154,49 @@ export function ChatHistoryPage() {
   };
 
   return (
-    <div className={styles.page}>
-      <PageHeader
-        icon={FiMessageSquare}
-        title="History"
-        subtitle="Every conversation you've had with the AI. Pick one to read it here, or continue it in Chat."
-        actions={
-          <Button leftIcon={<FiPlus />} onClick={handleNewChat}>
-            New conversation
-          </Button>
-        }
-      />
+    <div className={styles.page} data-mobile-detail={showDetailOnMobile ? 'true' : 'false'}>
+      {/* Header, filters and search: hidden on a phone while a conversation is open, so the thread gets the screen. */}
+      <div className={styles.chrome}>
+        <PageHeader
+          icon={FiMessageSquare}
+          title="History"
+          subtitle="Every conversation you've had with the AI. Pick one to read it here, or continue it in Chat."
+          actions={
+            <Button leftIcon={<FiPlus />} onClick={handleNewChat}>
+              New conversation
+            </Button>
+          }
+        />
 
-      {/* The tiles double as the filter — click one to show only those. */}
-      <div className={styles.statRow} role="tablist" aria-label="Filter conversations">
-        <StatTile label="All conversations" value={stats.total} icon={FiInbox} active={filter === 'all'} onClick={() => setFilter('all')} />
-        <StatTile label="Pinned" value={stats.pinned} icon={FiBookmark} active={filter === 'pinned'} onClick={() => setFilter('pinned')} />
-        <StatTile
-          label="Favorites"
-          value={stats.favorites}
-          icon={FiStar}
-          active={filter === 'favorites'}
-          onClick={() => setFilter('favorites')}
-        />
-        <StatTile
-          label="Archived"
-          value={stats.archived}
-          icon={FiArchive}
-          active={filter === 'archived'}
-          onClick={() => setFilter('archived')}
-        />
-      </div>
+        {/* The tiles double as the filter — click one to show only those. */}
+        <div className={styles.statRow} role="tablist" aria-label="Filter conversations">
+          <StatTile label="All conversations" value={stats.total} icon={FiInbox} active={filter === 'all'} onClick={() => setFilter('all')} />
+          <StatTile label="Pinned" value={stats.pinned} icon={FiBookmark} active={filter === 'pinned'} onClick={() => setFilter('pinned')} />
+          <StatTile
+            label="Favorites"
+            value={stats.favorites}
+            icon={FiStar}
+            active={filter === 'favorites'}
+            onClick={() => setFilter('favorites')}
+          />
+          <StatTile
+            label="Archived"
+            value={stats.archived}
+            icon={FiArchive}
+            active={filter === 'archived'}
+            onClick={() => setFilter('archived')}
+          />
+        </div>
 
-      <div className={styles.toolbar}>
-        <Input
-          placeholder="Search conversations by title…"
-          value={searchQuery}
-          onChange={(e) => setSearchQuery(e.target.value)}
-          leftIcon={<FiSearch />}
-          aria-label="Search chats"
-        />
+        <div className={styles.toolbar}>
+          <Input
+            placeholder="Search conversations by title…"
+            value={searchQuery}
+            onChange={(e) => setSearchQuery(e.target.value)}
+            leftIcon={<FiSearch />}
+            aria-label="Search chats"
+          />
+        </div>
       </div>
 
       <div className={styles.layout} data-mobile-detail={showDetailOnMobile ? 'true' : 'false'}>
@@ -256,7 +259,12 @@ export function ChatHistoryPage() {
                                   value={renameValue}
                                   onChange={(e) => setRenameValue(e.target.value)}
                                   onBlur={() => handleRenameSubmit(conversation.id)}
-                                  onKeyDown={(e) => e.key === 'Enter' && handleRenameSubmit(conversation.id)}
+                                  onClick={(e) => e.stopPropagation()}
+                                  onKeyDown={(e) => {
+                                    if (e.key === 'Enter') handleRenameSubmit(conversation.id);
+                                    else if (e.key === 'Escape') setRenamingId(null);
+                                  }}
+                                  aria-label="Conversation name"
                                   className={styles.renameInput}
                                 />
                               ) : (
@@ -274,6 +282,7 @@ export function ChatHistoryPage() {
                                 </button>
                               )}
                               {conversation.preview && <div className={styles.itemPreview}>{conversation.preview}</div>}
+                              <div className={styles.itemMetaInline}>{formatRelativeTime(conversation.updatedAt)}</div>
                             </div>
                             <div className={styles.itemMeta}>{formatRelativeTime(conversation.updatedAt)}</div>
                             {/* Keeps menu clicks from also selecting the row. */}
@@ -358,8 +367,8 @@ export function ChatHistoryPage() {
                   <FiArrowLeft />
                 </button>
                 <div className={styles.detailTitleRow}>
-                  <div>
-                    <div className={styles.detailTitle}>{selected.title}</div>
+                  <div className={styles.detailTitleText}>
+                    <div className={styles.detailTitle} title={selected.title}>{selected.title}</div>
                     <div className={styles.detailMeta}>Last updated {formatRelativeTime(selected.updatedAt)}</div>
                   </div>
                 </div>
