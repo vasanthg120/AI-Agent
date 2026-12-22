@@ -73,7 +73,7 @@ langfuse==5.2.0
 # common._exporter_metrics" — confirmed live. Pinning the grpc exporter to
 # the same 1.45.2 line resolves it; `pip check` reports no broken
 # requirements with this combination.
-opentelemetry-exporter-otlp-proto-grpc==1.45.2
+opentelemetry-exporter-otlp-proto-grpc==1.46.1
 
 # Official SDK, used only by app/integrations/sarvam_client.py's batch-STT
 # functions (uploaded call recordings) — the existing sync speech-to-text/
