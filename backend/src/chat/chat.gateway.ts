@@ -123,7 +123,7 @@ export class ChatGateway implements OnGatewayConnection, OnGatewayDisconnect {
   @SubscribeMessage('message')
   async onMessage(
     @ConnectedSocket() client: AuthedSocket,
-    @MessageBody() body: { message: string; conversationId?: string; agentId?: string; attachmentIds?: string[]; context?: unknown },
+    @MessageBody() body: { message: string; conversationId?: string; agentId?: string; attachmentIds?: string[]; context?: unknown; voice?: unknown },
   ) {
     const user = client.data.user;
     const token = client.data.token;
@@ -232,6 +232,8 @@ export class ChatGateway implements OnGatewayConnection, OnGatewayDisconnect {
         },
         attachmentIds,
         pageContext,
+        // Spoken aloud (voice chat): only a literal true counts, sockets skip validation.
+        body.voice === true,
       );
       client.emit('typing', { typing: false });
       client.emit('message', result);

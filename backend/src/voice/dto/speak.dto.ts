@@ -7,7 +7,9 @@ import { VOICE_LANGUAGE_CODES } from './voice-languages';
 export class SpeakDto {
   @IsString()
   @IsNotEmpty()
-  @MaxLength(2500)
+  // Raw reply text, markdown included: python-agent cleans it into speech
+  // and cuts that to what one TTS call takes (tts/speakable.py).
+  @MaxLength(20000)
   text: string;
 
   @IsString()

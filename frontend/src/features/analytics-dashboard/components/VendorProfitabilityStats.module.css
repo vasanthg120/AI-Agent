@@ -8,6 +8,14 @@
   display: flex;
   flex-direction: column;
   gap: var(--space-2);
+  min-width: 0;
+  container-type: inline-size;
+  transition: transform var(--duration-normal) var(--ease-out), box-shadow var(--duration-normal) var(--ease-out);
+}
+
+.cell:hover {
+  transform: translateY(-2px);
+  box-shadow: var(--shadow-md);
 }
 
 .iconBadge {
@@ -29,11 +37,14 @@
   color: var(--color-text-muted);
 }
 
+/* Sized to its card: a big rupee figure (₹2,00,00,000.00) used to spill out of a quarter-width card. */
 .value {
-  font-size: var(--text-2xl);
+  font-size: clamp(var(--text-lg), 11cqi, var(--text-2xl));
   font-weight: 700;
   color: var(--color-text-primary);
   line-height: 1.1;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
 }
 
 .note {
@@ -50,5 +61,15 @@
 @media (max-width: 480px) {
   .grid {
     grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .cell {
+    transition: none;
+  }
+
+  .cell:hover {
+    transform: none;
   }
 }

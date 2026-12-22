@@ -169,6 +169,10 @@
 }
 
 @media (max-width: 640px) {
+  .messagesInner {
+    padding: var(--space-4) var(--space-3) 0;
+  }
+
   .suggestionsGrid {
     grid-template-columns: minmax(0, 1fr);
   }

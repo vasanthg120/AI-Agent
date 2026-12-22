@@ -275,7 +275,8 @@ describe('Pantheras POS connection and sync (real Mongo)', () => {
 
     const view = await directory.list(org, {});
     expect(view.items[0].gatewayPaymentSummary).toMatchObject({ providers: ['Pantheras POS'], currency: 'INR', totalPaid: 168050 });
-    expect(view.sources.map((s: { id: string }) => s.id)).toEqual([PANTHERAS_POS]);
+    // A payment system, not a customer source: never in the Customers page's source dropdown (it still syncs, below).
+    expect(view.sources.map((s: { id: string }) => s.id)).toEqual([]);
 
     http.get.mockClear();
     expect(await directory.sync(org, PANTHERAS_POS)).toEqual({ results: [{ source: 'Pantheras POS', ok: true, error: undefined }] });

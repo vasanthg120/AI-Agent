@@ -173,6 +173,27 @@ def _with_page_context(system_prompt: str | None, payload: ChatRequest) -> str |
     )
 
 
+VOICE_STYLE_PROMPT = """
+
+THIS REPLY WILL BE SPOKEN ALOUD by a voice, not read. Answer the way a person talks on the phone:
+- Plain sentences only. No markdown: no headings, bullet points, numbered lists, tables, bold, \
+code, links or emoji.
+- Short: two to five sentences. Lead with the answer, then the one or two details that matter most.
+- Never read out a list of records. Summarize instead: how many there are, the total, the biggest \
+or most urgent one or two, and what stands out. Offer to go through the rest if they want.
+- Round money and numbers the way people say them ("about 8 lakh", "just over 2 crore") rather \
+than exact digits, unless the exact figure is what they asked for.
+- Answer in the language they spoke."""
+
+
+def _with_voice_style(system_prompt: str | None, payload: ChatRequest) -> str | None:
+    """A turn from voice chat is heard, not read: markdown, tables and long lists
+    don't survive being spoken, so it is answered the way a person would say it."""
+    if not payload.voice:
+        return system_prompt
+    return f"{system_prompt or SYSTEM_PROMPT}{VOICE_STYLE_PROMPT}"
+
+
 def _extract_memory_in_background(user_id: str, message: str, reply: str) -> None:
     # Fire-and-forget on a daemon thread — Mem0's own extraction call is
     # LLM-backed, and must never add latency to the user-visible reply,
@@ -220,6 +241,7 @@ def chat(payload: ChatRequest, user: dict = Depends(get_current_user)):
         with_memory = _system_prompt_with_memory(persona, payload.message, payload.user_id)
         system_prompt = _with_attachments(with_memory, payload, organization_id)
         system_prompt = _with_page_context(system_prompt, payload)
+        system_prompt = _with_voice_style(system_prompt, payload)
         _perf(request_id, "memory", stage_started_at)
 
         stage_started_at = time.monotonic()
@@ -348,6 +370,7 @@ def chat_stream(payload: ChatRequest, user: dict = Depends(get_current_user)):
                 with_memory = _system_prompt_with_memory(persona, payload.message, payload.user_id)
                 system_prompt = _with_attachments(with_memory, payload, organization_id)
                 system_prompt = _with_page_context(system_prompt, payload)
+                system_prompt = _with_voice_style(system_prompt, payload)
                 _perf(request_id, "memory", memory_started_at)
 
                 run_agent_started_at = time.monotonic()

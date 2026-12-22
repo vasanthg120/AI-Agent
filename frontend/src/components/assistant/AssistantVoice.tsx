@@ -151,7 +151,7 @@ export const assistantVoice = {
       }
       assistantVoice.armReply(chat.activeConversationId);
       useAssistantStore.getState().setVoiceState('thinking');
-      await chat.sendMessage(transcript, chat.activeAgentId ?? undefined);
+      await chat.sendMessage(transcript, chat.activeAgentId ?? undefined, undefined, { voice: true });
     } catch (err) {
       useAssistantStore.getState().setVoiceState('idle');
       toast.error(extractErrorMessage(err), { id: 'assistant-mic' });

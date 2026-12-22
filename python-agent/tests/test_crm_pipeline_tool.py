@@ -130,7 +130,8 @@ class CrmPipelineToolTest(unittest.TestCase):
         self.assertIn("no separate leads module", data["leads"])
         self.assertEqual(
             data["deals"],
-            {"open": 3, "openValue": 3500.0, "openOverdue": 1, "wonThisMonth": 1, "wonValueThisMonth": 3000.0, "lostThisMonth": 1, "total": 6},
+            {"open": 3, "openValue": 3500.0, "openOverdue": 1, "wonThisMonth": 1, "wonValueThisMonth": 3000.0, "lostThisMonth": 1,
+             "wonAllTime": 2, "wonValueAllTime": 3700.0, "wonWithNoDate": 0, "total": 6},
         )
         self.assertEqual(data["quotationsAwaitingApproval"], {"count": 2, "value": 1200.0})
         self.assertEqual(data["openFollowUpTasks"], {"count": 2, "overdue": 1})
@@ -179,10 +180,22 @@ class CrmPipelineToolTest(unittest.TestCase):
         self.assertEqual(data["overdueFollowUpTasks"], 1)
 
     def test_revenue_history_by_closing_month(self):
-        months = {m["month"]: m for m in body(self.ask("revenue_history"))["months"]}
+        data = body(self.ask("revenue_history"))
+        months = {m["month"]: m for m in data["months"]}
         self.assertEqual(list(months)[-1], "2026-12")
         self.assertEqual((months["2026-12"]["wonDeals"], months["2026-12"]["wonValue"], months["2026-12"]["lostDeals"]), (1, 3000.0, 1))
         self.assertEqual((months["2026-11"]["wonDeals"], months["2026-11"]["wonValue"]), (1, 700.0))
+        self.assertNotIn("wonWithNoDate", data)
+
+    def test_a_won_deal_with_no_date_is_still_counted(self):
+        # No closedAt, no expected closing date: in no month, but never silently left out.
+        self.db.crm_deals.insert_one({"organizationId": ORG_A, "dataSourceId": self.src_a, "externalId": "a7", "name": "Undated win",
+                                      "dealStatus": "won", "monetaryValue": 250, "ownerId": OWNER_A})
+        history = body(self.ask("revenue_history"))
+        self.assertEqual((history["wonWithNoDate"]["wonDeals"], history["wonWithNoDate"]["wonValue"]), (1, 250.0))
+        self.assertEqual(sum(m["wonDeals"] for m in history["months"]), 2)
+        deals = body(self.ask("overview"))["deals"]
+        self.assertEqual((deals["wonAllTime"], deals["wonValueAllTime"], deals["wonWithNoDate"]), (3, 3950.0, 1))
 
     # ---- whose data -----------------------------------------------------------------------
 

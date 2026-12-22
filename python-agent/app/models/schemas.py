@@ -12,6 +12,8 @@ class ChatRequest(BaseModel):
     # What the person has open in HaiVE right now (a call, a finding, a deal), described by
     # NestJS from records they may see, so "this call" or "the customer" needs no explaining.
     page_context: str | None = Field(default=None, max_length=4000)
+    # The reply will be spoken aloud (voice chat), so it is written as speech.
+    voice: bool = False
 
 
 class ChatResponse(BaseModel):

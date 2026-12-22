@@ -489,6 +489,12 @@ export function linkGatewayPayment(
   return { ...(quote ? { quote: { id: quote.id, number: quote.number } } : {}), ...(invoiceOut ? { invoice: { id: invoiceOut.id, number: invoiceOut.number } } : {}), ...(job ? { job: { id: job.id, number: job.number } } : {}) };
 }
 
+/** Payment systems (Square, Pantheras POS): they settle customers' payments, but aren't where customers come from — the
+ * Customers page lists only CRMs as a customer's sources (its dropdown, a row's source tags, the customer panel). Their
+ * payments still show, in the Gateway Payment column, and they keep syncing. */
+const PAYMENT_ONLY_PROVIDERS = new Set(['square', PANTHERAS_POS]);
+const isCustomerSource = (s: { provider?: string }) => !PAYMENT_ONLY_PROVIDERS.has(s.provider ?? '');
+
 /** Display names for known providers; an unknown provider keeps its recorded name. */
 export const GATEWAY_PROVIDER_LABEL: Record<string, string> = { square: 'Square', stripe: 'Stripe', [PANTHERAS_POS]: PANTHERAS_POS_LABEL, xero: 'Xero', zohobooks: 'Zoho Books', myob: 'MYOB' };
 
@@ -1547,7 +1553,7 @@ export class CustomerDirectoryService {
       company: entry.company,
       email: entry.email,
       phone: entry.phone,
-      sources: directory.sources.filter((s) => entry.sourceIds.includes(s.id)).map((s) => s.label),
+      sources: directory.sources.filter((s) => isCustomerSource(s) && entry.sourceIds.includes(s.id)).map((s) => s.label),
       jobs: entry.jobs.map(({ id, number }) => ({ id, number })),
       aiSummary: entry.aiSummary,
       contactsCount: entry.people.length,
@@ -1890,6 +1896,7 @@ export class CustomerDirectoryService {
   async list(organizationId: string, query: CustomerQuery) {
     const { directory, inSource, sorted, sortBy, descending } = await this.select(organizationId, query);
     const sources: CustomerSource[] = directory.sources
+      .filter(isCustomerSource)
       .map((s) => ({ ...s, customers: directory.entries.filter((e) => e.sourceIds.includes(s.id)).length }))
       // What is connected, plus anything disconnected that still holds customers.
       .filter((s) => s.customers > 0 || (s.active && s.provider !== BUILT_IN_PROVIDER))
@@ -2287,7 +2294,7 @@ export class CustomerDirectoryService {
       },
       possibleDuplicates,
       factsHash: entry.factsHash,
-      sources: directory.sources.filter((src) => entry.sourceIds.includes(src.id)).map((src) => ({ label: src.label, lastSyncAt: src.lastSyncAt, lastError: src.lastError })),
+      sources: directory.sources.filter((src) => isCustomerSource(src) && entry.sourceIds.includes(src.id)).map((src) => ({ label: src.label, lastSyncAt: src.lastSyncAt, lastError: src.lastError })),
     };
   }
 

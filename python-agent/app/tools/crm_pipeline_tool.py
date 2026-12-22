@@ -307,6 +307,7 @@ def _overview(r: _Reader, source: dict, today: str, month: str, now: datetime, t
     open_deals = [d for d in deals if d.get("dealStatus") == "open"]
     won_month = [d for d in deals if d.get("dealStatus") == "won" and (_closed_day(d, tz) or "").startswith(month)]
     lost_month = [d for d in deals if d.get("dealStatus") == "lost" and (_closed_day(d, tz) or "").startswith(month)]
+    won_all = [d for d in deals if d.get("dealStatus") == "won"]
     awaiting = r.awaiting_quotes()
     tasks = r.open_tasks()
     terms = source.get("terminology") or {}
@@ -327,6 +328,11 @@ def _overview(r: _Reader, source: dict, today: str, month: str, now: datetime, t
             "wonThisMonth": len(won_month),
             "wonValueThisMonth": round(sum(_money(d.get("monetaryValue")) for d in won_month), 2),
             "lostThisMonth": len(lost_month),
+            # Every won deal, whenever it closed: "won this month" alone left the rest unseen.
+            "wonAllTime": len(won_all),
+            "wonValueAllTime": round(sum(_money(d.get("monetaryValue")) for d in won_all), 2),
+            # Won with no date anywhere (no closing time, no expected closing date): in no month's figure.
+            "wonWithNoDate": sum(1 for d in won_all if not _closed_day(d, tz)),
             "total": len(deals),
         },
         "quotationsAwaitingApproval": {"count": len(awaiting), "value": round(sum(_money(q.get("quoteAmount")) for q in awaiting), 2)},
@@ -521,8 +527,14 @@ def _revenue_history(r: _Reader, tz: ZoneInfo, now: datetime) -> dict:
         y, m = (y - 1, 12) if m == 1 else (y, m - 1)
     months.reverse()
     totals = {mo: {"month": mo, "wonDeals": 0, "wonValue": 0.0, "lostDeals": 0} for mo in months}
+    undated = {"wonDeals": 0, "wonValue": 0.0}
     for d in r.deals({"dealStatus": {"$in": ["won", "lost"]}}):
         day = _closed_day(d, tz)
+        if not day and d.get("dealStatus") == "won":
+            # No date to put it in a month: counted here, never silently dropped.
+            undated["wonDeals"] += 1
+            undated["wonValue"] = round(undated["wonValue"] + _money(d.get("monetaryValue")), 2)
+            continue
         row = totals.get((day or "")[:7])
         if not row:
             continue
@@ -531,7 +543,10 @@ def _revenue_history(r: _Reader, tz: ZoneInfo, now: datetime) -> dict:
             row["wonValue"] = round(row["wonValue"] + _money(d.get("monetaryValue")), 2)
         else:
             row["lostDeals"] += 1
-    return {"basis": "Won deals by the month they were closed (the dashboards' rule).", "months": list(totals.values())}
+    result = {"basis": "Won deals by the month they were closed (the dashboards' rule).", "months": list(totals.values())}
+    if undated["wonDeals"]:
+        result["wonWithNoDate"] = {**undated, "note": "Won, but the CRM gives no closing date, so they are in no month above. Mention them."}
+    return result
 
 
 # ---- entry -------------------------------------------------------------------------------

@@ -15,7 +15,6 @@ import {
   FiPieChart,
   FiSun,
   FiUsers,
-  FiZap,
 } from 'react-icons/fi';
 import { ROUTES } from './routes';
 import type { NavGroup } from '@/types';
@@ -27,7 +26,8 @@ import type { NavGroup } from '@/types';
 // Integrations/Users & Roles stay reachable via Settings' own internal tab
 // nav (SettingsLayout), same as before this nav was redesigned.
 export const NAV_GROUPS: NavGroup[] = [
-  // Haive first: Home (today at a glance), My Actions (what needs a person) and Haive at Work.
+  // Haive first: Home (today at a glance) and My Actions (what needs a person). Haive at Work
+  // is hidden on purpose: customers don't want to see Haive's own activity page.
   // Every business page below stays where it was.
   {
     id: 'haive',
@@ -49,15 +49,6 @@ export const NAV_GROUPS: NavGroup[] = [
         icon: FiCheckCircle,
         module: 'ai_agent',
         hint: 'Your decisions, issues Haive can’t sort out on its own, and your tasks',
-        hideForRoles: ['agent_user'],
-      },
-      {
-        id: 'agent-workforce',
-        label: 'Haive at Work',
-        path: ROUTES.agentWorkforce,
-        icon: FiZap,
-        module: 'ai_agent',
-        hint: 'What Haive is doing for the business, and what it has finished',
         hideForRoles: ['agent_user'],
       },
       {

@@ -33,7 +33,8 @@ interface ChatState {
   // sendMessage's own `agentId ?? activeAgentId ?? undefined` fallback picks
   // this up on the very next message, identical to a real @mention.
   setPendingAgent: (agentId: string) => void;
-  sendMessage: (text: string, agentId?: string, attachments?: MessageAttachment[]) => Promise<void>;
+  /** `options.voice`: the reply will be spoken aloud, so the agent answers the way a person talks. */
+  sendMessage: (text: string, agentId?: string, attachments?: MessageAttachment[], options?: { voice?: boolean }) => Promise<void>;
   stopGeneration: () => void;
   regenerate: () => Promise<void>;
   toggleConversationFlag: (id: string, flag: 'pinned' | 'favorite' | 'archived') => Promise<void>;
@@ -58,6 +59,7 @@ function streamAssistantReply(
   isNewConversation: boolean,
   agentId?: string,
   attachmentIds?: string[],
+  voice?: boolean,
 ) {
   const placeholderId = generateId('msg');
   set((state) => ({
@@ -200,6 +202,7 @@ function streamAssistantReply(
     isNewConversation,
     agentId,
     attachmentIds,
+    voice,
   );
 
   set({ streamController: controller });
@@ -276,7 +279,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
     set({ activeAgentId: agentId });
   },
 
-  async sendMessage(text, agentId, attachments) {
+  async sendMessage(text, agentId, attachments, options) {
     const { activeConversationId, activeAgentId } = get();
     const isNewConversation = !activeConversationId;
     // An explicit @mention (agentId passed in) always wins; otherwise stay
@@ -314,6 +317,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
       isNewConversation,
       resolvedAgentId,
       attachments?.map((a) => a.id),
+      options?.voice,
     );
   },
 

@@ -208,10 +208,11 @@ export function AppRoutes() {
 
         <Route element={<ProtectedRoute />}>
           <Route element={<AppLayout />}>
-            {/* Haive's three places, one page: Home, My Actions and Haive at Work (same URLs as before). */}
+            {/* Haive's places, one page: Home and My Actions. Haive at Work is hidden from
+                customers; its old URL (bookmarks, links) lands on Home. */}
             <Route path={ROUTES.commandCenter} element={<CommandCenterPage />} />
             <Route path={ROUTES.actionCenter} element={<CommandCenterPage />} />
-            <Route path={ROUTES.agentWorkforce} element={<CommandCenterPage />} />
+            <Route path={ROUTES.agentWorkforce} element={<Navigate to={ROUTES.commandCenter} replace />} />
             <Route path={ROUTES.dashboard} element={<DashboardRouterPage />} />
             <Route element={<RequireModule module="dashboard" />}>
               <Route path={ROUTES.employeeActivity} element={<EmployeeActivityPage />} />

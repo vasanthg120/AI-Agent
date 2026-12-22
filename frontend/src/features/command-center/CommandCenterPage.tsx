@@ -2,13 +2,12 @@ import { useLocation } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import toast from 'react-hot-toast';
 import clsx from 'clsx';
-import { FiAlertTriangle, FiCheckCircle, FiHome, FiRefreshCw, FiWifiOff, FiZap } from 'react-icons/fi';
+import { FiAlertTriangle, FiCheckCircle, FiHome, FiRefreshCw, FiWifiOff } from 'react-icons/fi';
 import { EmptyState, PageHeader, Skeleton } from '@/components/ui';
 import { ROUTES } from '@/constants/routes';
 import { INTELLIGENCE_QUERY, intelligenceService, type IntelligenceOverview } from '@/services/intelligenceService';
 import { useAuthStore } from '@/stores/authStore';
 import { extractErrorMessage } from '@/utils/errors';
-import { HaiveAtWork } from './HaiveAtWork';
 import { HomeView } from './HomeView';
 import { MyActions } from './MyActions';
 import { ago } from './format';
@@ -17,21 +16,19 @@ import { useIntelligenceLive, type LiveState } from './useIntelligenceLive';
 import cc from './CommandCenter.module.css';
 import s from './Views.module.css';
 
-type View = 'home' | 'actions' | 'work';
+type View = 'home' | 'actions';
 
 function viewOf(pathname: string): View {
   if (pathname.startsWith(ROUTES.actionCenter)) return 'actions';
-  if (pathname.startsWith(ROUTES.agentWorkforce)) return 'work';
   return 'home';
 }
 
 const HEADER: Record<Exclude<View, 'home'>, { title: string; subtitle: string; icon: typeof FiHome }> = {
   actions: { title: 'My Actions', subtitle: 'Decisions waiting for you, issues Haive can’t sort out on its own, and your tasks.', icon: FiCheckCircle },
-  work: { title: 'Haive at Work', subtitle: 'What Haive is doing for the business, and what it has finished.', icon: FiZap },
 };
 
 /**
- * Haive's three places, one route each (Home, My Actions, Haive at Work), from
+ * Haive's places, one route each (Home, My Actions), from
  * one overview request that the socket keeps current (and a 60-second refresh
  * when it can't). The sidebar moves between them.
  */
@@ -68,7 +65,7 @@ export function CommandCenterPage() {
         title={header.title}
         icon={header.icon}
         subtitle={header.subtitle}
-        meta={data && <StatusLine data={data} live={live} showWork={view !== 'work'} />}
+        meta={data && <StatusLine data={data} live={live} />}
         actions={
           data?.wholeBusiness && (
             <button type="button" className={cc.secondaryAction} onClick={() => check.mutate()} disabled={check.isPending} title="Ask Haive to check everything now, instead of waiting for the next check">
@@ -103,8 +100,6 @@ export function CommandCenterPage() {
         />
       ) : view === 'actions' ? (
         <MyActions data={data} showBusiness={showBusiness} />
-      ) : view === 'work' ? (
-        <HaiveAtWork data={data} showBusiness={showBusiness} />
       ) : (
         <HomeView data={data} showBusiness={showBusiness} />
       )}
@@ -114,10 +109,10 @@ export function CommandCenterPage() {
 
 /**
  * One plain line: whether Haive is working, when it last checked, and whether
- * updates are live. (Haive at Work shows what it's working on itself.)
+ * updates are live.
  */
-function StatusLine({ data, live, showWork }: { data: IntelligenceOverview; live: LiveState; showWork: boolean }) {
-  const running = showWork ? data.runs.filter((r) => r.status === 'running').length : 0;
+function StatusLine({ data, live }: { data: IntelligenceOverview; live: LiveState }) {
+  const running = data.runs.filter((r) => r.status === 'running').length;
   const last = data.runs.find((r) => r.status !== 'running');
   return (
     <span className={cc.watching}>
@@ -146,7 +141,7 @@ function Loading({ view }: { view: View }) {
   }
   return (
     <div className={s.stack} aria-busy="true" aria-label="Loading">
-      <Skeleton height={view === 'work' ? 110 : 180} />
+      <Skeleton height={180} />
       <Skeleton height={240} />
     </div>
   );

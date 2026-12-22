@@ -7,15 +7,22 @@
   overflow: hidden;
 }
 
+.chrome {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+
 .statRow {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: var(--space-3);
 }
 
+/* Four tiles in a row left each about 80px on a phone: labels wrapped and numbers crowded. */
 @media (max-width: 720px) {
   .statRow {
-    grid-template-columns: repeat(4, minmax(0, 1fr));
+    grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: var(--space-2);
   }
 }
@@ -28,9 +35,31 @@
   gap: var(--space-4);
 }
 
+@media (max-width: 1100px) {
+  .layout {
+    grid-template-columns: minmax(280px, 340px) minmax(0, 1fr);
+  }
+}
+
 @media (max-width: 900px) {
   .layout {
     grid-template-columns: minmax(0, 1fr);
+  }
+
+  /* The list scrolls with the page here: in a fixed-height page under the header, tiles
+     and search, a phone left it only a sliver of the screen. */
+  .page[data-mobile-detail='false'] {
+    height: auto;
+    overflow: visible;
+  }
+  .page[data-mobile-detail='false'] .listColumn {
+    overflow: visible;
+    padding-right: 0;
+  }
+
+  /* Reading a conversation: the thread gets the whole screen. */
+  .page[data-mobile-detail='true'] .chrome {
+    display: none;
   }
   /* On narrow screens the detail pane replaces the list entirely while a
      conversation is open, rather than squeezing both into half-width
@@ -62,7 +91,7 @@
 
 .toolbar > *:first-child {
   flex: 1;
-  min-width: 220px;
+  min-width: min(220px, 100%);
 }
 
 .groupLabel {
@@ -148,6 +177,7 @@
 .itemTitle {
   all: unset;
   display: flex;
+  max-width: 100%;
   align-items: center;
   gap: 6px;
   color: var(--color-text-primary);
@@ -171,8 +201,10 @@
 }
 
 .itemTitleText {
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .itemTitleText mark {
@@ -206,6 +238,30 @@
   font-size: var(--text-xs);
   color: var(--color-text-muted);
   white-space: nowrap;
+}
+
+/* On a narrow row the time moves under the title, so the title keeps the width. */
+.itemMetaInline {
+  display: none;
+  margin-top: 2px;
+  font-size: var(--text-xs);
+  color: var(--color-text-muted);
+}
+
+@media (max-width: 480px) {
+  .item {
+    gap: var(--space-2);
+    padding: var(--space-3);
+  }
+  .itemIconTile {
+    display: none;
+  }
+  .itemMeta {
+    display: none;
+  }
+  .itemMetaInline {
+    display: block;
+  }
 }
 
 .itemActions {
@@ -282,6 +338,25 @@
 
 .detailBackButton {
   display: none;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  height: 36px;
+  flex-shrink: 0;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--color-text-primary);
+  cursor: pointer;
+}
+
+.detailBackButton:hover {
+  background: var(--color-bg-hover);
+}
+
+.detailBackButton:focus-visible {
+  outline: 2px solid var(--color-accent);
+  outline-offset: 2px;
 }
 
 @media (max-width: 900px) {
@@ -290,10 +365,16 @@
   }
 }
 
+/* Takes the space left beside the back button and actions; a long title ends in "…". */
 .detailTitleRow {
+  flex: 1;
   display: flex;
   align-items: center;
   gap: var(--space-2);
+  min-width: 0;
+}
+
+.detailTitleText {
   min-width: 0;
 }
 
@@ -338,5 +419,19 @@
 @media (max-width: 640px) {
   .page {
     padding: var(--space-4);
+  }
+
+  .page[data-mobile-detail='true'] {
+    padding: var(--space-2);
+  }
+
+  .detailHeader {
+    flex-wrap: nowrap;
+    padding: var(--space-3);
+    gap: var(--space-2);
+  }
+
+  .detailColumn {
+    border-radius: var(--radius-md);
   }
 }
