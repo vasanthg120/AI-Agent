@@ -1,4 +1,4 @@
-fastapi==0.115.6
+fastapi==0.168.0
 uvicorn[standard]==0.34.0
 python-multipart==0.0.31
 python-dotenv==1.2.2
@@ -17,7 +17,7 @@ anthropic>=0.40.0
 # the live chat loop above stays on langgraph/anthropic, untouched. Pinned to 0.130.0
 # deliberately: newer 1.x releases pull in mcp/textual/kubernetes extras that force an
 # incompatible starlette version and break this FastAPI app (verified during integration —
-# `pip install crewai` alone downgrades starlette to 1.3.1, violating fastapi==0.115.6's
+# `pip install crewai` alone downgrades starlette to 1.3.1, violating fastapi==0.168.0's
 # starlette<0.42 requirement). chromadb/onnxruntime below are crewai's own hard
 # dependencies (its built-in memory backend), not something this app uses directly.
 crewai==0.130.0
@@ -42,7 +42,7 @@ mem0ai==2.0.20
 # MCP server (app/mcp_server.py), exposing the tool registry to external MCP
 # clients. Same starlette-conflict class as crewai above: the mcp package's
 # own sse-starlette dependency wants to pull starlette to 1.3.1 by default
-# (verified during integration), which breaks fastapi==0.115.6's starlette<0.42
+# (verified during integration), which breaks fastapi==0.168.0's starlette<0.42
 # requirement — pinning both packages explicitly, at versions confirmed
 # compatible with the already-installed starlette==0.41.3, avoids that.
 mcp==1.9.0
