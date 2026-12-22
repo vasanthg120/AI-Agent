@@ -71,10 +71,10 @@ describe('extractWebhookItems', () => {
 });
 
 describe('MetaWebhookService', () => {
-  function build(opts: { tokens?: string[]; secrets?: string[]; orgs?: Record<string, string[]>; seen?: Set<string> } = {}) {
+  function build(opts: { tokens?: string[]; secrets?: string[]; orgs?: Record<string, string[]>; seen?: Set<string>; outcome?: 'handled' | 'ignored' | Error } = {}) {
     const seen = opts.seen ?? new Set<string>();
     const metaConfig = { allVerifyTokens: async () => opts.tokens ?? ['verify-me'], allAppSecrets: async () => opts.secrets ?? [SECRET] };
-    const assetModel = { distinct: jest.fn(async (_f: string, q: { assetType: string; assetId: string; selected: boolean }) => opts.orgs?.[`${q.assetType}:${q.assetId}`] ?? []) };
+    const assetModel = { distinct: jest.fn(async (_f: string, q: { assetType: string; assetId: string; selected: boolean; productKey?: { $in: string[] } }) => opts.orgs?.[`${q.assetType}:${q.assetId}`] ?? []) };
     const connectionModel = { updateMany: jest.fn(async () => ({})) };
     const eventModel = {
       create: jest.fn(async (doc: { eventKey: string }) => {
@@ -84,8 +84,14 @@ describe('MetaWebhookService', () => {
       findOne: jest.fn(async () => ({ status: 'processed' })),
       updateOne: jest.fn(async () => ({})),
     };
-    const svc = new MetaWebhookService(metaConfig as never, assetModel as never, connectionModel as never, eventModel as never);
-    return { svc, assetModel, connectionModel, eventModel };
+    const processor = {
+      process: jest.fn(async () => {
+        if (opts.outcome instanceof Error) throw opts.outcome;
+        return opts.outcome ?? 'handled';
+      }),
+    };
+    const svc = new MetaWebhookService(metaConfig as never, assetModel as never, connectionModel as never, eventModel as never, processor as never);
+    return { svc, assetModel, connectionModel, eventModel, processor };
   }
 
   describe('handshake', () => {
@@ -114,7 +120,7 @@ describe('MetaWebhookService', () => {
     it('routes to the organization that selected the asset, not the one named in the body', async () => {
       const { svc, connectionModel, eventModel } = build({ orgs: { 'phone_number:PHONE1': ['org-real'] } });
       const res = await svc.ingest(Buffer.from(waBody()), sign(waBody()));
-      expect(res).toEqual({ received: 2, processed: 2, duplicates: 0, unrouted: 0 });
+      expect(res).toEqual({ received: 2, processed: 2, ignored: 0, duplicates: 0, unrouted: 0, failed: 0 });
       expect(connectionModel.updateMany).toHaveBeenCalledWith(expect.objectContaining({ organizationId: { $in: ['org-real'] } }), expect.anything());
       expect(JSON.stringify(eventModel.updateOne.mock.calls)).not.toContain('attacker-org');
     });
@@ -126,7 +132,7 @@ describe('MetaWebhookService', () => {
 
     it('marks events for unknown assets as unrouted', async () => {
       const { svc } = build();
-      expect(await svc.ingest(Buffer.from(waBody()), sign(waBody()))).toEqual({ received: 2, processed: 0, duplicates: 0, unrouted: 2 });
+      expect(await svc.ingest(Buffer.from(waBody()), sign(waBody()))).toEqual({ received: 2, processed: 0, ignored: 0, duplicates: 0, unrouted: 2, failed: 0 });
     });
 
     it('drops a redelivered event instead of processing it twice', async () => {
@@ -134,8 +140,56 @@ describe('MetaWebhookService', () => {
       const first = build({ orgs: { 'phone_number:PHONE1': ['o'] }, seen });
       await first.svc.ingest(Buffer.from(waBody()), sign(waBody()));
       const second = build({ orgs: { 'phone_number:PHONE1': ['o'] }, seen });
-      expect(await second.svc.ingest(Buffer.from(waBody()), sign(waBody()))).toEqual({ received: 2, processed: 0, duplicates: 2, unrouted: 0 });
+      expect(await second.svc.ingest(Buffer.from(waBody()), sign(waBody()))).toEqual({ received: 2, processed: 0, ignored: 0, duplicates: 2, unrouted: 0, failed: 0 });
       expect(second.connectionModel.updateMany).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('business processing (not just storage)', () => {
+    it('reports events with no handler as ignored, never as processed', async () => {
+      const { svc, connectionModel } = build({ orgs: { 'phone_number:PHONE1': ['o'] }, outcome: 'ignored' });
+      expect(await svc.ingest(Buffer.from(waBody()), sign(waBody()))).toMatchObject({ processed: 0, ignored: 2 });
+      expect(connectionModel.updateMany).not.toHaveBeenCalled();
+    });
+
+    it('marks an event failed (not processed) when its handler throws, and keeps the 200 contract', async () => {
+      const { svc, eventModel } = build({ orgs: { 'phone_number:PHONE1': ['o'] }, outcome: new Error('graph down') });
+      expect(await svc.ingest(Buffer.from(waBody()), sign(waBody()))).toMatchObject({ processed: 0, failed: 2 });
+      expect(eventModel.updateOne).toHaveBeenCalledWith(expect.anything(), { $set: expect.objectContaining({ status: 'failed' }) });
+    });
+  });
+
+  describe('product-aware organization routing', () => {
+    it('only resolves organizations whose selection is under a product that receives the event', async () => {
+      const { svc, assetModel } = build({ orgs: { 'page:P1': ['org-a'] } });
+      const [leadEvent] = extractWebhookItems({ object: 'page', entry: [{ id: 'P1', changes: [{ field: 'leadgen', value: {} }] }] });
+      const [msgEvent] = extractWebhookItems({ object: 'page', entry: [{ id: 'P1', messaging: [{ sender: { id: 'x' } }] }] });
+      expect(leadEvent.products).toEqual(['lead_ads']);
+      expect(msgEvent.products).toEqual(['messenger']);
+      await svc.resolveOrganizations(leadEvent);
+      await svc.resolveOrganizations(msgEvent);
+      const queries = assetModel.distinct.mock.calls.map((c) => c[1]);
+      expect(queries[0]).toMatchObject({ assetId: 'P1', selected: true, productKey: { $in: ['lead_ads'] } });
+      expect(queries[1]).toMatchObject({ assetId: 'P1', selected: true, productKey: { $in: ['messenger'] } });
+    });
+
+    it('maps every webhook object to exactly its own products', () => {
+      expect(extractWebhookItems(JSON.parse(waBody()))[0].products).toEqual(['whatsapp']);
+      expect(extractWebhookItems({ object: 'instagram', entry: [{ id: 'IG', changes: [{ field: 'comments' }], messaging: [{ a: 1 }] }] }).map((i) => i.products)).toEqual([['instagram'], ['instagram']]);
+      expect(extractWebhookItems({ object: 'page', entry: [{ id: 'P', changes: [{ field: 'feed' }] }] })[0].products).toEqual(['facebook_pages']);
+    });
+  });
+
+  describe('retry of failed events', () => {
+    it('re-processes a failed event, then parks it as dead after the maximum attempts', async () => {
+      const failed = [
+        { _id: 'e1', attempts: 1, assetType: 'page', assetId: 'P1', eventType: 'change.leadgen', products: ['lead_ads'], payload: {} },
+        { _id: 'e2', attempts: 5, assetType: 'page', assetId: 'P1', eventType: 'change.leadgen', products: ['lead_ads'], payload: {} },
+      ];
+      const { svc, eventModel } = build({ orgs: { 'page:P1': ['org-a'] } });
+      (eventModel as unknown as { find: unknown }).find = jest.fn(() => ({ sort: () => ({ limit: async () => failed }) }));
+      expect(await svc.retryFailed()).toEqual({ retried: 1, recovered: 1, dead: 1 });
+      expect(eventModel.updateOne).toHaveBeenCalledWith({ _id: 'e2' }, { $set: { status: 'dead' } });
     });
   });
 });

@@ -30,6 +30,13 @@ import {
 export const SECRET_MASK = '••••••••••••';
 const EXPIRY_WARNING_MS = 7 * 24 * 60 * 60 * 1000;
 
+/**
+ * Fields of one Meta *app* (not of one product). Products in the same `appGroup` share a Meta app, so the Super Admin
+ * enters these once and every other product in the group inherits them unless it saved its own value. Permissions, the
+ * Embedded Signup configuration id, graph version, environment and the enable switch stay per product.
+ */
+const SHARED_APP_FIELDS = ['appName', 'appId', 'appSecretEncrypted', 'businessPortfolioId', 'redirectUri', 'webhookCallbackUrl', 'webhookVerifyTokenEncrypted'] as const;
+
 export interface MetaAppSettings {
   configId: string;
   def: MetaProductDefinition;
@@ -104,6 +111,33 @@ export class MetaConfigService {
     return base ? `${base}/meta/data-deletion` : '';
   }
 
+  /**
+   * The product's row with any app-level field it lacks filled in from another product of the same app group. Returns a
+   * hydrated (never saved) document, so callers can keep treating it as the product's own config.
+   */
+  private withSharedApp(def: MetaProductDefinition, doc: MetaAppConfigDocument | null, all: MetaAppConfigDocument[]): MetaAppConfigDocument {
+    const base =
+      doc ??
+      ({ productKey: def.key, appName: '', appId: '', businessPortfolioId: '', redirectUri: '', webhookCallbackUrl: '', graphApiVersion: 'v21.0', scopes: [...def.scopes], loginConfigId: '', enabled: false, environment: 'development', permissionReview: {} } as unknown as MetaAppConfigDocument);
+    const siblings = META_PRODUCTS.filter((p) => p.appGroup === def.appGroup && p.key !== def.key)
+      .map((p) => all.find((d) => d.productKey === p.key))
+      .filter((d): d is MetaAppConfigDocument => !!d);
+    for (const field of SHARED_APP_FIELDS) {
+      const own = (base as unknown as Record<string, unknown>)[field];
+      if (own) continue;
+      const donor = siblings.find((d) => !!(d as unknown as Record<string, unknown>)[field]);
+      if (donor) (base as unknown as Record<string, unknown>)[field] = (donor as unknown as Record<string, unknown>)[field];
+    }
+    return base;
+  }
+
+  /** The names of the shared app fields this product currently takes from a sibling (for the admin UI). */
+  private inheritedFields(def: MetaProductDefinition, doc: MetaAppConfigDocument | null, all: MetaAppConfigDocument[]): string[] {
+    return SHARED_APP_FIELDS.filter((f) => !(doc as unknown as Record<string, unknown> | null)?.[f]).filter((f) =>
+      META_PRODUCTS.some((p) => p.appGroup === def.appGroup && p.key !== def.key && !!(all.find((d) => d.productKey === p.key) as unknown as Record<string, unknown> | undefined)?.[f]),
+    );
+  }
+
   /** Everything that must be present before a product can be switched on. Empty = ready. */
   validate(def: MetaProductDefinition, doc: Partial<MetaAppConfig> | null | undefined): string[] {
     const missing: string[] = [];
@@ -145,8 +179,11 @@ export class MetaConfigService {
   async findUsable(productKey: string): Promise<MetaAppSettings | null> {
     const def = metaProductByKey(productKey);
     if (!def || !this.isFeatureEnabled()) return null;
-    const doc = await this.configModel.findOne({ productKey });
-    if (!doc?.enabled || this.validate(def, doc).length) return null;
+    const all = await this.configModel.find();
+    const own = all.find((d) => d.productKey === productKey);
+    if (!own?.enabled) return null;
+    const doc = this.withSharedApp(def, own, all);
+    if (this.validate(def, doc).length) return null;
     return this.toSettings(def, doc);
   }
 
@@ -166,9 +203,11 @@ export class MetaConfigService {
 
   /** Decrypted settings by Mongo id, regardless of enabled — for exchanging/refreshing a token an earlier connect already issued. */
   async findById(id: string): Promise<MetaAppSettings | null> {
-    const doc = await this.configModel.findById(id);
-    const def = doc ? metaProductByKey(doc.productKey) : undefined;
-    if (!doc || !def || !doc.appSecretEncrypted) return null;
+    const own = await this.configModel.findById(id);
+    const def = own ? metaProductByKey(own.productKey) : undefined;
+    if (!own || !def) return null;
+    const doc = this.withSharedApp(def, own, await this.configModel.find());
+    if (!doc.appSecretEncrypted) return null;
     return this.toSettings(def, doc);
   }
 
@@ -186,16 +225,25 @@ export class MetaConfigService {
 
   /** Every saved app secret (decrypted) with the config row it belongs to — used only to verify Meta's signed_request. */
   async allAppSecretsWithConfigIds(): Promise<{ configId: string; secret: string }[]> {
-    const docs = await this.configModel.find({ appSecretEncrypted: { $exists: true } }, { appSecretEncrypted: 1 });
-    return docs.map((d) => ({ configId: String(d._id), secret: this.encryption.decrypt(d.appSecretEncrypted!) }));
+    const all = await this.configModel.find({}, { appSecretEncrypted: 1, productKey: 1 });
+    const out: { configId: string; secret: string }[] = [];
+    for (const d of all) {
+      const def = metaProductByKey(d.productKey);
+      const effective = def ? this.withSharedApp(def, d, all).appSecretEncrypted : d.appSecretEncrypted;
+      // A product that inherits its app's secret is signed by that same secret, so its own row id must match too.
+      if (effective) out.push({ configId: String(d._id), secret: this.encryption.decrypt(effective) });
+    }
+    return out;
   }
 
   // ------------------------------------------------------------------ admin views
 
-  private toAdminView(def: MetaProductDefinition, doc: MetaAppConfigDocument | null) {
+  private toAdminView(def: MetaProductDefinition, own: MetaAppConfigDocument | null, all: MetaAppConfigDocument[] = own ? [own] : []) {
+    const doc = this.withSharedApp(def, own, all);
+    const inherited = this.inheritedFields(def, own, all);
     const missing = this.validate(def, doc);
     const scopes = doc?.scopes?.length ? doc.scopes : [...def.scopes];
-    const configStatus = !doc?.appId ? 'not_configured' : missing.length ? 'incomplete' : doc.enabled ? 'enabled' : 'ready';
+    const configStatus = !doc?.appId ? 'not_configured' : missing.length ? 'incomplete' : own?.enabled ? 'enabled' : 'ready';
     return {
       productKey: def.key,
       label: def.label,
@@ -204,14 +252,16 @@ export class MetaConfigService {
       appGroup: def.appGroup,
       requiresWebhook: !!def.webhookObject,
       requiresLoginConfig: def.flow === 'whatsapp_embedded',
+      sharedAppFields: inherited.map((f) => f.replace('Encrypted', '')),
+      sharesAppWith: META_PRODUCTS.filter((p) => p.appGroup === def.appGroup && p.key !== def.key).map((p) => p.key),
       appName: doc?.appName ?? '',
       appId: doc?.appId ?? '',
       appSecretConfigured: !!doc?.appSecretEncrypted,
       appSecretMasked: doc?.appSecretEncrypted ? SECRET_MASK : '',
       businessPortfolioId: doc?.businessPortfolioId ?? '',
-      redirectUri: doc?.redirectUri ?? '',
+      redirectUri: own?.redirectUri ?? '',
       effectiveRedirectUri: (doc?.redirectUri || this.defaultRedirectUri()).trim(),
-      webhookCallbackUrl: doc?.webhookCallbackUrl ?? '',
+      webhookCallbackUrl: own?.webhookCallbackUrl ?? '',
       effectiveWebhookCallbackUrl: (doc?.webhookCallbackUrl || this.defaultWebhookUrl()).trim(),
       effectiveDeauthorizeUrl: this.defaultDeauthorizeUrl(),
       effectiveDataDeletionUrl: this.defaultDataDeletionUrl(),
@@ -222,24 +272,24 @@ export class MetaConfigService {
       scopes,
       defaultScopes: [...def.scopes],
       loginConfigId: doc?.loginConfigId ?? '',
-      enabled: !!doc?.enabled,
+      enabled: !!own?.enabled,
       environment: doc?.environment ?? 'development',
       permissions: permissionStatuses(def, doc?.permissionReview, scopes),
       configStatus,
       missing,
-      updatedAt: (doc as unknown as { updatedAt?: Date } | null)?.updatedAt ?? null,
+      updatedAt: (own as unknown as { updatedAt?: Date } | null)?.updatedAt ?? null,
     };
   }
 
   async listAdminViews() {
     const docs = await this.configModel.find();
     const byKey = new Map(docs.map((d) => [d.productKey, d]));
-    return META_PRODUCTS.map((def) => this.toAdminView(def, byKey.get(def.key) ?? null));
+    return META_PRODUCTS.map((def) => this.toAdminView(def, byKey.get(def.key) ?? null, docs));
   }
 
   async getAdminView(productKey: string) {
     const def = this.requireDef(productKey);
-    return this.toAdminView(def, await this.configModel.findOne({ productKey }));
+    return this.toAdminView(def, await this.configModel.findOne({ productKey }), await this.configModel.find());
   }
 
   async save(productKey: string, input: SaveMetaConfigInput, adminId?: string) {
@@ -295,7 +345,7 @@ export class MetaConfigService {
 
     const saved = await this.configModel.findOneAndUpdate({ productKey }, { $set: set }, { upsert: true, new: true, setDefaultsOnInsert: true });
     // A product whose config no longer validates cannot stay switched on.
-    if (saved.enabled && this.validate(def, saved).length) await this.configModel.updateOne({ productKey }, { $set: { enabled: false } });
+    if (saved.enabled && this.validate(def, this.withSharedApp(def, saved, await this.configModel.find())).length) await this.configModel.updateOne({ productKey }, { $set: { enabled: false } });
     await this.auditChange(adminId, 'meta.config.saved', productKey);
     // The verify token is shown exactly once, here, so the admin can paste it into the Meta dashboard.
     return { ...(await this.getAdminView(productKey)), generatedVerifyToken };
@@ -303,16 +353,18 @@ export class MetaConfigService {
 
   async setEnabled(productKey: string, enabled: boolean, adminId?: string) {
     const def = this.requireDef(productKey);
-    const doc = await this.configModel.findOne({ productKey });
+    const all = await this.configModel.find();
+    const own = all.find((d) => d.productKey === productKey) ?? null;
     if (enabled) {
-      const missing = this.validate(def, doc);
-      if (!doc || missing.length) {
+      const missing = this.validate(def, this.withSharedApp(def, own, all));
+      if (missing.length) {
         throw new BadRequestException({ code: 'META_CONFIG_INCOMPLETE', message: `Cannot enable ${def.label} yet. Missing: ${missing.join(', ')}.`, missing });
       }
-    } else if (!doc) {
+    } else if (!own) {
       return this.getAdminView(productKey);
     }
-    await this.configModel.updateOne({ productKey }, { $set: { enabled } });
+    // A product that inherits its whole app from a sibling has no row until it is enabled: create it with its default permissions.
+    await this.configModel.updateOne({ productKey }, { $set: { enabled, ...(own ? {} : { productKey, scopes: [...def.scopes], graphApiVersion: 'v21.0' }) } }, { upsert: true });
     await this.auditChange(adminId, enabled ? 'meta.config.enabled' : 'meta.config.disabled', productKey);
     return this.getAdminView(productKey);
   }
@@ -320,7 +372,7 @@ export class MetaConfigService {
   /** Asks Meta whether the saved App ID + Secret pair is accepted (client_credentials grant). Reports the result only. */
   async verifyCredentials(productKey: string): Promise<{ ok: boolean; message: string }> {
     const def = this.requireDef(productKey);
-    const doc = await this.configModel.findOne({ productKey });
+    const doc = this.withSharedApp(def, await this.configModel.findOne({ productKey }), await this.configModel.find());
     if (!doc?.appId || !doc.appSecretEncrypted) return { ok: false, message: 'Save the App ID and App Secret first.' };
     const secret = this.encryption.decrypt(doc.appSecretEncrypted);
     const host = def.flow === 'threads' ? 'https://graph.threads.net' : `https://graph.facebook.com/${doc.graphApiVersion}`;
@@ -355,7 +407,7 @@ export class MetaConfigService {
     const products = await this.listAdminViews();
     const now = new Date();
     const soon = new Date(now.getTime() + EXPIRY_WARNING_MS);
-    const [byProduct, connectedOrgs, failed, expiring, lastSync, lastEvent, accounts] = await Promise.all([
+    const [byProduct, connectedOrgs, failed, expiring, lastSync, lastEvent, accounts, failedEvents, deadEvents] = await Promise.all([
       this.connectionModel.aggregate<{ _id: string; orgs: number }>([
         { $match: { connectionStatus: { $in: ['connected', 'pending_selection'] } } },
         { $group: { _id: '$productKey', orgs: { $sum: 1 } } },
@@ -366,6 +418,8 @@ export class MetaConfigService {
       this.connectionModel.findOne({ lastSyncedAt: { $exists: true } }, { lastSyncedAt: 1 }).sort({ lastSyncedAt: -1 }),
       this.eventModel.findOne({ status: 'processed' }, { receivedAt: 1 }).sort({ receivedAt: -1 }),
       this.assetModel.countDocuments({ selected: true }),
+      this.eventModel.countDocuments({ status: 'failed' }),
+      this.eventModel.countDocuments({ status: 'dead' }),
     ]);
     const orgsByProduct = new Map(byProduct.map((r) => [r._id, r.orgs]));
     return {
@@ -379,6 +433,8 @@ export class MetaConfigService {
         tokenExpiryWarnings: expiring,
         lastSuccessfulSync: lastSync?.lastSyncedAt ?? null,
         lastWebhookProcessed: lastEvent?.receivedAt ?? null,
+        webhookEventsFailing: failedEvents,
+        webhookEventsDead: deadEvents,
       },
       products: products.map((p) => ({
         productKey: p.productKey,

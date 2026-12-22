@@ -3,7 +3,12 @@ import { Module } from '@nestjs/common';
 import { MongooseModule } from '@nestjs/mongoose';
 import { AuditModule } from '../audit/audit.module';
 import { AuthModule } from '../auth/auth.module';
+import { CrmModule } from '../crm/crm.module';
+import { MetaCapabilitiesController, MetaAgentController } from './meta-capabilities.controller';
+import { MetaCapabilitiesService } from './meta-capabilities.service';
 import { MetaConfigService } from './meta-config.service';
+import { MetaEventProcessor } from './meta-event-processor.service';
+import { MetaJobsService } from './meta-jobs.service';
 import { MetaConnectionsService } from './meta-connections.service';
 import { MetaGraphClient } from './meta-graph.client';
 import { MetaPlatformCallbacksService } from './meta-platform-callbacks.service';
@@ -17,6 +22,12 @@ import {
   MetaBusinessAssetSchema,
   MetaDeletionRequest,
   MetaDeletionRequestSchema,
+  MetaCatalogItem,
+  MetaCatalogItemSchema,
+  MetaLead,
+  MetaLeadSchema,
+  MetaMessage,
+  MetaMessageSchema,
   MetaOAuthState,
   MetaOAuthStateSchema,
   MetaOrganizationConnection,
@@ -41,13 +52,17 @@ import {
       { name: MetaWebhookEvent.name, schema: MetaWebhookEventSchema },
       { name: MetaOAuthState.name, schema: MetaOAuthStateSchema },
       { name: MetaDeletionRequest.name, schema: MetaDeletionRequestSchema },
+      { name: MetaMessage.name, schema: MetaMessageSchema },
+      { name: MetaLead.name, schema: MetaLeadSchema },
+      { name: MetaCatalogItem.name, schema: MetaCatalogItemSchema },
     ]),
     HttpModule.register({ timeout: 15_000 }),
     AuthModule,
     AuditModule,
+    CrmModule,
   ],
-  controllers: [MetaAdminController, MetaController, MetaWebhookController, MetaPlatformCallbacksController],
-  providers: [MetaGraphClient, MetaConfigService, MetaConnectionsService, MetaWebhookService, MetaWhatsappService, MetaPlatformCallbacksService],
+  controllers: [MetaAdminController, MetaController, MetaCapabilitiesController, MetaAgentController, MetaWebhookController, MetaPlatformCallbacksController],
+  providers: [MetaGraphClient, MetaConfigService, MetaConnectionsService, MetaEventProcessor, MetaWebhookService, MetaWhatsappService, MetaCapabilitiesService, MetaJobsService, MetaPlatformCallbacksService],
   exports: [MetaConnectionsService, MetaWhatsappService],
 })
 export class MetaModule {}

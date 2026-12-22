@@ -52,6 +52,7 @@ import { isAdmin } from '@/utils/roles';
 import { usersService, type AdminUser } from '@/services/usersService';
 import { useAuthStore } from '@/stores/authStore';
 import { CloudStorageSection } from './CloudStorageSection';
+import { MetaIntegrationsSection } from './MetaIntegrationsSection';
 import { CrmManageModal } from './CrmManageModal';
 import { CrmSetupWizard, nextRunText } from './CrmSetupWizard';
 import { IntegrationCard, LetterLogo, type CardTone } from './IntegrationCard';
@@ -105,6 +106,7 @@ const CRM_LOGO: Record<string, string> = {
   gorilladash: '/integrations/gorilla-dash.png',
   zoho: '/integrations/zoho.svg',
   salesforce: '/integrations/salesforce.svg',
+  hubspot: '/integrations/hubspot.svg',
 };
 const MODULE_TERM: Record<string, string> = { deals: 'deal', quotes: 'quote', contacts: 'contact', accounts: 'account' };
 const pluralOf = (word: string) => (/(s|x|ch|sh)$/i.test(word) ? `${word}es` : /[^aeiou]y$/i.test(word) ? `${word.slice(0, -1)}ies` : `${word}s`);
@@ -550,7 +552,7 @@ export function IntegrationsPage() {
     if (!crmResult || handledCrmResult.current === crmResult) return;
     handledCrmResult.current = crmResult;
     const [provider, outcome] = crmResult.split('_', 2) as [string, 'connected' | 'error' | undefined];
-    const label = provider === 'zoho' ? 'Zoho CRM' : provider === 'salesforce' ? 'Salesforce' : provider;
+    const label = provider === 'zoho' ? 'Zoho CRM' : provider === 'salesforce' ? 'Salesforce' : provider === 'hubspot' ? 'HubSpot' : provider;
 
     if (outcome === 'connected') {
       toast.success(`${label} connected`);
@@ -1915,6 +1917,9 @@ export function IntegrationsPage() {
 
       {/* Each person's own Drive / OneDrive (and, for admins, the company's) — for every account, AI-role ones included. */}
       <CloudStorageSection />
+
+      {/* Meta Business services the Super Admin enabled — each customer connects their own Meta account. */}
+      <MetaIntegrationsSection canManage={canManageIntegrations} />
 
       {canManageIntegrations && (
         <>

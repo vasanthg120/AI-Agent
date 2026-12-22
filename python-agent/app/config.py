@@ -94,6 +94,10 @@ class Settings:
 
     whatsapp_phone_number_id: str = os.environ.get("WHATSAPP_PHONE_NUMBER_ID", "")
     whatsapp_access_token: str = os.environ.get("WHATSAPP_ACCESS_TOKEN", "")
+    # The two variables above are ONE account shared by every organization. They are used only when this is explicitly
+    # "true" (single-tenant installs that predate per-organization Meta connections); otherwise each organization sends
+    # through its own connected WhatsApp number via the backend.
+    whatsapp_legacy_global_credentials: bool = os.environ.get("WHATSAPP_LEGACY_GLOBAL_CREDENTIALS", "").strip().lower() == "true"
 
     smtp_host: str = os.environ.get("SMTP_HOST", "")
     smtp_port: int = int(os.environ.get("SMTP_PORT", "587"))

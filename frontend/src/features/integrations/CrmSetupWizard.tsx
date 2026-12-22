@@ -13,6 +13,7 @@ import {
   type SyncResult,
   type WebhookInfo,
 } from '@/services/crmIntegrationsService';
+import { hubspotService } from '@/services/hubspotService';
 import { extractErrorMessage } from '@/utils/errors';
 import { MappingEditor } from './MappingEditor';
 import styles from './integrations.module.css';
@@ -96,6 +97,8 @@ export function CrmSetupWizard({ integration, onClose }: Props) {
   // still only uses the platform's shared app, unchanged (see
   // zoho.service.ts's own comment on why this was built Zoho-specific).
   const isZoho = provider === 'zoho';
+  // HubSpot: the customer's own HubSpot app (Client ID + Client Secret only).
+  const isHubspot = provider === 'hubspot';
   const [step, setStep] = useState<Step>('connect');
   const [values, setValues] = useState<Record<string, string>>({});
   const [showAdvanced, setShowAdvanced] = useState(false);
@@ -126,6 +129,16 @@ export function CrmSetupWizard({ integration, onClose }: Props) {
     enabled: isZoho && !!integration,
   });
 
+  const [hubspotAppForm, setHubspotAppForm] = useState(false);
+  const [hubspotClientId, setHubspotClientId] = useState('');
+  const [hubspotClientSecret, setHubspotClientSecret] = useState('');
+  const [savingHubspotApp, setSavingHubspotApp] = useState(false);
+  const { data: hubspotStatus, refetch: refetchHubspotStatus } = useQuery({
+    queryKey: ['hubspot-status'],
+    queryFn: () => hubspotService.getStatus(),
+    enabled: isHubspot && !!integration,
+  });
+
   // A fresh wizard each time it's opened for an integration.
   useEffect(() => {
     if (!integration) return;
@@ -141,6 +154,9 @@ export function CrmSetupWizard({ integration, onClose }: Props) {
     setZohoClientSecret('');
     setZohoRegion('us');
     setZohoAccountsServerUrl('');
+    setHubspotAppForm(false);
+    setHubspotClientId('');
+    setHubspotClientSecret('');
     // Already set up but still waiting for its first record: pick up at the
     // "send records" step (push CRMs). An OAuth CRM (Zoho/Salesforce) that
     // already has a source when this wizard opens got there via the
@@ -207,7 +223,7 @@ export function CrmSetupWizard({ integration, onClose }: Props) {
   // crm=<provider>_connected handling, which reopens this same wizard
   // already past 'connect' (see the reset effect above).
   const connectOAuth = async () => {
-    if (provider !== 'zoho' && provider !== 'salesforce') return;
+    if (provider !== 'zoho' && provider !== 'salesforce' && provider !== 'hubspot') return;
     setRedirecting(true);
     setError(null);
     try {
@@ -221,10 +237,33 @@ export function CrmSetupWizard({ integration, onClose }: Props) {
       if (isZoho && apiError?.code === 'ZOHO_APP_CREDENTIALS_REQUIRED') {
         setZohoAppForm(true);
         void refetchZohoAppStatus();
+      } else if (isHubspot && apiError?.code === 'HUBSPOT_APP_CREDENTIALS_REQUIRED') {
+        setHubspotAppForm(true);
+        void refetchHubspotStatus();
       } else {
         setError(apiError ?? { message: extractErrorMessage(err), kind: 'other' });
       }
       setRedirecting(false);
+    }
+  };
+
+  const saveHubspotApp = async () => {
+    if (!hubspotClientId.trim() || !hubspotClientSecret.trim()) {
+      setError({ message: 'Enter both the Client ID and the Client Secret.', kind: 'other' });
+      return;
+    }
+    setSavingHubspotApp(true);
+    setError(null);
+    try {
+      await hubspotService.saveAppCredentials({ clientId: hubspotClientId.trim(), clientSecret: hubspotClientSecret.trim() });
+      await refetchHubspotStatus();
+      setHubspotAppForm(false);
+      setHubspotClientSecret('');
+      toast.success('HubSpot app credentials saved');
+    } catch (err) {
+      setError(integrationErrorOf(err) ?? { message: extractErrorMessage(err), kind: 'other' });
+    } finally {
+      setSavingHubspotApp(false);
     }
   };
 
@@ -336,9 +375,51 @@ export function CrmSetupWizard({ integration, onClose }: Props) {
               access token, stored encrypted, that {label} can revoke at any time. Nothing is synced until you’ve reviewed the mapping.
             </p>
 
+            {isHubspot && hubspotStatus === undefined && <p className={styles.note}>Checking your HubSpot app settings…</p>}
+
+            {isHubspot && hubspotStatus && (
+              <p className={styles.note}>
+                <FiInfo aria-hidden /> In your HubSpot developer app (Auth tab), add this as a redirect URL — HaiVE generates it for you, there is
+                nothing to enter here:
+              </p>
+            )}
+            {isHubspot && hubspotStatus && <CopyableText value={hubspotStatus.redirectUri} />}
+
+            {isHubspot && hubspotStatus && (hubspotAppForm || !hubspotStatus.configured) ? (
+              <>
+                <p className={styles.note}>
+                  <FiKey aria-hidden /> Enter the Client ID and Client Secret from <strong>your own</strong> HubSpot app. HaiVE connects to
+                  your HubSpot account only — each organisation uses its own app.
+                </p>
+                <Input label="Client ID" value={hubspotClientId} onChange={(e) => setHubspotClientId(e.target.value)} autoComplete="off" />
+                <Input
+                  label="Client Secret"
+                  type="password"
+                  value={hubspotClientSecret}
+                  onChange={(e) => setHubspotClientSecret(e.target.value)}
+                  autoComplete="new-password"
+                  leftIcon={<FiKey />}
+                />
+                {error && <ErrorNotice error={error} />}
+                <div className={styles.footer}>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    onClick={() => (hubspotStatus.configured ? setHubspotAppForm(false) : close())}
+                    disabled={savingHubspotApp}
+                  >
+                    Cancel
+                  </Button>
+                  <Button type="button" loading={savingHubspotApp} onClick={() => void saveHubspotApp()}>
+                    Save &amp; continue
+                  </Button>
+                </div>
+              </>
+            ) : null}
+
             {isZoho && zohoAppStatus === undefined && <p className={styles.note}>Checking your Zoho app settings…</p>}
 
-            {isZoho && zohoAppStatus && (zohoAppForm || !zohoAppStatus.configured) ? (
+            {isHubspot && hubspotStatus && (hubspotAppForm || !hubspotStatus.configured) ? null : isZoho && zohoAppStatus && (zohoAppForm || !zohoAppStatus.configured) ? (
               <>
                 <p className={styles.note}>
                   <FiKey aria-hidden /> Zoho's app registry is separate per data center — enter the Client ID and Client Secret from{' '}
@@ -395,6 +476,14 @@ export function CrmSetupWizard({ integration, onClose }: Props) {
               </>
             ) : (
               <>
+                {isHubspot && hubspotStatus?.configured && (
+                  <p className={styles.note}>
+                    <FiCheckCircle aria-hidden /> Using your own HubSpot app (Client ID: {hubspotStatus.clientId}) —{' '}
+                    <button type="button" className={styles.linkButton} onClick={() => setHubspotAppForm(true)}>
+                      change
+                    </button>
+                  </p>
+                )}
                 {isZoho && zohoAppStatus?.configured && (
                   <p className={styles.note}>
                     <FiCheckCircle aria-hidden /> Using your own Zoho app (Client ID: {zohoAppStatus.clientId}) —{' '}
@@ -415,7 +504,7 @@ export function CrmSetupWizard({ integration, onClose }: Props) {
                     Cancel
                   </Button>
                   <Button type="button" leftIcon={<FiExternalLink />} loading={redirecting} onClick={() => void connectOAuth()}>
-                    Connect with {label}
+                    {isHubspot ? 'Connect HubSpot' : `Connect with ${label}`}
                   </Button>
                 </div>
               </>

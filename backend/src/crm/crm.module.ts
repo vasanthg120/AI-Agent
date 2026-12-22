@@ -153,6 +153,7 @@ import { SalesTargetController } from './sales-target.controller';
   // QuotePaymentsService is consumed by BusinessIntelligenceModule's
   // customer-quote-payment.service.ts for the per-customer payment overlay.
   exports: [
+    CrmService, // additive: Meta Lead Ads hands leads to the native CRM through it
     CrmActivityService,
     CustomerActivityService,
     QuotesService,

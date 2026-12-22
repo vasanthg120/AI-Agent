@@ -1,7 +1,7 @@
 import { BadRequestException, ConflictException, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { InjectModel } from '@nestjs/mongoose';
-import { createHash, randomBytes } from 'crypto';
+import { createHash, randomBytes, randomInt } from 'crypto';
 import { Model, Types } from 'mongoose';
 import { AuditService } from '../audit/audit.service';
 import { EncryptionService } from '../common/encryption/encryption.service';
@@ -210,6 +210,8 @@ export class MetaConnectionsService {
 
   async handleCallback(code: string, state: string): Promise<{ productKey: MetaProductKey; organizationId: string }> {
     const saved = await this.consumeState(state);
+    // A state minted for the Embedded Signup popup is completed by the SPA (POST meta/whatsapp/signup/complete), never here.
+    if (saved.flow === 'embedded_signup') throw new BadRequestException('OAuth state is invalid or has expired.');
     const def = this.requireDef(saved.productKey);
     const settings = await this.metaConfig.findUsable(saved.productKey);
     if (!settings) throw new BadRequestException('This Meta service is no longer available.');
@@ -217,7 +219,20 @@ export class MetaConnectionsService {
     const { accessToken, expiresAt } = await this.exchangeCode(def, settings, code, saved.redirectUri);
     const identity = await this.fetchIdentity(def, settings, accessToken);
     const assets = await this.discoverAssets(def, settings, accessToken, identity);
+    await this.saveConnection(def, settings, saved, accessToken, expiresAt, identity, assets);
+    return { productKey: def.key, organizationId: saved.organizationId };
+  }
 
+  /** Writes (or refreshes) the organization's connection row, then its discovered assets. Shared by both authorization flows. */
+  private async saveConnection(
+    def: MetaProductDefinition,
+    settings: MetaAppSettings,
+    saved: { organizationId: string; userId: string },
+    accessToken: string,
+    expiresAt: Date | undefined,
+    identity: { userId: string; name: string; businessId?: string; businessName?: string; scopes: string[] },
+    assets: DiscoveredAsset[],
+  ): Promise<MetaOrganizationConnectionDocument> {
     const conn = await this.connectionModel.findOneAndUpdate(
       { organizationId: saved.organizationId, productKey: def.key },
       {
@@ -247,7 +262,108 @@ export class MetaConnectionsService {
     );
     await this.syncAssets(conn, saved.organizationId, def, assets);
     await this.logAudit(saved.userId, saved.organizationId, 'meta.connection.authorized', def.key);
-    return { productKey: def.key, organizationId: saved.organizationId };
+    return conn;
+  }
+
+  // ------------------------------------------------------------------ WhatsApp Embedded Signup (Facebook JS SDK, v4)
+
+  /**
+   * What the SPA needs to launch Embedded Signup: the public app id and Login-for-Business configuration id (neither is
+   * a secret — Meta's SDK takes both in the browser), the graph version and a single-use state bound to this user and
+   * organization. The App Secret never leaves the server.
+   */
+  async buildSignupConfig(userId: string, organizationId: string) {
+    if (!organizationId) throw new BadRequestException('Your account is not attached to an organization.');
+    const settings = await this.metaConfig.findUsable('whatsapp');
+    if (!settings || !settings.loginConfigId) {
+      throw new BadRequestException({ code: 'META_NOT_AVAILABLE', message: 'Meta integration is currently being configured by your administrator.' });
+    }
+    const state = randomBytes(32).toString('base64url');
+    await this.stateModel.create({
+      stateHash: hashState(state),
+      userId,
+      organizationId,
+      productKey: 'whatsapp',
+      redirectUri: 'embedded_signup',
+      flow: 'embedded_signup',
+      expiresAt: new Date(Date.now() + STATE_TTL_MS),
+    });
+    return { appId: settings.appId, configurationId: settings.loginConfigId, graphApiVersion: settings.graphApiVersion, state };
+  }
+
+  /**
+   * Completes Embedded Signup. The browser reports the WABA / phone number ids from the popup's session event and the
+   * exchangeable code from the FB.login callback; neither is trusted. The code is exchanged server-side (no redirect_uri,
+   * per Meta), and every id the browser claims must be one the resulting token can actually reach.
+   */
+  async completeEmbeddedSignup(
+    userId: string,
+    organizationId: string,
+    input: { state: string; code: string; wabaId?: string; phoneNumberId?: string; businessId?: string; flowType?: string },
+  ): Promise<{ productKey: MetaProductKey; connectionStatus: string; wabaId?: string; phoneNumberId?: string; warnings: string[] }> {
+    const saved = await this.consumeState(input.state);
+    if (saved.flow !== 'embedded_signup' || saved.userId !== userId || saved.organizationId !== organizationId || saved.productKey !== 'whatsapp') {
+      throw new BadRequestException('OAuth state is invalid or has expired.');
+    }
+    const def = this.requireDef('whatsapp');
+    const settings = await this.metaConfig.findUsable('whatsapp');
+    if (!settings) throw new BadRequestException('This Meta service is no longer available.');
+    const warnings: string[] = [];
+    const base = this.graphBase(settings);
+
+    // Business token for this customer's WABA. Documented Embedded Signup exchange: client id + secret + code, no redirect_uri.
+    const token = await this.graph.get<{ access_token?: string; expires_in?: number }>(`${base}/oauth/access_token`, {
+      client_id: settings.appId,
+      client_secret: settings.appSecret,
+      code: input.code,
+    });
+    if (!token.access_token) throw new BadRequestException('Meta did not return an access token.');
+    const accessToken = token.access_token;
+    const expiresAt = token.expires_in ? new Date(Date.now() + token.expires_in * 1000) : undefined;
+
+    const identity = await this.fetchIdentity(def, settings, accessToken);
+    const granted = identity.debug?.granular_scopes?.find((g) => g.scope === 'whatsapp_business_management')?.target_ids ?? [];
+    if (input.wabaId && granted.length && !granted.includes(input.wabaId)) {
+      throw new BadRequestException('The WhatsApp Business Account reported by the browser is not covered by this authorization.');
+    }
+    // Where Meta returns no granular scopes the reported id is still proven by reading it with the new token (fails otherwise).
+    const wabaIds = granted.length ? granted : input.wabaId ? [input.wabaId] : [];
+    if (!wabaIds.length) throw new BadRequestException('Meta did not report a WhatsApp Business Account for this signup. Please try again.');
+    const discoveryIdentity = { ...identity, debug: { ...(identity.debug ?? {}), granular_scopes: [{ scope: 'whatsapp_business_management', target_ids: wabaIds }] } };
+    const assets = await this.discoverAssets(def, settings, accessToken, discoveryIdentity);
+    if (input.phoneNumberId && !assets.some((a) => a.assetType === 'phone_number' && a.assetId === input.phoneNumberId)) {
+      throw new BadRequestException('The phone number reported by the browser does not belong to this authorization.');
+    }
+
+    const conn = await this.saveConnection(def, settings, saved, accessToken, expiresAt, identity, assets);
+    const phoneNumberId = input.phoneNumberId ?? assets.filter((a) => a.assetType === 'phone_number').map((a) => a.assetId)[0];
+    const wabaId = assets.find((a) => a.assetType === 'phone_number' && a.assetId === phoneNumberId)?.parentAssetId ?? wabaIds[0];
+
+    // Register a Cloud API number. A number moved over from the WhatsApp Business app (coexistence) is already live: skip.
+    if (phoneNumberId && input.flowType !== 'FINISH_WHATSAPP_BUSINESS_APP_ONBOARDING') {
+      const pin = String(randomInt(100000, 1000000));
+      try {
+        await this.graph.post(`${base}/${phoneNumberId}/register`, { messaging_product: 'whatsapp', pin }, accessToken);
+        await this.assetModel.updateOne({ organizationId, productKey: 'whatsapp', assetType: 'phone_number', assetId: phoneNumberId }, { $set: { encryptedPin: this.encryption.encrypt(pin) } });
+      } catch (err) {
+        warnings.push('The phone number could not be registered with the WhatsApp Cloud API yet.');
+        this.logger.warn(`WhatsApp phone registration failed: ${(err as Error).message.slice(0, 160)}`);
+      }
+    }
+
+    let connectionStatus = 'pending_selection';
+    if (phoneNumberId) {
+      try {
+        await this.selectAssets(organizationId, userId, 'whatsapp', [phoneNumberId]);
+        connectionStatus = 'connected';
+      } catch (err) {
+        if (err instanceof ConflictException) throw err;
+        this.logger.warn(`WhatsApp auto-selection failed: ${(err as Error).message.slice(0, 160)}`);
+        warnings.push('The number was authorized but could not be activated automatically — choose it under Manage.');
+      }
+    }
+    await this.logAudit(userId, organizationId, 'meta.whatsapp.signup.completed', 'whatsapp', { registered: !warnings.length });
+    return { productKey: 'whatsapp', connectionStatus, wabaId, phoneNumberId, warnings };
   }
 
   private async exchangeCode(
@@ -291,7 +407,7 @@ export class MetaConnectionsService {
     return { accessToken: long.access_token ?? token.access_token, expiresAt: expiresIn ? new Date(Date.now() + expiresIn * 1000) : undefined };
   }
 
-  private async fetchIdentity(def: MetaProductDefinition, settings: MetaAppSettings, accessToken: string) {
+  async fetchIdentity(def: MetaProductDefinition, settings: MetaAppSettings, accessToken: string) {
     if (def.flow === 'threads') {
       const me = await this.graph.get<{ id: string; username?: string; name?: string }>(`${THREADS_HOST}/me`, { fields: 'id,username,name' }, accessToken);
       return { userId: me.id, name: me.username ? `@${me.username}` : me.name ?? me.id, scopes: [...settings.scopes], businessId: undefined as string | undefined, businessName: undefined as string | undefined, debug: undefined as DebugTokenData | undefined };
@@ -307,7 +423,7 @@ export class MetaConnectionsService {
   }
 
   /** Reads what this customer's own Meta user can reach for the product. Never invents or assumes an ID. */
-  private async discoverAssets(
+  async discoverAssets(
     def: MetaProductDefinition,
     settings: MetaAppSettings,
     token: string,

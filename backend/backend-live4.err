@@ -4,3 +4,87 @@
 [Nest] 18824  - 16/12/2026, 1:00:00 pm   ERROR [EmailIntelligenceSyncService] Scheduled sync failed for user 6abcc9b64181c9ebbcb9a374: The last sync stopped without saying why. HaiVE tries again every 30 minutes.
 [Nest] 18824  - 16/12/2026, 1:00:00 pm   ERROR [EmailIntelligenceSyncService] Scheduled sync failed for user 6afef64efd70c44419377006: The last sync stopped without saying why. HaiVE tries again every 30 minutes.
 [Nest] 18824  - 16/12/2026, 1:00:00 pm   ERROR [EmailIntelligenceSyncService] Scheduled sync failed for user 6b0d49ea60b5b903a1f8b25d: The last sync stopped without saying why. HaiVE tries again every 30 minutes.
+[Nest] 18824  - 16/12/2026, 1:30:00 pm   ERROR [EmailIntelligenceSyncService] Scheduled sync failed for user 6ae05cccffb07d5bb9e8930f: The last sync stopped without saying why. HaiVE tries again every 30 minutes.
+[Nest] 18824  - 16/12/2026, 1:30:00 pm   ERROR [EmailIntelligenceSyncService] Scheduled sync failed for user 6abcc9b64181c9ebbcb9a374: The last sync stopped without saying why. HaiVE tries again every 30 minutes.
+[Nest] 18824  - 16/12/2026, 1:30:00 pm   ERROR [EmailIntelligenceSyncService] Scheduled sync failed for user 6afef64efd70c44419377006: The last sync stopped without saying why. HaiVE tries again every 30 minutes.
+[Nest] 18824  - 16/12/2026, 1:30:00 pm   ERROR [EmailIntelligenceSyncService] Scheduled sync failed for user 6b0d49ea60b5b903a1f8b25d: The last sync stopped without saying why. HaiVE tries again every 30 minutes.
+[Nest] 18824  - 16/12/2026, 2:00:00 pm   ERROR [EmailIntelligenceSyncService] Scheduled sync failed for user 6ae05cccffb07d5bb9e8930f: The last sync stopped without saying why. HaiVE tries again every 30 minutes.
+[Nest] 18824  - 16/12/2026, 2:00:00 pm   ERROR [EmailIntelligenceSyncService] Scheduled sync failed for user 6abcc9b64181c9ebbcb9a374: The last sync stopped without saying why. HaiVE tries again every 30 minutes.
+[Nest] 18824  - 16/12/2026, 2:00:00 pm   ERROR [EmailIntelligenceSyncService] Scheduled sync failed for user 6afef64efd70c44419377006: The last sync stopped without saying why. HaiVE tries again every 30 minutes.
+[Nest] 18824  - 16/12/2026, 2:00:00 pm   ERROR [EmailIntelligenceSyncService] Scheduled sync failed for user 6b0d49ea60b5b903a1f8b25d: The last sync stopped without saying why. HaiVE tries again every 30 minutes.
+[Nest] 18824  - 16/12/2026, 2:30:00 pm   ERROR [EmailIntelligenceSyncService] Scheduled sync failed for user 6ae05cccffb07d5bb9e8930f: The last sync stopped without saying why. HaiVE tries again every 30 minutes.
+[Nest] 18824  - 16/12/2026, 2:30:00 pm   ERROR [EmailIntelligenceSyncService] Scheduled sync failed for user 6abcc9b64181c9ebbcb9a374: The last sync stopped without saying why. HaiVE tries again every 30 minutes.
+[Nest] 18824  - 16/12/2026, 2:30:00 pm   ERROR [EmailIntelligenceSyncService] Scheduled sync failed for user 6afef64efd70c44419377006: The last sync stopped without saying why. HaiVE tries again every 30 minutes.
+[Nest] 18824  - 16/12/2026, 2:30:01 pm   ERROR [EmailIntelligenceSyncService] Scheduled sync failed for user 6b0d49ea60b5b903a1f8b25d: The last sync stopped without saying why. HaiVE tries again every 30 minutes.
+[Nest] 18824  - 16/12/2026, 3:00:00 pm   ERROR [EmailIntelligenceSyncService] Scheduled sync failed for user 6ae05cccffb07d5bb9e8930f: The last sync stopped without saying why. HaiVE tries again every 30 minutes.
+[Nest] 18824  - 16/12/2026, 3:00:00 pm   ERROR [EmailIntelligenceSyncService] Scheduled sync failed for user 6abcc9b64181c9ebbcb9a374: The last sync stopped without saying why. HaiVE tries again every 30 minutes.
+[Nest] 18824  - 16/12/2026, 3:00:00 pm   ERROR [EmailIntelligenceSyncService] Scheduled sync failed for user 6afef64efd70c44419377006: The last sync stopped without saying why. HaiVE tries again every 30 minutes.
+[Nest] 18824  - 16/12/2026, 3:00:00 pm   ERROR [EmailIntelligenceSyncService] Scheduled sync failed for user 6b0d49ea60b5b903a1f8b25d: The last sync stopped without saying why. HaiVE tries again every 30 minutes.
+[Nest] 18824  - 16/12/2026, 3:30:00 pm   ERROR [EmailIntelligenceSyncService] Scheduled sync failed for user 6ae05cccffb07d5bb9e8930f: The last sync stopped without saying why. HaiVE tries again every 30 minutes.
+[Nest] 18824  - 16/12/2026, 3:30:00 pm   ERROR [EmailIntelligenceSyncService] Scheduled sync failed for user 6abcc9b64181c9ebbcb9a374: The last sync stopped without saying why. HaiVE tries again every 30 minutes.
+[Nest] 18824  - 16/12/2026, 3:30:00 pm   ERROR [EmailIntelligenceSyncService] Scheduled sync failed for user 6afef64efd70c44419377006: The last sync stopped without saying why. HaiVE tries again every 30 minutes.
+[Nest] 18824  - 16/12/2026, 3:30:00 pm   ERROR [EmailIntelligenceSyncService] Scheduled sync failed for user 6b0d49ea60b5b903a1f8b25d: The last sync stopped without saying why. HaiVE tries again every 30 minutes.
+[Nest] 18824  - 16/12/2026, 4:00:00 pm   ERROR [EmailIntelligenceSyncService] Scheduled sync failed for user 6ae05cccffb07d5bb9e8930f: The last sync stopped without saying why. HaiVE tries again every 30 minutes.
+[Nest] 18824  - 16/12/2026, 4:00:00 pm   ERROR [EmailIntelligenceSyncService] Scheduled sync failed for user 6abcc9b64181c9ebbcb9a374: The last sync stopped without saying why. HaiVE tries again every 30 minutes.
+[Nest] 18824  - 16/12/2026, 4:00:00 pm   ERROR [EmailIntelligenceSyncService] Scheduled sync failed for user 6afef64efd70c44419377006: The last sync stopped without saying why. HaiVE tries again every 30 minutes.
+[Nest] 18824  - 16/12/2026, 4:00:00 pm   ERROR [EmailIntelligenceSyncService] Scheduled sync failed for user 6b0d49ea60b5b903a1f8b25d: The last sync stopped without saying why. HaiVE tries again every 30 minutes.
+[Nest] 18824  - 16/12/2026, 4:30:00 pm   ERROR [EmailIntelligenceSyncService] Scheduled sync failed for user 6ae05cccffb07d5bb9e8930f: The last sync stopped without saying why. HaiVE tries again every 30 minutes.
+[Nest] 18824  - 16/12/2026, 4:30:00 pm   ERROR [EmailIntelligenceSyncService] Scheduled sync failed for user 6abcc9b64181c9ebbcb9a374: The last sync stopped without saying why. HaiVE tries again every 30 minutes.
+[Nest] 18824  - 16/12/2026, 4:30:00 pm   ERROR [EmailIntelligenceSyncService] Scheduled sync failed for user 6afef64efd70c44419377006: The last sync stopped without saying why. HaiVE tries again every 30 minutes.
+[Nest] 18824  - 16/12/2026, 4:30:00 pm   ERROR [EmailIntelligenceSyncService] Scheduled sync failed for user 6b0d49ea60b5b903a1f8b25d: The last sync stopped without saying why. HaiVE tries again every 30 minutes.
+[Nest] 18824  - 16/12/2026, 5:00:00 pm   ERROR [EmailIntelligenceSyncService] Scheduled sync failed for user 6ae05cccffb07d5bb9e8930f: The last sync stopped without saying why. HaiVE tries again every 30 minutes.
+[Nest] 18824  - 16/12/2026, 5:00:00 pm   ERROR [EmailIntelligenceSyncService] Scheduled sync failed for user 6abcc9b64181c9ebbcb9a374: The last sync stopped without saying why. HaiVE tries again every 30 minutes.
+[Nest] 18824  - 16/12/2026, 5:00:00 pm   ERROR [EmailIntelligenceSyncService] Scheduled sync failed for user 6afef64efd70c44419377006: The last sync stopped without saying why. HaiVE tries again every 30 minutes.
+[Nest] 18824  - 16/12/2026, 5:00:00 pm   ERROR [EmailIntelligenceSyncService] Scheduled sync failed for user 6b0d49ea60b5b903a1f8b25d: The last sync stopped without saying why. HaiVE tries again every 30 minutes.
+[Nest] 18824  - 16/12/2026, 5:30:00 pm   ERROR [EmailIntelligenceSyncService] Scheduled sync failed for user 6ae05cccffb07d5bb9e8930f: The last sync stopped without saying why. HaiVE tries again every 30 minutes.
+[Nest] 18824  - 16/12/2026, 5:30:00 pm   ERROR [StoreSettingsService] Failed to generate eod report: 
+[Nest] 18824  - 16/12/2026, 5:30:00 pm   ERROR [EmailIntelligenceSyncService] Scheduled sync failed for user 6abcc9b64181c9ebbcb9a374: The last sync stopped without saying why. HaiVE tries again every 30 minutes.
+[Nest] 18824  - 16/12/2026, 5:30:00 pm   ERROR [EmailIntelligenceSyncService] Scheduled sync failed for user 6afef64efd70c44419377006: The last sync stopped without saying why. HaiVE tries again every 30 minutes.
+[Nest] 18824  - 16/12/2026, 5:30:00 pm   ERROR [EmailIntelligenceSyncService] Scheduled sync failed for user 6b0d49ea60b5b903a1f8b25d: The last sync stopped without saying why. HaiVE tries again every 30 minutes.
+[Nest] 18824  - 16/12/2026, 5:30:03 pm   ERROR [StoreSettingsService] Failed to generate eod report: Your Haive Credits are exhausted. Add credits or enable Auto Recharge to continue using Haive AI.
+[Nest] 18824  - 16/12/2026, 5:30:03 pm   ERROR [StoreSettingsService] Failed to generate eod report: Your Haive Credits are exhausted. Add credits or enable Auto Recharge to continue using Haive AI.
+[Nest] 18824  - 16/12/2026, 5:30:03 pm   ERROR [StoreSettingsService] Failed to generate eod report: Your Haive Credits are exhausted. Add credits or enable Auto Recharge to continue using Haive AI.
+[Nest] 18824  - 16/12/2026, 5:30:03 pm   ERROR [StoreSettingsService] Failed to generate eod report: Your Haive Credits are exhausted. Add credits or enable Auto Recharge to continue using Haive AI.
+[Nest] 18824  - 16/12/2026, 5:30:03 pm   ERROR [StoreSettingsService] Failed to generate eod report: Your Haive Credits are exhausted. Add credits or enable Auto Recharge to continue using Haive AI.
+[Nest] 18824  - 16/12/2026, 5:30:03 pm   ERROR [StoreSettingsService] Failed to generate eod report: Your Haive Credits are exhausted. Add credits or enable Auto Recharge to continue using Haive AI.
+[Nest] 18824  - 16/12/2026, 5:30:03 pm   ERROR [StoreSettingsService] Failed to generate eod report: Your Haive Credits are exhausted. Add credits or enable Auto Recharge to continue using Haive AI.
+[Nest] 18824  - 16/12/2026, 5:30:03 pm   ERROR [StoreSettingsService] Failed to generate eod report: Your Haive Credits are exhausted. Add credits or enable Auto Recharge to continue using Haive AI.
+[Nest] 18824  - 16/12/2026, 5:30:03 pm   ERROR [StoreSettingsService] Failed to generate eod report: Your Haive Credits are exhausted. Add credits or enable Auto Recharge to continue using Haive AI.
+[Nest] 18824  - 16/12/2026, 5:30:03 pm   ERROR [StoreSettingsService] Failed to generate eod report: Your Haive Credits are exhausted. Add credits or enable Auto Recharge to continue using Haive AI.
+[Nest] 18824  - 16/12/2026, 5:30:03 pm   ERROR [StoreSettingsService] Failed to generate eod report: Your Haive Credits are exhausted. Add credits or enable Auto Recharge to continue using Haive AI.
+[Nest] 18824  - 16/12/2026, 5:30:03 pm   ERROR [StoreSettingsService] Failed to generate eod report: Your Haive Credits are exhausted. Add credits or enable Auto Recharge to continue using Haive AI.
+[Nest] 18824  - 16/12/2026, 5:30:03 pm   ERROR [StoreSettingsService] Failed to generate eod report: Your Haive Credits are exhausted. Add credits or enable Auto Recharge to continue using Haive AI.
+[Nest] 18824  - 16/12/2026, 5:30:03 pm   ERROR [StoreSettingsService] Failed to generate eod report: Your Haive Credits are exhausted. Add credits or enable Auto Recharge to continue using Haive AI.
+[Nest] 18824  - 16/12/2026, 5:30:03 pm   ERROR [StoreSettingsService] Failed to generate eod report: Your Haive Credits are exhausted. Add credits or enable Auto Recharge to continue using Haive AI.
+[Nest] 18824  - 16/12/2026, 5:30:03 pm   ERROR [StoreSettingsService] Failed to generate eod report: Your Haive Credits are exhausted. Add credits or enable Auto Recharge to continue using Haive AI.
+[Nest] 18824  - 16/12/2026, 5:30:03 pm   ERROR [StoreSettingsService] Failed to generate eod report: Your Haive Credits are exhausted. Add credits or enable Auto Recharge to continue using Haive AI.
+[Nest] 18824  - 16/12/2026, 5:30:03 pm   ERROR [StoreSettingsService] Failed to generate eod report: Your Haive Credits are exhausted. Add credits or enable Auto Recharge to continue using Haive AI.
+[Nest] 18824  - 16/12/2026, 5:30:03 pm   ERROR [StoreSettingsService] Failed to generate eod report: Your Haive Credits are exhausted. Add credits or enable Auto Recharge to continue using Haive AI.
+[Nest] 18824  - 16/12/2026, 5:30:03 pm   ERROR [StoreSettingsService] Failed to generate eod report: Your Haive Credits are exhausted. Add credits or enable Auto Recharge to continue using Haive AI.
+[Nest] 18824  - 16/12/2026, 5:30:03 pm   ERROR [StoreSettingsService] Failed to generate eod report: Your Haive Credits are exhausted. Add credits or enable Auto Recharge to continue using Haive AI.
+[Nest] 18824  - 16/12/2026, 5:30:03 pm   ERROR [StoreSettingsService] Failed to generate eod report: Your Haive Credits are exhausted. Add credits or enable Auto Recharge to continue using Haive AI.
+[Nest] 18824  - 16/12/2026, 5:30:03 pm   ERROR [StoreSettingsService] Failed to generate eod report: Your Haive Credits are exhausted. Add credits or enable Auto Recharge to continue using Haive AI.
+[Nest] 18824  - 16/12/2026, 5:30:03 pm   ERROR [StoreSettingsService] Failed to generate eod report: Your Haive Credits are exhausted. Add credits or enable Auto Recharge to continue using Haive AI.
+[Nest] 18824  - 16/12/2026, 5:30:04 pm   ERROR [StoreSettingsService] Failed to generate eod report: Your Haive Credits are exhausted. Add credits or enable Auto Recharge to continue using Haive AI.
+[Nest] 18824  - 16/12/2026, 5:30:04 pm   ERROR [StoreSettingsService] Failed to generate eod report: Your Haive Credits are exhausted. Add credits or enable Auto Recharge to continue using Haive AI.
+[Nest] 18824  - 16/12/2026, 5:30:04 pm   ERROR [StoreSettingsService] Failed to generate eod report: Your Haive Credits are exhausted. Add credits or enable Auto Recharge to continue using Haive AI.
+[Nest] 18824  - 16/12/2026, 5:30:04 pm   ERROR [StoreSettingsService] Failed to generate eod report: Your Haive Credits are exhausted. Add credits or enable Auto Recharge to continue using Haive AI.
+[Nest] 18824  - 16/12/2026, 5:30:04 pm   ERROR [StoreSettingsService] Failed to generate eod report: Your Haive Credits are exhausted. Add credits or enable Auto Recharge to continue using Haive AI.
+[Nest] 18824  - 16/12/2026, 5:30:04 pm   ERROR [StoreSettingsService] Failed to generate eod report: Your Haive Credits are exhausted. Add credits or enable Auto Recharge to continue using Haive AI.
+[Nest] 18824  - 16/12/2026, 5:30:04 pm   ERROR [StoreSettingsService] Failed to generate eod report: Your Haive Credits are exhausted. Add credits or enable Auto Recharge to continue using Haive AI.
+[Nest] 18824  - 16/12/2026, 5:30:04 pm   ERROR [StoreSettingsService] Failed to generate eod report: Your Haive Credits are exhausted. Add credits or enable Auto Recharge to continue using Haive AI.
+[Nest] 18824  - 16/12/2026, 5:30:04 pm   ERROR [StoreSettingsService] Failed to generate eod report: Your Haive Credits are exhausted. Add credits or enable Auto Recharge to continue using Haive AI.
+[Nest] 18824  - 16/12/2026, 5:30:04 pm   ERROR [StoreSettingsService] Failed to generate eod report: 
+[Nest] 18824  - 16/12/2026, 5:30:04 pm   ERROR [StoreSettingsService] Failed to generate eod report: 
+[Nest] 18824  - 16/12/2026, 5:30:04 pm   ERROR [StoreSettingsService] Failed to generate eod report: Your Haive Credits are exhausted. Add credits or enable Auto Recharge to continue using Haive AI.
+[Nest] 18824  - 16/12/2026, 5:30:04 pm   ERROR [StoreSettingsService] Failed to generate eod report: 
+[Nest] 18824  - 16/12/2026, 5:30:04 pm   ERROR [StoreSettingsService] Failed to generate eod report: 
+[Nest] 18824  - 16/12/2026, 5:30:04 pm   ERROR [StoreSettingsService] Failed to generate eod report: This account needs an active subscription. Choose a plan in Billing to continue.
+[Nest] 18824  - 16/12/2026, 5:30:04 pm   ERROR [StoreSettingsService] Failed to generate eod report: This account needs an active subscription. Choose a plan in Billing to continue.
+[Nest] 18824  - 16/12/2026, 5:30:04 pm   ERROR [StoreSettingsService] Failed to generate eod report: 
+[Nest] 18824  - 16/12/2026, 5:30:05 pm   ERROR [StoreSettingsService] Failed to generate eod report: 
+[Nest] 18824  - 16/12/2026, 5:30:05 pm   ERROR [StoreSettingsService] Failed to generate eod report: 
+[Nest] 18824  - 16/12/2026, 6:00:00 pm   ERROR [EmailIntelligenceSyncService] Scheduled sync failed for user 6ae05cccffb07d5bb9e8930f: The last sync stopped without saying why. HaiVE tries again every 30 minutes.
+[Nest] 18824  - 16/12/2026, 6:00:00 pm   ERROR [EmailIntelligenceSyncService] Scheduled sync failed for user 6abcc9b64181c9ebbcb9a374: The last sync stopped without saying why. HaiVE tries again every 30 minutes.
+[Nest] 18824  - 16/12/2026, 6:00:00 pm   ERROR [EmailIntelligenceSyncService] Scheduled sync failed for user 6afef64efd70c44419377006: The last sync stopped without saying why. HaiVE tries again every 30 minutes.
+[Nest] 18824  - 16/12/2026, 6:00:01 pm   ERROR [EmailIntelligenceSyncService] Scheduled sync failed for user 6b0d49ea60b5b903a1f8b25d: The last sync stopped without saying why. HaiVE tries again every 30 minutes.

@@ -155,6 +155,14 @@ export class MetaBusinessAsset {
 
   @Prop({ default: false })
   selected: boolean;
+
+  /** WhatsApp phone number: the two-step-verification PIN used at registration — encrypted, never returned over HTTP. */
+  @Prop()
+  encryptedPin?: string;
+
+  /** Catalog / lead sync progress for this asset. */
+  @Prop({ type: Object })
+  sync?: { status: 'idle' | 'running' | 'ok' | 'failed'; lastRunAt?: Date; lastSuccessAt?: Date; count?: number; error?: string; cursor?: string };
 }
 export type MetaBusinessAssetDocument = MetaBusinessAsset & Document<Types.ObjectId>;
 export const MetaBusinessAssetSchema = SchemaFactory.createForClass(MetaBusinessAsset);
@@ -211,11 +219,18 @@ export class MetaWebhookEvent {
   @Prop()
   eventType?: string;
 
+  @Prop()
+  assetType?: string;
+
+  /** Products allowed to receive this event (routing is product-aware). */
+  @Prop({ type: [String], default: [] })
+  products: string[];
+
   @Prop({ type: [String], default: [] })
   organizationIds: string[];
 
   @Prop({ default: 'received' })
-  status: 'received' | 'processed' | 'unrouted' | 'failed';
+  status: 'received' | 'processed' | 'ignored' | 'unrouted' | 'failed' | 'dead';
 
   @Prop()
   error?: string;
@@ -251,6 +266,10 @@ export class MetaOAuthState {
 
   @Prop({ required: true })
   redirectUri: string;
+
+  /** 'redirect' = classic OAuth callback; 'embedded_signup' = completed from the SPA after the Facebook JS SDK popup. */
+  @Prop({ default: 'redirect' })
+  flow: 'redirect' | 'embedded_signup';
 
   @Prop({ required: true })
   expiresAt: Date;
@@ -288,3 +307,121 @@ export type MetaDeletionRequestDocument = MetaDeletionRequest & Document<Types.O
 export const MetaDeletionRequestSchema = SchemaFactory.createForClass(MetaDeletionRequest);
 // The record is evidence that the request was honoured; keep it a year, then let it expire.
 MetaDeletionRequestSchema.index({ createdAt: 1 }, { expireAfterSeconds: 60 * 60 * 24 * 365 });
+
+/**
+ * Every message Haive sent or received over a Meta channel (WhatsApp, Messenger, Instagram), per organization.
+ * `handoff` is the queue the AI agent reads inbound messages from.
+ */
+@Schema({ timestamps: true, collection: 'meta_messages' })
+export class MetaMessage {
+  @Prop({ required: true, index: true })
+  organizationId: string;
+
+  @Prop({ required: true })
+  productKey: string;
+
+  @Prop({ required: true, enum: ['in', 'out'] })
+  direction: 'in' | 'out';
+
+  /** Phone number id (WhatsApp), Page id (Messenger) or Instagram account id this message belongs to. */
+  @Prop({ required: true })
+  assetId: string;
+
+  /** The other party: WhatsApp wa_id, Messenger PSID, Instagram-scoped id. */
+  @Prop({ required: true })
+  contactId: string;
+
+  @Prop()
+  contactName?: string;
+
+  /** wamid / mid — Meta's id for the message. */
+  @Prop({ required: true })
+  externalId: string;
+
+  @Prop({ default: 'text' })
+  type: string;
+
+  @Prop()
+  text?: string;
+
+  @Prop({ type: Object })
+  media?: Record<string, unknown>;
+
+  @Prop({ default: 'received' })
+  status: 'received' | 'sent' | 'delivered' | 'read' | 'failed';
+
+  @Prop()
+  error?: string;
+
+  @Prop({ default: 'none' })
+  handoff: 'none' | 'pending' | 'handled';
+
+  @Prop()
+  occurredAt: Date;
+}
+export type MetaMessageDocument = MetaMessage & Document<Types.ObjectId>;
+export const MetaMessageSchema = SchemaFactory.createForClass(MetaMessage);
+MetaMessageSchema.index({ organizationId: 1, productKey: 1, externalId: 1 }, { unique: true });
+MetaMessageSchema.index({ organizationId: 1, productKey: 1, handoff: 1, occurredAt: 1 });
+MetaMessageSchema.index({ organizationId: 1, assetId: 1, contactId: 1, occurredAt: -1 });
+
+/** A Meta Lead Ads lead. Unique per organization + leadgen id, so a redelivered webhook never creates a second lead or CRM contact. */
+@Schema({ timestamps: true, collection: 'meta_leads' })
+export class MetaLead {
+  @Prop({ required: true, index: true })
+  organizationId: string;
+
+  @Prop({ required: true })
+  leadgenId: string;
+
+  @Prop()
+  pageId?: string;
+
+  @Prop()
+  formId?: string;
+
+  @Prop()
+  adId?: string;
+
+  @Prop({ type: Object })
+  fields?: Record<string, string>;
+
+  @Prop()
+  createdTime?: Date;
+
+  /** new → fetched (details retrieved) → handed_off (CRM contact written) | failed. */
+  @Prop({ default: 'new' })
+  status: 'new' | 'fetched' | 'handed_off' | 'failed';
+
+  @Prop()
+  crmContactId?: string;
+
+  @Prop()
+  error?: string;
+}
+export type MetaLeadDocument = MetaLead & Document<Types.ObjectId>;
+export const MetaLeadSchema = SchemaFactory.createForClass(MetaLead);
+MetaLeadSchema.index({ organizationId: 1, leadgenId: 1 }, { unique: true });
+
+/** Catalog products synced from Meta, per organization + catalog. */
+@Schema({ timestamps: true, collection: 'meta_catalog_items' })
+export class MetaCatalogItem {
+  @Prop({ required: true, index: true })
+  organizationId: string;
+
+  @Prop({ required: true })
+  catalogId: string;
+
+  @Prop({ required: true })
+  productId: string;
+
+  @Prop({ type: Object })
+  data: Record<string, unknown>;
+
+  /** Bumped on every sync that still sees the product; the rest are removed after a complete sync. */
+  @Prop()
+  syncedAt: Date;
+}
+export type MetaCatalogItemDocument = MetaCatalogItem & Document<Types.ObjectId>;
+export const MetaCatalogItemSchema = SchemaFactory.createForClass(MetaCatalogItem);
+MetaCatalogItemSchema.index({ organizationId: 1, catalogId: 1, productId: 1 }, { unique: true });

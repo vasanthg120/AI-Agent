@@ -19,6 +19,7 @@ import { formatFullDate } from '@/utils/date';
 import { formatNumber } from '@/utils/format';
 import { ADMIN_ROUTES } from '@/constants/routes';
 import { ProviderBudgetsTab } from './ProviderBudgetsTab';
+import { MetaBusinessTab } from './MetaBusinessTab';
 // Same card visual the Anthropic integration used on /settings/integrations
 // before it moved here — reused verbatim (not copied) so the design stays
 // pixel-identical and never drifts from Gmail/Outlook's still-current cards
@@ -38,6 +39,7 @@ type TabId =
   | 'zohoMailOAuth'
   | 'xeroOAuth'
   | 'myobOAuth'
+  | 'metaBusiness'
   | 'langfuse';
 const TABS: { id: TabId; label: string }[] = [
   { id: 'company', label: 'Company & Invoicing' },
@@ -51,6 +53,7 @@ const TABS: { id: TabId; label: string }[] = [
   { id: 'zohoMailOAuth', label: 'Zoho Mail OAuth' },
   { id: 'xeroOAuth', label: 'Xero OAuth' },
   { id: 'myobOAuth', label: 'MYOB OAuth' },
+  { id: 'metaBusiness', label: 'Meta Business Integrations' },
   { id: 'langfuse', label: 'Langfuse' },
 ];
 
@@ -1832,6 +1835,7 @@ export function AdminSettingsPage() {
       {tab === 'zohoMailOAuth' && <ZohoMailOAuthTab />}
       {tab === 'xeroOAuth' && <XeroOAuthTab />}
       {tab === 'myobOAuth' && <MyobOAuthTab />}
+      {tab === 'metaBusiness' && <MetaBusinessTab />}
       {tab === 'langfuse' && <LangfuseConfigTab />}
     </div>
   );

@@ -160,7 +160,7 @@ export const crmIntegrationsService = {
   // organization nor the platform has app credentials configured yet — the
   // wizard shows the credential modal instead in that case rather than
   // calling this.
-  async getOAuthConnectUrl(provider: 'zoho' | 'salesforce'): Promise<string> {
+  async getOAuthConnectUrl(provider: 'zoho' | 'salesforce' | 'hubspot'): Promise<string> {
     const { data } = await axiosClient.get<{ url: string }>(`/${provider}/connect-url`);
     return data.url;
   },

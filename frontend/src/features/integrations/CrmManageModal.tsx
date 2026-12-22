@@ -4,9 +4,11 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { FiAlertTriangle, FiCheckCircle, FiClock, FiKey, FiRefreshCw, FiStar, FiTrash2 } from 'react-icons/fi';
 import { Badge, Button, CopyableText, EmptyState, Modal, Skeleton, Tabs } from '@/components/ui';
 import { crmIntegrationsService, type CrmIntegration } from '@/services/crmIntegrationsService';
+import { hubspotService } from '@/services/hubspotService';
 import { formatRelativeTime } from '@/utils/date';
 import { extractErrorMessage } from '@/utils/errors';
 import { ErrorNotice, isLocalAddress, nextRunText, webhookAddress } from './CrmSetupWizard';
+import { HubspotPanel } from './HubspotPanel';
 import { MappingEditor } from './MappingEditor';
 import styles from './integrations.module.css';
 
@@ -89,7 +91,10 @@ export function CrmManageModal({ integration, onClose, onReconnect }: Props) {
     )
       return;
     void run('disconnect', async () => {
-      await crmIntegrationsService.disconnect(provider);
+      // HubSpot keeps the organisation's own app (Client ID/Secret) so reconnecting is one click,
+      // and clears its supplementary data; every other CRM uses the shared route.
+      if (provider === 'hubspot') await hubspotService.disconnect();
+      else await crmIntegrationsService.disconnect(provider);
       toast.success(`${label} disconnected`);
       close();
     });
@@ -190,6 +195,8 @@ export function CrmManageModal({ integration, onClose, onReconnect }: Props) {
                 </div>
               )}
             </dl>
+
+            {provider === 'hubspot' && <HubspotPanel onReconnect={() => onReconnect(integration)} />}
 
             {schedule && !schedule.canSyncNow && schedule.reason && (
               <p className={styles.note}>

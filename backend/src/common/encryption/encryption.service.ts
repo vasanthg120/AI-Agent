@@ -21,6 +21,8 @@ const KEY_LENGTH = 32; // AES-256
 export class EncryptionService {
   private readonly logger = new Logger(EncryptionService.name);
   private readonly key: Buffer;
+  /** Keys tried (in order) when decrypting. Always starts with `key`, then the legacy JWT-derived key, then ENCRYPTION_KEY_PREVIOUS. */
+  private readonly decryptKeys: Buffer[];
 
   constructor(config: ConfigService) {
     const configuredKey = config.get<string>('encryptionKey');
@@ -37,6 +39,18 @@ export class EncryptionService {
       const jwtSecret = config.get<string>('jwt.secret') ?? 'insecure-fallback-secret';
       this.key = scryptSync(jwtSecret, 'haive-encryption-salt', KEY_LENGTH);
     }
+    // Backward-compatible key strategy: setting a dedicated ENCRYPTION_KEY must never strand data that was encrypted
+    // while the key was derived from JWT_SECRET (or under a rotated-out key). New data uses the primary key; old data
+    // stays readable through the fallbacks. Nothing is re-encrypted automatically.
+    const keys: Buffer[] = [this.key];
+    const add = (secret?: string) => {
+      if (!secret) return;
+      const k = scryptSync(secret, 'haive-encryption-salt', KEY_LENGTH);
+      if (!keys.some((e) => e.equals(k))) keys.push(k);
+    };
+    add(config.get<string>('jwt.secret'));
+    for (const previous of (config.get<string>('encryptionKeyPrevious') ?? '').split(',')) add(previous.trim());
+    this.decryptKeys = keys;
   }
 
   encrypt(plaintext: string): string {
@@ -52,12 +66,17 @@ export class EncryptionService {
     if (!ivB64 || !authTagB64 || !ciphertextB64) {
       throw new Error('Malformed encrypted payload');
     }
-    const decipher = createDecipheriv(ALGORITHM, this.key, Buffer.from(ivB64, 'base64'));
-    decipher.setAuthTag(Buffer.from(authTagB64, 'base64'));
-    const plaintext = Buffer.concat([
-      decipher.update(Buffer.from(ciphertextB64, 'base64')),
-      decipher.final(),
-    ]);
-    return plaintext.toString('utf8');
+    let lastError: unknown;
+    for (const key of this.decryptKeys) {
+      try {
+        const decipher = createDecipheriv(ALGORITHM, key, Buffer.from(ivB64, 'base64'));
+        decipher.setAuthTag(Buffer.from(authTagB64, 'base64'));
+        const plaintext = Buffer.concat([decipher.update(Buffer.from(ciphertextB64, 'base64')), decipher.final()]);
+        return plaintext.toString('utf8');
+      } catch (err) {
+        lastError = err; // GCM authentication failure: not this key.
+      }
+    }
+    throw lastError instanceof Error ? lastError : new Error('Unable to decrypt payload');
   }
 }

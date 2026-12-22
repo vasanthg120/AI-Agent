@@ -96,6 +96,8 @@ export default () => ({
   // See common/encryption/encryption.service.ts — falls back to deriving
   // from jwt.secret if unset, so this is optional, not required.
   encryptionKey: process.env.ENCRYPTION_KEY ?? '',
+  // Comma-separated retired keys, decrypt-only (key rotation).
+  encryptionKeyPrevious: process.env.ENCRYPTION_KEY_PREVIOUS ?? '',
   mail: {
     host: process.env.SMTP_HOST ?? '',
     port: parseInt(process.env.SMTP_PORT ?? '587', 10),

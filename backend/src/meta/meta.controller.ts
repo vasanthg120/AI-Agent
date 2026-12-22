@@ -15,6 +15,7 @@ import {
   UseGuards,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
+import { Throttle } from '@nestjs/throttler';
 import { Request } from 'express';
 import { AdminJwtPayload } from '../auth/admin-jwt-payload.interface';
 import { JwtPayload } from '../auth/jwt-payload.interface';
@@ -24,7 +25,7 @@ import { AdminJwtAuthGuard } from '../common/guards/admin-jwt-auth.guard';
 import { JwtAuthGuard } from '../common/guards/jwt-auth.guard';
 import { Permission, PermissionExempt } from '../common/permissions/permission.decorator';
 import { SuperAdminGuard } from '../partner-admin/super-admin.guard';
-import { MetaSignedRequestDto, SaveMetaConfigDto, SelectMetaAssetsDto, SendWhatsappDto, SetMetaEnabledDto } from './dto/meta.dto';
+import { CreateTemplateDto, MetaSignedRequestDto, SaveMetaConfigDto, SelectMetaAssetsDto, SendWhatsappDto, SetMetaEnabledDto, SignupCompleteDto } from './dto/meta.dto';
 import { MetaConfigService } from './meta-config.service';
 import { MetaConnectionsService } from './meta-connections.service';
 import { resolveFrontendUrl } from './meta-frontend-url';
@@ -152,6 +153,24 @@ export class MetaController {
     return this.connections.disconnect(user.organizationId, user.sub, product);
   }
 
+  // WhatsApp Embedded Signup (Facebook JS SDK). `signup/config` hands the SPA what the SDK needs plus a single-use state;
+  // `signup/complete` receives the SDK's code and session ids, which the server verifies before trusting anything.
+  @UseGuards(JwtAuthGuard)
+  @Permission('integrations', 'manage')
+  @Get('whatsapp/signup/config')
+  signupConfig(@CurrentUser() user: JwtPayload) {
+    return this.connections.buildSignupConfig(user.sub, user.organizationId);
+  }
+
+  @UseGuards(JwtAuthGuard)
+  @Permission('integrations', 'manage')
+  @Post('whatsapp/signup/complete')
+  @HttpCode(200)
+  @Throttle({ default: { limit: 10, ttl: 60_000 } })
+  signupComplete(@CurrentUser() user: JwtPayload, @Body() dto: SignupCompleteDto) {
+    return this.connections.completeEmbeddedSignup(user.sub, user.organizationId, dto);
+  }
+
   @UseGuards(JwtAuthGuard)
   @Permission('integrations', 'manage')
   @Post('whatsapp/send')
@@ -162,7 +181,36 @@ export class MetaController {
       to: dto.to,
       text: dto.text,
       template: dto.template,
+      media: dto.media,
     });
+  }
+
+  @UseGuards(JwtAuthGuard)
+  @Get('whatsapp/numbers')
+  numbers(@CurrentUser() user: JwtPayload) {
+    return this.whatsapp.listNumbers(user.organizationId);
+  }
+
+  @UseGuards(JwtAuthGuard)
+  @Get('whatsapp/templates')
+  templates(@CurrentUser() user: JwtPayload, @Query('phoneNumberId') phoneNumberId?: string) {
+    return this.whatsapp.listTemplates(user.organizationId, phoneNumberId);
+  }
+
+  @UseGuards(JwtAuthGuard)
+  @Permission('integrations', 'manage')
+  @Post('whatsapp/templates')
+  @HttpCode(200)
+  createTemplate(@CurrentUser() user: JwtPayload, @Body() dto: CreateTemplateDto) {
+    return this.whatsapp.createTemplate(user.organizationId, dto);
+  }
+
+  @UseGuards(JwtAuthGuard)
+  @Permission('integrations', 'manage')
+  @Post('whatsapp/numbers/:phoneNumberId/register')
+  @HttpCode(200)
+  register(@CurrentUser() user: JwtPayload, @Param('phoneNumberId') phoneNumberId: string) {
+    return this.whatsapp.registerNumber(user.organizationId, phoneNumberId);
   }
 }
 
@@ -184,6 +232,8 @@ export class MetaWebhookController {
     return this.webhooks.verifyHandshake(mode, token, challenge);
   }
 
+  // Meta delivers in bursts; the signature check is the real gate, so this limit is far above the global default.
+  @Throttle({ default: { limit: 1200, ttl: 60_000 } })
   @Post()
   @HttpCode(200)
   async receive(@Req() req: RawBodyRequest<Request>, @Headers('x-hub-signature-256') signature?: string) {

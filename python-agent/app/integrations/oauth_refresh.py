@@ -111,7 +111,32 @@ def _refresh_salesforce(refresh_token: str, oauth_meta: dict, client_id: str, cl
     }
 
 
-_REFRESHERS = {"zoho": _refresh_zoho, "salesforce": _refresh_salesforce}
+def _refresh_hubspot(refresh_token: str, oauth_meta: dict, client_id: str, client_secret: str) -> dict:
+    # Per-organization HubSpot app only (client_id/client_secret come from the
+    # org's own saved app — see _resolve_app_credentials). HubSpot refresh
+    # tokens do not rotate, so only the access token is replaced.
+    response = requests.post(
+        "https://api.hubapi.com/oauth/v1/token",
+        data={
+            "grant_type": "refresh_token",
+            "refresh_token": refresh_token,
+            "client_id": client_id,
+            "client_secret": client_secret,
+        },
+        timeout=15,
+    )
+    response.raise_for_status()
+    data = response.json()
+    if "access_token" not in data:
+        raise RuntimeError(data.get("message", "HubSpot did not return an access token"))
+    return {
+        "accessToken": data["access_token"],
+        "expiresIn": int(data.get("expires_in", 1800)),
+        "oauthMeta": dict(oauth_meta or {}),
+    }
+
+
+_REFRESHERS = {"zoho": _refresh_zoho, "salesforce": _refresh_salesforce, "hubspot": _refresh_hubspot}
 
 # Platform-fallback client id/secret per provider — only Zoho currently
 # supports an organization bringing its own app (doc["oauthClientId"]/
