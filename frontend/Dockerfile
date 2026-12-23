@@ -1,7 +1,7 @@
 # React (Vite) frontend: built once, served as static files by Nginx.
 # Vite bakes the API and socket addresses into the bundle at build time, so they
 # are build arguments — CI passes the production values (see .github/workflows/deploy.yml).
-FROM node:22-alpine AS build
+FROM node:26-alpine AS build
 WORKDIR /app
 ARG VITE_API_URL=http://localhost:3000
 ARG VITE_SOCKET_URL=http://localhost:3000
