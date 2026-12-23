@@ -639,6 +639,15 @@ export class TeamActivityService {
     return this.connection.collection(name);
   }
 
+  /** The people the team views list for one business: its own staff. The record a Main Account
+   * person has in a sub-account (see sub-accounts) is not one of that business's employees, so it
+   * never appears in its team figures, usage, trend or lists — even after they switched in and did
+   * something there. Someone who sees only themselves still sees themselves. */
+  private async staff(scope: TeamScope, business: ScopedBusiness): Promise<TeamPerson[]> {
+    const people = await this.scopes.people(scope, business);
+    return scope.team ? people.filter((p) => !p.mainAccountMember) : people;
+  }
+
   // The page asks again every minute, and several parts of it ask at once: what
   // was worked out in the last 30 seconds for the same person and question is
   // given again. Giving or moving a task clears it, so that shows at once.
@@ -787,7 +796,7 @@ export class TeamActivityService {
   /** One business: every visible person's counts. */
   private async businessActivity(scope: TeamScope, business: ScopedBusiness, query: TeamActivityQuery, now: Date) {
     const range = periodRange(query.period, business.timeZone, now, { from: query.from, to: query.to });
-    const everyone = await this.scopes.people(scope, business);
+    const everyone = await this.staff(scope, business);
     const ids = everyone.map((p) => p.id);
     const raw = new Map<string, RawCounts>(ids.map((id) => [id, emptyRaw()]));
     const add = (userId: string, field: keyof RawCounts, amount: number) => {
@@ -850,8 +859,7 @@ export class TeamActivityService {
     }
 
     // Everyone on the business's staff is listed (a quiet day shows as zeros);
-    // the Main Account owner's record in a sub-account, and anyone deactivated,
-    // only when they did something or hold something.
+    // anyone deactivated only when they did something or hold something.
     const people: TeamActivityPersonRow[] = [];
     const businessTotals = emptyRaw();
     let activeCount = 0;
@@ -1068,7 +1076,7 @@ export class TeamActivityService {
       const range = periodRange(query.period, business.timeZone, now, { from: query.from, to: query.to });
       if (!first || range.from < first) first = range.from;
       if (!last || range.to > last) last = range.to;
-      const everyone = await this.scopes.people(scope, business);
+      const everyone = await this.staff(scope, business);
       const ids = (query.userId ? everyone.filter((p) => p.id === query.userId) : everyone).map((p) => p.id);
       if (ids.length === 0) continue;
       const point = (d: string) => {
@@ -1156,7 +1164,7 @@ export class TeamActivityService {
     const parts = await Promise.all(
       businesses.map(async (business) => {
         const range = periodRange(query.period, business.timeZone, now, { from: query.from, to: query.to });
-        const everyone = await this.scopes.people(scope, business);
+        const everyone = await this.staff(scope, business);
         const people = query.userId ? everyone.filter((p) => p.id === query.userId) : everyone;
         const ids = people.map((p) => p.id);
         const [measured, lastActive, sent, replies, deals, gmail, outlook, crms] = await Promise.all([
@@ -1175,8 +1183,8 @@ export class TeamActivityService {
       }),
     );
 
-    // People: everyone on the staff (a quiet period shows as zeros); the Main Account
-    // owner's own record and anyone switched off only when something was measured.
+    // People: everyone on the staff (a quiet period shows as zeros); anyone
+    // switched off only when something was measured.
     const rows: UsagePersonRow[] = [];
     for (const part of parts) {
       for (const person of part.people) {
@@ -1366,9 +1374,10 @@ export class TeamActivityService {
     const parts = await Promise.all(
       businesses.map(async (business) => {
         const range = periodRange(query.period, business.timeZone, now, { from: query.from, to: query.to });
-        const everyone = await this.scopes.people(scope, business);
+        const [everyone, named] = await Promise.all([this.staff(scope, business), this.scopes.people(scope, business)]);
         const people = query.userId ? everyone.filter((p) => p.id === query.userId) : everyone;
-        const nameOf = new Map(everyone.map((p) => [p.id, p.name]));
+        // Names of anyone in the business, so a record someone outside its staff touched isn't "Former user".
+        const nameOf = new Map(named.map((p) => [p.id, p.name]));
         return { business, range, people, nameOf };
       }),
     );

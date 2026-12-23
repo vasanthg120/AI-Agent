@@ -365,6 +365,21 @@ describe('team activity (real Mongo)', () => {
       });
     });
 
+    it('never lists the Main Account owner in a sub-account’s team, even after they did something there', async () => {
+      const { insertedId } = await connection.collection('plivo_calls').insertOne({
+        organizationId: org('sub'), userId: who('mainOwnerInSub'), direction: 'outbound', customerNumber: '+919', status: 'completed', answeredAt: at('2026-11-12T10:00:30Z'), durationSeconds: 60, createdAt: at('2026-11-12T10:00:00Z'),
+      });
+      try {
+        for (const viewer of [caller('mainOwner', org('main'), ['owner']), caller('subAdmin', org('sub'), ['admin'])]) {
+          const result = await activity.overview(viewer, { period: 'today' }, now);
+          expect(result.people.filter((p) => p.businessName === 'jest-team Branch' && p.name === 'Main Owner')).toEqual([]);
+          expect(result.people.some((p) => p.role === 'Main Account')).toBe(false);
+        }
+      } finally {
+        await connection.collection('plivo_calls').deleteOne({ _id: insertedId });
+      }
+    });
+
     it('one person', async () => {
       const result = await activity.overview(caller('subAdmin', org('sub'), ['admin']), { period: 'today', userId: who('rep') }, now);
       expect(result.people.map((p) => p.name)).toEqual(['Rep One']);
