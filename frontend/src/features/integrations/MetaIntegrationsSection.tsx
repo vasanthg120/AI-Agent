@@ -3,13 +3,15 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import axios from 'axios';
 import { useSearchParams } from 'react-router-dom';
 import toast from 'react-hot-toast';
+import type { IconType } from 'react-icons';
 import { FiCheckCircle, FiClock, FiLink, FiRefreshCw, FiSettings, FiShare2, FiTrash2 } from 'react-icons/fi';
+import { SiFacebook, SiInstagram, SiMessenger, SiMeta, SiThreads, SiWhatsapp } from 'react-icons/si';
 import { Button, Modal, Skeleton } from '@/components/ui';
 import { metaService, type MetaAsset, type MetaCardState, type MetaProductCard, type MetaProductKey } from '@/services/metaService';
 import { launchEmbeddedSignup, SignupCancelledError } from '@/services/whatsappSignup';
 import { formatRelativeTime } from '@/utils/date';
 import { extractErrorMessage } from '@/utils/errors';
-import { IntegrationCard, LetterLogo, type CardTone } from './IntegrationCard';
+import { IntegrationCard, type CardTone } from './IntegrationCard';
 import ui from './integrations.module.css';
 
 const STATE: Record<MetaCardState, { label: string; variant: 'neutral' | 'success' | 'warning' | 'danger' | 'info'; tone: CardTone }> = {
@@ -30,18 +32,31 @@ const COLOR: Record<MetaProductKey, string> = {
   instagram: '#E1306C',
   threads: '#101010',
   ads: '#0866FF',
-  lead_ads: '#0A7CFF',
-  catalog: '#4267B2',
+  lead_ads: '#0866FF',
+  catalog: '#0866FF',
 };
 
-// Real brand marks where we have an asset; the rest keep their lettered tile.
-const LOGO: Partial<Record<MetaProductKey, string>> = { whatsapp: '/integrations/whatsapp.svg' };
+// Official brand marks, drawn in each brand's colour on the card's white tile.
+const BRAND_ICON: Record<MetaProductKey, IconType> = {
+  whatsapp: SiWhatsapp,
+  facebook_pages: SiFacebook,
+  messenger: SiMessenger,
+  instagram: SiInstagram,
+  threads: SiThreads,
+  ads: SiMeta,
+  lead_ads: SiMeta,
+  catalog: SiMeta,
+};
 
 const RESULT: Record<string, { ok: boolean; say: string }> = {
   connected: { ok: true, say: 'Meta authorization complete — now choose which accounts to use.' },
   denied: { ok: false, say: 'Nothing was connected — the Meta authorization was not approved.' },
   error: { ok: false, say: 'Could not connect to Meta — please try again.' },
 };
+
+function BrandMark({ icon: Icon, color }: { icon: IconType; color: string }) {
+  return <Icon size={26} color={color} aria-hidden />;
+}
 
 /** The real reason the Meta services could not be loaded — status and server message, never a generic line. */
 export function describeMetaLoadError(error: unknown): string {
@@ -173,7 +188,7 @@ export function MetaIntegrationsSection({ canManage }: { canManage: boolean }) {
           return (
             <IntegrationCard
               key={card.productKey}
-              logo={LOGO[card.productKey] ? <img src={LOGO[card.productKey]} alt="" /> : <LetterLogo name={card.label} color={COLOR[card.productKey]} />}
+              logo={<BrandMark icon={BRAND_ICON[card.productKey]} color={COLOR[card.productKey]} />}
               name={card.label}
               tagline="Meta"
               tone={s.tone}
